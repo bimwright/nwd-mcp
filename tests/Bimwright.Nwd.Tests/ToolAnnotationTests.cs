@@ -97,23 +97,48 @@ public sealed class ToolAnnotationTests
             Assert.Contains(rule, ServerInstructions.SafetyAndPermissions);
     }
 
-    [Theory]
-    [InlineData("README.md")]
-    [InlineData("README.vi.md")]
-    [InlineData("README.zh-CN.md")]
-    [InlineData("README.ja.md")]
-    public void ReadmeAllowListMatchesReadOnlyTools(string readme)
+    private static System.IO.DirectoryInfo FindRepoRoot()
     {
         var dir = new System.IO.DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
         while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "README.md")))
             dir = dir.Parent;
         Assert.NotNull(dir);
-        var text = System.IO.File.ReadAllText(System.IO.Path.Combine(dir!.FullName, readme));
-        var listed = System.Text.RegularExpressions.Regex.Matches(text, @"mcp__nwd-mcp__(nwd_\w+)")
+        return dir!;
+    }
+
+    [Fact]
+    public void SafetyDocAllowListMatchesReadOnlyTools()
+    {
+        var root = FindRepoRoot();
+        var safetyPath = System.IO.Path.Combine(root.FullName, "docs", "safety.md");
+        Assert.True(System.IO.File.Exists(safetyPath), "docs/safety.md must exist with the generated read-only allowlist");
+        var text = System.IO.File.ReadAllText(safetyPath);
+        var block = System.Text.RegularExpressions.Regex.Match(
+            text,
+            @"<!-- read-only-allowlist:start -->(.*?)<!-- read-only-allowlist:end -->",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+        Assert.True(block.Success, "docs/safety.md must contain a read-only allowlist block");
+        var listed = System.Text.RegularExpressions.Regex.Matches(block.Groups[1].Value, @"mcp__nwd-mcp__(nwd_\w+)")
             .Select(m => m.Groups[1].Value).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        Assert.Equal(listed.Length, listed.Distinct(StringComparer.Ordinal).Count());
         var readOnly = Full().Where(t => t.Annotations?.ReadOnlyHint == true)
             .Select(t => t.Name).OrderBy(x => x, StringComparer.Ordinal).ToArray();
         Assert.Equal(readOnly, listed);
+        Assert.DoesNotContain(SendCode, listed);
+        Assert.Contains("mcp__nwd-mcp__*", text);
+    }
+
+    [Theory]
+    [InlineData("README.md")]
+    [InlineData("README.vi.md")]
+    [InlineData("README.zh-CN.md")]
+    [InlineData("README.ja.md")]
+    public void EveryReadmeWarnsAgainstWildcardsAndLinksSafetyDoc(string readme)
+    {
+        var root = FindRepoRoot();
+        var text = System.IO.File.ReadAllText(System.IO.Path.Combine(root.FullName, readme));
+        Assert.Contains("mcp__nwd-mcp__*", text);
+        Assert.Contains("docs/safety.md", text);
     }
 
     [Fact]

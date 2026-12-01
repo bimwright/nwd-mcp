@@ -1,4 +1,4 @@
-# nwd-mcp tool benchmark — Navisworks Manage 2025
+# nwd-mcp tool benchmark - Navisworks Manage 2025
 
 Run on 2026-09-30 (UTC). Result: **33 / 33 tools passed**, 107 / 107 calls passed.
 
@@ -23,7 +23,7 @@ Run on 2026-09-30 (UTC). Result: **33 / 33 tools passed**, 107 / 107 calls passe
 - **Duration**: end-to-end milliseconds seen by the MCP client (server + loopback + Navisworks UI thread + handler). Repeatable calls ran 3 times: *cold* is the first call, *warm p50* the median of the rest.
 - **Result size**: UTF-8 bytes of the tool result text the agent receives. Result content is never recorded here.
 - **Est. tokens**: `ceil(bytes / 4)`, a rough rule of thumb for JSON text. Real counts depend on the model's tokenizer.
-- **Status**: *Success* when the call returned its normal result, or — for rows marked *error path* or *budget test* — the error code the design calls for. *Failed* otherwise.
+- **Status**: *Success* when the call returned its normal result, or - for rows marked *error path* or *budget test* - the error code the design calls for. *Failed* otherwise.
 - **Size policy**: what the server's response-size policy did: `warning` adds `_response_warning` from 64 KiB, `strong warning` above 256 KiB, `rejected` past the 1 MiB budget (`RESPONSE_TOO_LARGE`), `compacted write` for a completed write that was too large.
 - **Output file**: *Yes* when the result was written to the local spill folder and the file exists on disk (format and size on disk shown). `output=file` rows ask for it; `nwd_send_code` spills automatically above 1 MiB.
 - Server defaults were used (plug-in timeout 30 s). The model was opened with `discard_changes` and reopened the same way at the end; nothing was saved.
@@ -71,7 +71,7 @@ Run on 2026-09-30 (UTC). Result: **33 / 33 tools passed**, 107 / 107 calls passe
 | Tool | Workload | n | Cold ms | Warm p50 ms | Result size (bytes) | Est. tokens | Status | Size policy | Output file |
 |---|---|---:|---:|---:|---:|---:|---|---|---|
 | `nwd_list_recent_files` | limit 25 | 3 | 134.0 | 29.1 | 491 | 123 | Success | none | No |
-| `nwd_open_file` | open model (discard_changes) | 1 | 297.4 | — | 236 | 59 | Success | none | No |
+| `nwd_open_file` | open model (discard_changes) | 1 | 297.4 | - | 236 | 59 | Success | none | No |
 | `nwd_list_available_targets` | default | 3 | 8.6 | 1.1 | 117 | 30 | Success | none | No |
 | `nwd_get_current_target` | default | 3 | 0.8 | 0.9 | 115 | 29 | Success | none | No |
 | `nwd_switch_target` | default | 3 | 3.0 | 0.9 | 42 | 11 | Success | none | No |
@@ -80,18 +80,18 @@ Run on 2026-09-30 (UTC). Result: **33 / 33 tools passed**, 107 / 107 calls passe
 | `nwd_get_model_statistics` | default | 3 | 2,254.9 | 3,676.0 | 91 | 23 | Success | none | No |
 | `nwd_get_model_tree` | depth 2, cap 500 | 3 | 52.0 | 17.5 | 305 | 77 | Success | none | No |
 | `nwd_get_model_tree` | depth 6, cap 5000 | 3 | 28.1 | 24.2 | 20,436 | 5,109 | Success | none | No |
-| `nwd_get_model_tree` | full tree, inline (budget test) | 1 | 2,877.1 | — | 274 | 69 | Success (expected `RESPONSE_TOO_LARGE`) | rejected (>1 MiB) | No |
-| `nwd_get_model_tree` | full tree, output=file | 1 | 3,163.3 | — | 58,595 | 14,649 | Success | none | Yes (json, 5,726,998 bytes on disk) |
+| `nwd_get_model_tree` | full tree, inline (budget test) | 1 | 2,877.1 | - | 274 | 69 | Success (expected `RESPONSE_TOO_LARGE`) | rejected (>1 MiB) | No |
+| `nwd_get_model_tree` | full tree, output=file | 1 | 3,163.3 | - | 58,595 | 14,649 | Success | none | Yes (json, 5,726,998 bytes on disk) |
 | `nwd_find_items_by_name` | name contains 'e', cap 500 | 3 | 82.1 | 171.7 | 9,424 | 2,356 | Success | none | No |
-| `nwd_find_items_by_name` | name contains 'e', no cap, inline | 1 | 2,709.3 | — | 125,064 | 31,266 | Success | warning (>=64 KiB) | No |
-| `nwd_find_items_by_name` | name contains 'e', no cap, output=file | 1 | 2,668.6 | — | 57,152 | 14,288 | Success | none | Yes (ndjson, 632,777 bytes on disk) |
+| `nwd_find_items_by_name` | name contains 'e', no cap, inline | 1 | 2,709.3 | - | 125,064 | 31,266 | Success | warning (>=64 KiB) | No |
+| `nwd_find_items_by_name` | name contains 'e', no cap, output=file | 1 | 2,668.6 | - | 57,152 | 14,288 | Success | none | Yes (ndjson, 632,777 bytes on disk) |
 | `nwd_find_items` | Name contains 'e', cap 500 | 3 | 40.0 | 8.1 | 19 | 5 | Success | none | No |
 | `nwd_get_item_properties` | 1 item | 3 | 24.7 | 11.1 | 3,336 | 834 | Success | none | No |
 | `nwd_batch_get_properties` | 10 ids | 3 | 16.3 | 20.0 | 20,653 | 5,164 | Success | none | No |
 | `nwd_batch_get_properties` | 100 ids | 3 | 126.0 | 142.4 | 295,574 | 73,894 | Success | strong warning (>256 KiB) | No |
-| `nwd_batch_get_properties` | 500 ids, inline (budget test) | 1 | 1,123.5 | — | 269 | 68 | Success (expected `RESPONSE_TOO_LARGE`) | rejected (>1 MiB) | No |
-| `nwd_batch_get_properties` | 500 ids, output=file | 1 | 1,289.1 | — | 7,737 | 1,935 | Success | none | Yes (sqlite, 1,683,456 bytes on disk) |
-| `nwd_get_model_tree` | invalid output value (error path) | 1 | 3.0 | — | 109 | 28 | Success (expected `INVALID_ARGUMENT`) | none | No |
+| `nwd_batch_get_properties` | 500 ids, inline (budget test) | 1 | 1,123.5 | - | 269 | 68 | Success (expected `RESPONSE_TOO_LARGE`) | rejected (>1 MiB) | No |
+| `nwd_batch_get_properties` | 500 ids, output=file | 1 | 1,289.1 | - | 7,737 | 1,935 | Success | none | Yes (sqlite, 1,683,456 bytes on disk) |
+| `nwd_get_model_tree` | invalid output value (error path) | 1 | 3.0 | - | 109 | 28 | Success (expected `INVALID_ARGUMENT`) | none | No |
 | `nwd_get_current_selection` | empty selection | 3 | 9.6 | 7.5 | 15 | 4 | Success | none | No |
 | `nwd_select_items_by_search` | Name contains 'e' | 3 | 15.4 | 33.2 | 20 | 5 | Success | none | No |
 | `nwd_get_current_selection` | after search select | 3 | 46.5 | 10.3 | 19 | 5 | Success | none | No |
@@ -101,22 +101,22 @@ Run on 2026-09-30 (UTC). Result: **33 / 33 tools passed**, 107 / 107 calls passe
 | `nwd_execute_search_set` | first set, select=false | 3 | 14.1 | 18.4 | 116 | 29 | Success | none | No |
 | `nwd_list_viewpoints` | default | 3 | 8.7 | 9.2 | 17 | 5 | Success | none | No |
 | `nwd_get_current_viewpoint` | default | 3 | 13.0 | 5.2 | 239 | 60 | Success | none | No |
-| `nwd_goto_viewpoint` | model has no viewpoints (error path) | 1 | 10.0 | — | 106 | 27 | Success (expected `INVALID_ARGUMENT`) | none | No |
-| `nwd_save_viewpoint` | adds a viewpoint | 1 | 12.9 | — | 14 | 4 | Success | none | No |
+| `nwd_goto_viewpoint` | model has no viewpoints (error path) | 1 | 10.0 | - | 106 | 27 | Success (expected `INVALID_ARGUMENT`) | none | No |
+| `nwd_save_viewpoint` | adds a viewpoint | 1 | 12.9 | - | 14 | 4 | Success | none | No |
 | `nwd_hide_items` | 1 id | 3 | 41.6 | 7.3 | 30 | 8 | Success | none | No |
 | `nwd_hide_items` | 100 ids | 3 | 14.9 | 24.2 | 32 | 8 | Success | none | No |
 | `nwd_unhide_all` | default | 3 | 23.3 | 13.1 | 17 | 5 | Success | none | No |
-| `nwd_import_model` | append the same model | 1 | 1,198.5 | — | 147 | 37 | Success | none | No |
+| `nwd_import_model` | append the same model | 1 | 1,198.5 | - | 147 | 37 | Success | none | No |
 | `nwd_send_code` | return a scalar | 3 | 1,018.2 | 462.1 | 48 | 12 | Success | none | No |
 | `nwd_send_code` | walk every item | 3 | 524.4 | 458.4 | 51 | 13 | Success | none | No |
-| `nwd_send_code` | 2 MiB result (auto-spill test) | 1 | 502.7 | — | 51,856 | 12,964 | Success | none | Yes (json, 2,097,200 bytes on disk, automatic) |
-| `nwd_send_code` | compile error (error path) | 1 | 11.2 | — | 112 | 28 | Success (expected `SCRIPT_COMPILE_ERROR`) | none | No |
+| `nwd_send_code` | 2 MiB result (auto-spill test) | 1 | 502.7 | - | 51,856 | 12,964 | Success | none | Yes (json, 2,097,200 bytes on disk, automatic) |
+| `nwd_send_code` | compile error (error path) | 1 | 11.2 | - | 112 | 28 | Success (expected `SCRIPT_COMPILE_ERROR`) | none | No |
 | `nwd_list_baked_tools` | default | 3 | 4.8 | 1.8 | 12 | 3 | Success | none | No |
 | `nwd_list_bake_suggestions` | default | 3 | 1.9 | 0.9 | 18 | 5 | Success | none | No |
-| `nwd_create_bake_issue_draft` | unknown id (error path) | 1 | 2.2 | — | 80 | 20 | Success (expected `not_found`) | none | No |
-| `nwd_run_baked_tool` | unknown tool (error path) | 1 | 1.5 | — | 90 | 23 | Success (expected `INVALID_ARGUMENT`) | none | No |
-| `nwd_accept_bake_suggestion` | unknown id (error path) | 1 | 2.0 | — | 80 | 20 | Success (expected `not_found`) | none | No |
-| `nwd_dismiss_bake_suggestion` | unknown id (error path) | 1 | 1.0 | — | 80 | 20 | Success (expected `not_found`) | none | No |
+| `nwd_create_bake_issue_draft` | unknown id (error path) | 1 | 2.2 | - | 80 | 20 | Success (expected `not_found`) | none | No |
+| `nwd_run_baked_tool` | unknown tool (error path) | 1 | 1.5 | - | 90 | 23 | Success (expected `INVALID_ARGUMENT`) | none | No |
+| `nwd_accept_bake_suggestion` | unknown id (error path) | 1 | 2.0 | - | 80 | 20 | Success (expected `not_found`) | none | No |
+| `nwd_dismiss_bake_suggestion` | unknown id (error path) | 1 | 1.0 | - | 80 | 20 | Success (expected `not_found`) | none | No |
 
 ## Checks
 

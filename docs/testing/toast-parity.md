@@ -4,7 +4,7 @@ The toast follows the RVT activity-card behavior: Success, Failed and Capture co
 
 Toast settings provide independent horizontal/vertical corners, optional title-row dragging and reset. Position is relative to the owner window, persists atomically and is clamped to the visible area. Toast display does not activate Navisworks. Clicking the card or the status window's History button opens a searchable in-memory history with an outcome filter. History retains the latest 1,000 completed calls, including calls made with toast display disabled, and clears when the add-in exits.
 
-The title names the Navisworks year and the agent of the latest call (`nwd-mcp 2025 · Claude`, from the gateway's `client_name`); the Navisworks PID is laid out after it but stays transparent until a deliberate hover, independent of branding. **Pause for today** on the expanded card or in Status saves `toastSnoozedDate` and silences every card, errors included, in every Navisworks on the computer until local midnight. Pausing on the card keeps it open with **Resume**; Toasts on the ribbon and turning toasts on end the pause.
+The title names the Navisworks year and the agent of the latest call (for example `nwd-mcp 2025` and `Claude`, from the gateway's `client_name`); the Navisworks PID is laid out after it but stays transparent until a deliberate hover, independent of branding. **Pause for today** on the expanded card or in Status saves `toastSnoozedDate` and silences every card, errors included, in every Navisworks on the computer until local midnight. Pausing on the card keeps it open with **Resume**; Toasts on the ribbon and turning toasts on end the pause.
 
 ## Automated verification
 
