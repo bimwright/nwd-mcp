@@ -35,6 +35,18 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "code changed: $code"
 
+  docs-contract:
+    name: docs-contract
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test README contract boundaries
+        shell: pwsh
+        run: ./tests/ci/readme-contract.Tests.ps1
+      - name: Check README contract
+        shell: pwsh
+        run: ./scripts/check-readme-contract.ps1
+
   server-tests:
     runs-on: windows-latest
     steps:
@@ -102,7 +114,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, server-tests, plugin-builds, installer]
+    needs: [changes, docs-contract, server-tests, plugin-builds, installer]
     runs-on: ubuntu-latest
     steps:
       - name: Fail when any job failed or was cancelled

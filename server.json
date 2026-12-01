@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.bimwright/nwd-mcp",
   "title": "Bimwright NWD",
-  "description": "MCP gateway for Autodesk Navisworks Manage 2022-2027.",
+  "description": "Local MCP gateway for Autodesk Navisworks Manage 2022-2027 coordination, model queries, viewpoints, and scripting.",
   "version": "2.5.2",
   "repository": {
     "url": "https://github.com/bimwright/nwd-mcp",

@@ -1,0 +1,82 @@
+# Configuration, Response Budgets, and Logging
+
+Configuration precedence for every gateway setting is:
+
+1. CLI flags (highest)
+2. Environment variables
+3. JSON config file passed via `--config <path>` (lowest)
+
+## Gateway Switches
+
+| Setting | CLI Flag | Environment Variable | JSON Key | Default |
+|---|---|---|---|---|
+| Read-only mode | `--read-only` | `BIMWRIGHT_NWD_READ_ONLY` | `readOnly` | `false` |
+| C# scripting (server) | `--enable-send-code` / `--disable-send-code` | `BIMWRIGHT_NWD_ENABLE_SEND_CODE` | `enableSendCode` | `true` |
+| C# scripting (plug-in) | (host env only) | `BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE` | (none) | `true` (unset = on) |
+| Tool-call logging | `--enable-call-log` / `--disable-call-log` | `BIMWRIGHT_NWD_ENABLE_CALL_LOG` | `enableCallLog` | `false` |
+| ToolBaker | `--disable-toolbaker` | `BIMWRIGHT_NWD_ENABLE_TOOLBAKER` | `enableToolBaker` | `true` |
+| Adaptive bake | `--enable-adaptive-bake` | `BIMWRIGHT_NWD_ENABLE_ADAPTIVE_BAKE` | (none) | `false` |
+| Toolset filter | `--toolsets <csv>` | `BIMWRIGHT_NWD_TOOLSETS` | `toolsets` | all 13 toolsets |
+| Initial target | `--target <selector>` | `BIMWRIGHT_NWD_TARGET` | `target` | auto |
+| Command timeout (ms) | `--timeout-ms <n>` | `BIMWRIGHT_NWD_TIMEOUT_MS` | `timeoutMs` | `30000` |
+| Transport cap (bytes) | `--max-response-bytes <n>` | `BIMWRIGHT_NWD_MAX_RESPONSE_BYTES` | `maxResponseBytes` | `10485760` (10 MiB) |
+| Response guard | `--enable-response-guard` / `--disable-response-guard` | `BIMWRIGHT_NWD_ENABLE_RESPONSE_GUARD` | `enableResponseGuard` | `true` |
+| Warn threshold (bytes) | `--response-warn-bytes <n>` | `BIMWRIGHT_NWD_RESPONSE_WARN_BYTES` | `responseWarnBytes` | `65536` (64 KiB) |
+| Strong warn (bytes) | `--response-strong-warn-bytes <n>` | `BIMWRIGHT_NWD_RESPONSE_STRONG_WARN_BYTES` | `responseStrongWarnBytes` | `262144` (256 KiB) |
+| Budget cap (bytes) | `--response-budget-bytes <n>` | `BIMWRIGHT_NWD_RESPONSE_BUDGET_BYTES` | `responseBudgetBytes` | `1048576` (1 MiB) |
+| Spill retention (hours) | `--spill-retention-hours <n>` | `BIMWRIGHT_NWD_SPILL_RETENTION_HOURS` | `spillRetentionHours` | `36` (valid `1..8760`) |
+| Keep all logs (dev) | (env only) | `BIMWRIGHT_KEEP_ALL_LOGS` | (none) | `false` |
+
+Boolean environment variables treat `1`, `true`, `yes`, and `on` (case-insensitive) as true.
+
+## Response Budgets and Output Artifacts
+
+Tool results are compact JSON. The response-size guard is on by default:
+
+- Above `64 KiB` (`responseWarnBytes`): adds `_response_warning` to the result.
+- Above `256 KiB` (`responseStrongWarnBytes`): stronger warning.
+- Above `1 MiB` (`responseBudgetBytes`): read calls fail with `RESPONSE_TOO_LARGE`; completed write calls return a compacted success summary (`response_compacted`, `mutation_applied`) instead of a false failure.
+- Threshold validation: all four byte limits must be integers >= `1024` ordered `warn <= strong <= budget <= max`, or the server refuses to start.
+- `--disable-response-guard` turns off warnings and the 1 MiB budget, while `--max-response-bytes` (default 10 MiB) still caps the transport frame.
+
+### Spill to Local File (`output=file`)
+
+Four tools accept `output=file` to write the full dataset to a local same-machine file and return its path, schema, and preview:
+
+| Tool | Spill Format |
+|---|---|
+| `nwd_get_model_tree` | JSON |
+| `nwd_batch_get_properties` | SQLite |
+| `nwd_find_items_by_name` | NDJSON |
+| `nwd_run_baked_tool` | Auto-detected |
+
+`nwd_send_code` has no `output` parameter and automatically spills results above `1 MiB` to a local file in the same way.
+
+Spill files are stored under `%LOCALAPPDATA%\Bimwright\nwd-mcp\spill\` and removed on uninstall. Each file is retained for `36` hours by default (configurable `1..8760` hours; missing or invalid values fall back to `36`). Age is the only deletion rule; there is no file-count cap.
+
+## Call Logging and Retention
+
+Call logging is **off by default**.
+
+- `--enable-call-log` writes every MCP tool call (including local tools and failures) to `%LOCALAPPDATA%\Bimwright\nwd-mcp\nwd-mcp-calls.jsonl`; forwarded commands also record native outcomes in `mcp-calls.jsonl` in the same folder.
+- `--disable-call-log` prevents creation or appending of both logs for this gateway.
+- Each request carries the gateway's call-log choice to the matching plug-in, overriding the host's ribbon/Status **Record** toggle, saved `recordCalls`, and `BIMWRIGHT_NWD_RECORD_CALLS` without changing those settings or other gateways. The host toggle stays as fallback only for legacy gateways that omit the choice.
+- `send_code` log entries record `code_length` and `code_sha256` instead of script source code.
+
+Rotation and retention:
+
+- Active log files rotate before an append would exceed `5 MiB`.
+- Each filename group retains at most `100 MiB` for `30` days as unique timestamped `.jsonl` archives beside the active file.
+- Gateway and plug-in startup apply retention even when recording is off; disabled recording still creates and appends nothing.
+- Oversized legacy files are archived intact and subject to the same age and group budgets.
+- Append, rotation, and pruning use a cross-process lock; an unwritable log never alters a tool outcome.
+- Set `BIMWRIGHT_KEEP_ALL_LOGS=1` (for both gateway and Navisworks) on development machines to disable age, 100 MiB, and 500-report pruning. Files still rotate, disk usage is unbounded, and the gateway logs a one-line notice to stderr at startup. Spill files, ToolBaker data, and target descriptors keep their own cleanup.
+
+## Transport Limits and Listener Shutdown
+
+- The Navisworks plug-in accepts up to `32` concurrent loopback TCP connections.
+- A request envelope (including parameters) may contain up to `10 MiB` of UTF-8 data; larger requests are rejected by the gateway before connecting.
+- Idle or incomplete request frames expire after `120` seconds; a stalled response reader hits a `30`-second write deadline.
+- IO deadlines do not shorten a running command's timeout; file operations (`nwd_open_file`, `nwd_import_model`) keep a `300`-second timeout.
+- Response frames are bounded by `maxResponseBytes` while reading, before allocating the response string.
+- Stopping the plug-in closes its listener and sockets, cancels queued work that has not started, prevents the old lifetime from overwriting a replacement target descriptor, and allows already-running host work to finish.

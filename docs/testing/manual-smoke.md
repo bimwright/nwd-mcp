@@ -8,7 +8,7 @@ Follow this numbered checklist on a machine with Autodesk Navisworks Manage inst
    powershell -File .\scripts\install-bundle.ps1
    ```
 2. **Launch Navisworks Manage**
-   Start Navisworks Manage (desktop version 2022–2027).
+   Start Navisworks Manage (desktop version 2022-2027).
 3. **Confirm Plug-In Initialization**
    Confirm that the plug-in loads without errors. Check that a session target descriptor file `navis-<year>-<pid>.json` is generated under:
    ```text
