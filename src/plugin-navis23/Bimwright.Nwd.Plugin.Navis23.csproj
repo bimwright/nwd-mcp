@@ -6,7 +6,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>Bimwright.Nwd.Plugin</RootNamespace>
     <AssemblyName>Bimwright.Nwd.Plugin.Navis23</AssemblyName>
-    <Version>2.5.2</Version>
+    <Version>2.5.3</Version>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
@@ -19,8 +19,8 @@
 
   <ItemGroup>
     <PackageReference Include="Speckle.Navisworks.API" Version="$(NavisworksApiPackageVersion)" ExcludeAssets="runtime" PrivateAssets="all" />
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="4.8.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="4.13.0" />
     <PackageReference Include="IsExternalInit" Version="1.0.3">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
