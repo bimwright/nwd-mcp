@@ -187,6 +187,11 @@ public sealed class TcpTransportServer : IDisposable
             {
                 var reader = new FrameReader(client, stream, _limits);
                 var authenticated = false;
+                // Connection-scoped runtime policy flags tighten monotonically from host options and never loosen on later frames.
+                var connReadOnly = _options.ReadOnly;
+                var connEnableSendCode = _options.EnableSendCode;
+                var connEnableToolBaker = _options.EnableToolBaker;
+                var connEnableAdaptiveBake = _options.EnableAdaptiveBake;
                 string? line;
                 while (_running && (line = reader.ReadLine(authenticated ? _limits.ReadTimeoutMs : Math.Min(_limits.PreAuthReadTimeoutMs, _limits.ReadTimeoutMs))) != null)
                 {
@@ -213,6 +218,13 @@ public sealed class TcpTransportServer : IDisposable
                         break;
                     }
                     authenticated = true;
+                    if (env.Runtime is { } runtime)
+                    {
+                        if (runtime.ReadOnly == true) connReadOnly = true;
+                        if (runtime.EnableSendCode == false) connEnableSendCode = false;
+                        if (runtime.EnableToolBaker == false) connEnableToolBaker = false;
+                        if (runtime.EnableAdaptiveBake == false) connEnableAdaptiveBake = false;
+                    }
 
                     string responseJson = "";
                     string? commandName = null;
@@ -266,10 +278,10 @@ public sealed class TcpTransportServer : IDisposable
                                 }
                                 var context = new NwdCommandContext
                                 {
-                                    ReadOnly = _options.ReadOnly || env.Runtime?.ReadOnly == true,
-                                    EnableSendCode = _options.EnableSendCode && env.Runtime?.EnableSendCode != false,
-                                    EnableToolBaker = _options.EnableToolBaker && env.Runtime?.EnableToolBaker != false,
-                                    EnableAdaptiveBake = _options.EnableAdaptiveBake && env.Runtime?.EnableAdaptiveBake != false,
+                                    ReadOnly = connReadOnly,
+                                    EnableSendCode = connEnableSendCode,
+                                    EnableToolBaker = connEnableToolBaker,
+                                    EnableAdaptiveBake = connEnableAdaptiveBake,
                                     NavisworksYear = _options.NavisworksYear,
                                     TargetId = _targetId,
                                     Commands = _handlers,

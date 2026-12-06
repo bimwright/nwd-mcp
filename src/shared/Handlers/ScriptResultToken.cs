@@ -21,7 +21,10 @@ public static class ScriptResultToken
     public const string NodeLimitError =
         "The script ran, but its return value exceeded the maximum JSON node limit (100,000 nodes). Filter, aggregate, or project fewer items in the script before returning.";
 
-    private const int MaxDepth = 64;
+    public const string DepthLimitError =
+        "The script ran, but its return value exceeded the maximum JSON nesting depth (64). Flatten or summarize the object graph before returning.";
+
+    internal const int MaxDepth = 64;
     internal const int MaxNodes = 100_000;
 
     private static readonly JsonSerializer Serializer = JsonSerializer.Create(new JsonSerializerSettings
@@ -44,11 +47,8 @@ public static class ScriptResultToken
             case null:
                 return null;
             case JToken token:
-                if (ExceedsNodeLimit(token, MaxNodes))
-                {
-                    error = NodeLimitError;
+                if (!CheckJTokenLimits(token, MaxNodes, MaxDepth, out error))
                     return null;
-                }
                 return token;
         }
         if (IsApiType(value.GetType()))
@@ -58,7 +58,7 @@ public static class ScriptResultToken
         }
         try
         {
-            using (var writer = new BoundedJTokenWriter(MaxNodes))
+            using (var writer = new BoundedJTokenWriter(MaxNodes, MaxDepth))
             {
                 Serializer.Serialize(writer, value);
                 return writer.Token;
@@ -67,6 +67,11 @@ public static class ScriptResultToken
         catch (Exception ex) when (FromApiType(ex))
         {
             error = ApiObjectError;
+            return null;
+        }
+        catch (Exception ex) when (FromDepthLimit(ex))
+        {
+            error = DepthLimitError;
             return null;
         }
         catch (Exception ex) when (FromNodeLimit(ex))
@@ -82,25 +87,46 @@ public static class ScriptResultToken
         }
     }
 
-    private static bool ExceedsNodeLimit(JToken root, int maxNodes)
+    private static bool CheckJTokenLimits(JToken root, int maxNodes, int maxDepth, out string? error)
     {
+        error = null;
         var count = 0;
-        var stack = new Stack<JToken>();
-        stack.Push(root);
+        var stack = new Stack<(JToken Token, int Depth)>();
+        var rootDepth = IsNestingContainer(root) ? 1 : 0;
+        if (rootDepth > maxDepth)
+        {
+            error = DepthLimitError;
+            return false;
+        }
+        stack.Push((root, rootDepth));
         while (stack.Count > 0)
         {
-            var current = stack.Pop();
+            var (current, depth) = stack.Pop();
             count++;
             if (count > maxNodes)
-                return true;
+            {
+                error = NodeLimitError;
+                return false;
+            }
             if (current is JContainer container)
             {
                 for (var child = container.First; child != null; child = child.Next)
-                    stack.Push(child);
+                {
+                    var childDepth = IsNestingContainer(child) ? depth + 1 : depth;
+                    if (childDepth > maxDepth)
+                    {
+                        error = DepthLimitError;
+                        return false;
+                    }
+                    stack.Push((child, childDepth));
+                }
             }
         }
-        return false;
+        return true;
     }
+
+    private static bool IsNestingContainer(JToken token)
+        => token is JObject || token is JArray || token is JConstructor;
 
     private static bool FromApiType(Exception? ex)
     {
@@ -113,6 +139,13 @@ public static class ScriptResultToken
     {
         for (; ex != null; ex = ex.InnerException)
             if (ex is NodeLimitExceededException) return true;
+        return false;
+    }
+
+    private static bool FromDepthLimit(Exception? ex)
+    {
+        for (; ex != null; ex = ex.InnerException)
+            if (ex is DepthLimitExceededException) return true;
         return false;
     }
 
@@ -130,6 +163,11 @@ public static class ScriptResultToken
         public NodeLimitExceededException(int maxNodes) : base($"JSON node limit exceeded ({maxNodes}).") { }
     }
 
+    private sealed class DepthLimitExceededException : JsonSerializationException
+    {
+        public DepthLimitExceededException(int maxDepth) : base($"JSON nesting depth exceeded ({maxDepth}).") { }
+    }
+
     private sealed class RefuseApiTypes : DefaultContractResolver
     {
         protected override JsonContract CreateContract(Type objectType)
@@ -142,11 +180,14 @@ public static class ScriptResultToken
     private sealed class BoundedJTokenWriter : JTokenWriter
     {
         private readonly int _maxNodes;
+        private readonly int _maxDepth;
         private int _nodes;
+        private int _depth;
 
-        public BoundedJTokenWriter(int maxNodes)
+        public BoundedJTokenWriter(int maxNodes, int maxDepth)
         {
             _maxNodes = maxNodes;
+            _maxDepth = maxDepth;
         }
 
         private void CountNode()
@@ -156,9 +197,25 @@ public static class ScriptResultToken
                 throw new NodeLimitExceededException(_maxNodes);
         }
 
-        public override void WriteStartObject() { CountNode(); base.WriteStartObject(); }
-        public override void WriteStartArray() { CountNode(); base.WriteStartArray(); }
-        public override void WriteStartConstructor(string name) { CountNode(); base.WriteStartConstructor(name); }
+        private void EnterContainer()
+        {
+            _depth++;
+            if (_depth > _maxDepth)
+                throw new DepthLimitExceededException(_maxDepth);
+            CountNode();
+        }
+
+        private void LeaveContainer()
+        {
+            if (_depth > 0) _depth--;
+        }
+
+        public override void WriteStartObject() { EnterContainer(); base.WriteStartObject(); }
+        public override void WriteEndObject() { LeaveContainer(); base.WriteEndObject(); }
+        public override void WriteStartArray() { EnterContainer(); base.WriteStartArray(); }
+        public override void WriteEndArray() { LeaveContainer(); base.WriteEndArray(); }
+        public override void WriteStartConstructor(string name) { EnterContainer(); base.WriteStartConstructor(name); }
+        public override void WriteEndConstructor() { LeaveContainer(); base.WriteEndConstructor(); }
         public override void WritePropertyName(string name) { CountNode(); base.WritePropertyName(name); }
         public override void WriteNull() { CountNode(); base.WriteNull(); }
         public override void WriteUndefined() { CountNode(); base.WriteUndefined(); }

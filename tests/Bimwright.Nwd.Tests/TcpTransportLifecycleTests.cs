@@ -303,6 +303,117 @@ public sealed class TcpTransportLifecycleTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Runtime_policy_tightening_is_monotonic_within_one_connection()
+    {
+        var handlers = new Dictionary<string, INwdCommand>(StringComparer.Ordinal)
+        {
+            ["health_check"] = new NamedCommand("health_check", isReadOnly: true),
+            ["hide_items"] = new NamedCommand("hide_items", isReadOnly: false),
+            ["send_code"] = new NamedCommand("send_code", isReadOnly: false),
+        };
+        using var openServer = new TcpTransportServer(
+            new PluginOptions(2025, EnableSendCode: true, Port: 0, ReadOnly: false, EnableToolBaker: true, EnableAdaptiveBake: true),
+            _dir);
+        openServer.Start(handlers);
+
+        using var peer = await Connect(openServer);
+        using var reader = new StreamReader(peer.GetStream(), Encoding.UTF8);
+
+        // Request 1 tightens both read_only and enable_send_code on this connection.
+        await SendEnvelope(peer, new NwdCommandEnvelope
+        {
+            Id = Guid.NewGuid(),
+            AuthToken = openServer.AuthToken,
+            Command = "health_check",
+            Params = new JObject(),
+            TimeoutMs = 30000,
+            RecordCalls = false,
+            Runtime = new RuntimePolicyEnvelope { ReadOnly = true, EnableSendCode = false }
+        });
+        var first = JObject.Parse((await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(2)))!);
+        Assert.True(first.Value<bool>("ok"));
+
+        // Request 2 tries to re-enable send_code on the same TCP connection -> must remain latched off.
+        await SendEnvelope(peer, new NwdCommandEnvelope
+        {
+            Id = Guid.NewGuid(),
+            AuthToken = openServer.AuthToken,
+            Command = "send_code",
+            Params = new JObject(),
+            TimeoutMs = 30000,
+            RecordCalls = false,
+            DocumentTarget = new DocumentTargetEnvelope(),
+            Runtime = new RuntimePolicyEnvelope { ReadOnly = false, EnableSendCode = true }
+        });
+        var second = JObject.Parse((await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(2)))!);
+        Assert.False(second.Value<bool>("ok"));
+        Assert.Equal("SEND_CODE_DISABLED", (string?)second["error"]?["code"]);
+
+        // Request 3 tries to run a write command with read_only=false on the same connection -> must remain READ_ONLY.
+        await SendEnvelope(peer, new NwdCommandEnvelope
+        {
+            Id = Guid.NewGuid(),
+            AuthToken = openServer.AuthToken,
+            Command = "hide_items",
+            Params = new JObject(),
+            TimeoutMs = 30000,
+            RecordCalls = false,
+            DocumentTarget = new DocumentTargetEnvelope(),
+            Runtime = new RuntimePolicyEnvelope { ReadOnly = false }
+        });
+        var third = JObject.Parse((await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(2)))!);
+        Assert.False(third.Value<bool>("ok"));
+        Assert.Equal("READ_ONLY", (string?)third["error"]?["code"]);
+    }
+
+    [Fact]
+    public async Task PluginClient_converts_over_depth_wire_json_into_structured_API_ERROR()
+    {
+        var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        var deepPayload = new string('{', 85).Replace("{", "{\"n\":") + "1" + new string('}', 85);
+        var wireResponse = $"{{\"id\":\"{Guid.NewGuid()}\",\"ok\":true,\"data\":{deepPayload}}}\n";
+        var serveTask = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync();
+            using var stream = client.GetStream();
+            using var sr = new StreamReader(stream, Encoding.UTF8);
+            await sr.ReadLineAsync();
+            var bytes = Encoding.UTF8.GetBytes(wireResponse);
+            await stream.WriteAsync(bytes);
+            await stream.FlushAsync();
+        });
+
+        var dir = Path.Combine(Path.GetTempPath(), "nwd-depth-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var pid = Process.GetCurrentProcess().Id;
+            File.WriteAllText(Path.Combine(dir, $"navis-2025-{pid}.json"), JsonConvert.SerializeObject(new TargetDescriptor
+            {
+                TargetId = $"navis-2025-{pid}",
+                NavisworksYear = 2025,
+                ProcessId = pid,
+                HostProduct = "Manage",
+                Port = port,
+                AuthToken = "depth-tok",
+                LastHeartbeatUtc = DateTimeOffset.UtcNow
+            }));
+            var gateway = new PluginClient(new NwdMcpConfig { DescriptorDirectory = dir, TimeoutMs = 3000 });
+            var ex = await Assert.ThrowsAsync<NwdGatewayException>(() => gateway.SendAsync("test", new { }, CancellationToken.None));
+            Assert.Equal("API_ERROR", ex.Code);
+            Assert.Contains("unparseable response", ex.Message);
+            await serveTask.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            listener.Stop();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
     private static async Task<JObject> Exchange(TcpTransportServer server, string command, RuntimePolicyEnvelope? runtime)
     {
         using var peer = await Connect(server);

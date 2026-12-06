@@ -47,6 +47,7 @@
     <Compile Include="..\shared\Security\SecretMasker.cs" LinkBase="Shared\Security" />
     <Compile Include="..\shared\Security\ErrorSanitizer.cs" LinkBase="Shared\Security" />
     <Compile Include="..\shared\Security\TextRedactor.cs" LinkBase="Shared\Security" />
+    <Compile Include="..\shared\Security\TokenComparison.cs" LinkBase="Shared\Security" />
     <Compile Include="..\shared\ToolBaker\BakedToolRecord.cs" LinkBase="Shared\ToolBaker" />
     <Compile Include="..\shared\ToolBaker\BakedToolDispatchAuthorizer.cs" LinkBase="Shared\ToolBaker" />
     <Compile Include="..\shared\ToolBaker\BakedToolRuntimeCommandFactory.cs" LinkBase="Shared\ToolBaker" />

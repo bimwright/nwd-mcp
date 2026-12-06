@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Bimwright.Nwd.Shared.Infrastructure;
+using Bimwright.Nwd.Shared.Security;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -27,6 +28,12 @@ public sealed class PluginClient
     /// sent as <c>client_name</c> with each command. One gateway process serves one client, so a static is enough.
     /// </summary>
     internal static volatile string? ClientName;
+
+    private static readonly JsonSerializerSettings ResponseSerializerSettings = new()
+    {
+        // ScriptResultToken caps script results at depth 64; leave headroom for the outer NwdCommandResult -> data -> result wrapper.
+        MaxDepth = 72
+    };
 
     private readonly NwdMcpConfig _config;
     private readonly TargetRegistry _registry;
@@ -318,8 +325,16 @@ public sealed class PluginClient
         if (!ResponseSizeGuard.Check(response, _config.MaxResponseBytes, out var tooLarge))
             throw new NwdGatewayException(tooLarge!.Code, tooLarge.Message);
 
-        var result = JsonConvert.DeserializeObject<NwdCommandResult>(response)
+        NwdCommandResult result;
+        try
+        {
+            result = JsonConvert.DeserializeObject<NwdCommandResult>(response, ResponseSerializerSettings)
                      ?? throw new NwdGatewayException("API_ERROR", "unparseable response");
+        }
+        catch (JsonException ex)
+        {
+            throw new NwdGatewayException("API_ERROR", "unparseable response: " + ErrorSanitizer.Sanitize(ex));
+        }
         return (result, call);
     }
 

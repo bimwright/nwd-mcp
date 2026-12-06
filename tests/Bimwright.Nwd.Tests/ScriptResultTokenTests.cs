@@ -118,5 +118,84 @@ namespace Bimwright.Nwd.Tests
             Assert.Null(token);
             Assert.Equal(ScriptResultToken.NodeLimitError, error);
         }
+
+        [Fact]
+        public void Nested_dictionary_at_max_depth_64_succeeds_and_roundtrips_through_wire_envelope()
+        {
+            var root = BuildNestedDictionary(ScriptResultToken.MaxDepth);
+            var token = ScriptResultToken.ToResultToken(root, out var error);
+            Assert.Null(error);
+            Assert.NotNull(token);
+
+            var wire = Newtonsoft.Json.JsonConvert.SerializeObject(
+                Bimwright.Nwd.Shared.Infrastructure.NwdCommandResult.Success(
+                    Guid.NewGuid(),
+                    new JObject { ["ok"] = true, ["result"] = token },
+                    new Bimwright.Nwd.Shared.Infrastructure.NwdResponseMeta()));
+            var parsed = Newtonsoft.Json.JsonConvert.DeserializeObject<Bimwright.Nwd.Shared.Infrastructure.NwdCommandResult>(
+                wire, new Newtonsoft.Json.JsonSerializerSettings { MaxDepth = 72 });
+            Assert.NotNull(parsed);
+            Assert.True(parsed!.Ok);
+        }
+
+        [Fact]
+        public void Nested_dictionary_exceeding_max_depth_returns_clean_error()
+        {
+            var tooDeep = BuildNestedDictionary(ScriptResultToken.MaxDepth + 1);
+            var token = ScriptResultToken.ToResultToken(tooDeep, out var error);
+            Assert.Null(token);
+            Assert.Equal(ScriptResultToken.DepthLimitError, error);
+        }
+
+        [Fact]
+        public void Nested_jobject_and_jarray_enforce_max_depth()
+        {
+            var okObj = BuildNestedJObject(ScriptResultToken.MaxDepth);
+            Assert.NotNull(ScriptResultToken.ToResultToken(okObj, out var okErr));
+            Assert.Null(okErr);
+
+            var deepObj = BuildNestedJObject(ScriptResultToken.MaxDepth + 1);
+            Assert.Null(ScriptResultToken.ToResultToken(deepObj, out var objErr));
+            Assert.Equal(ScriptResultToken.DepthLimitError, objErr);
+
+            var deepArr = new JArray();
+            var cur = deepArr;
+            for (var i = 1; i < ScriptResultToken.MaxDepth + 1; i++)
+            {
+                var next = new JArray();
+                cur.Add(next);
+                cur = next;
+            }
+            Assert.Null(ScriptResultToken.ToResultToken(deepArr, out var arrErr));
+            Assert.Equal(ScriptResultToken.DepthLimitError, arrErr);
+        }
+
+        private static Dictionary<string, object> BuildNestedDictionary(int depth)
+        {
+            var root = new Dictionary<string, object>();
+            var cur = root;
+            for (var i = 1; i < depth; i++)
+            {
+                var next = new Dictionary<string, object>();
+                cur["n"] = next;
+                cur = next;
+            }
+            cur["leaf"] = 1;
+            return root;
+        }
+
+        private static JObject BuildNestedJObject(int depth)
+        {
+            var root = new JObject();
+            var cur = root;
+            for (var i = 1; i < depth; i++)
+            {
+                var next = new JObject();
+                cur["n"] = next;
+                cur = next;
+            }
+            cur["leaf"] = 1;
+            return root;
+        }
     }
 }
