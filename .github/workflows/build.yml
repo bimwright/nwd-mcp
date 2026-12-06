@@ -5,6 +5,10 @@ on:
     branches: [ master ]
   pull_request:
     branches: [ master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 # A new push to a PR cancels its older run; master runs always finish.
 concurrency:
@@ -17,6 +21,7 @@ jobs:
   changes:
     name: changes
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
@@ -38,6 +43,7 @@ jobs:
   docs-contract:
     name: docs-contract
     runs-on: windows-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - name: Test README contract boundaries
@@ -49,6 +55,7 @@ jobs:
 
   server-tests:
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -57,7 +64,15 @@ jobs:
       - name: Restore
         run: dotnet restore src/NwdMcp.sln
       - name: Build + test (the test project pulls in the server transitively)
-        run: dotnet test tests/Bimwright.Nwd.Tests/Bimwright.Nwd.Tests.csproj -c Release
+        run: dotnet test tests/Bimwright.Nwd.Tests/Bimwright.Nwd.Tests.csproj -c Release --logger "trx;LogFileName=nwd-tests.trx"
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: tests/Bimwright.Nwd.Tests/TestResults/*.trx
+          retention-days: 14
+          if-no-files-found: ignore
       # Plug-in *shape* (net48, NAVIS20YY, API reference package, ...) is verified by the xUnit
       # PluginProjectFileTests; the plug-ins themselves build in the plugin-builds job below.
 
@@ -67,6 +82,7 @@ jobs:
     # Every Navisworks year compiles against its own Autodesk API reference assemblies from NuGet
     # (Speckle.Navisworks.API, compile-time only), so no Navisworks install is needed here.
     runs-on: windows-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -92,6 +108,7 @@ jobs:
     # under Windows PowerShell 5.1 and PowerShell 7.
     name: installer-${{ matrix.shell }}
     runs-on: windows-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -116,6 +133,7 @@ jobs:
     if: always()
     needs: [changes, docs-contract, server-tests, plugin-builds, installer]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Fail when any job failed or was cancelled
         if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
