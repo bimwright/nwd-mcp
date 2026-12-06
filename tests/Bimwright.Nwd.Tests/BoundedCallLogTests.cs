@@ -100,6 +100,8 @@ public sealed class BoundedCallLogTests : IDisposable
         {
             var path = Path.Combine(link, NwdCallLog.FileName);
             Assert.Throws<IOException>(() => BoundedLogFile.Append(path, "no"));
+            Assert.Throws<IOException>(() => BoundedLogFile.RefuseLink(link));
+            Assert.Throws<IOException>(() => BoundedLogFile.RefuseLink(link + Path.DirectorySeparatorChar));
             Assert.Empty(Directory.GetFiles(target));
         }
         finally { Directory.Delete(link); }

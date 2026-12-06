@@ -305,7 +305,8 @@ internal static class ToolArgumentGuard
         return match == null ? null : Clip(match);
     }
 
-    private static string Normalize(string key) => key.Replace("_", "").Replace("-", "").ToLowerInvariant();
+    private static string Normalize(string key)
+        => new string(key.Where(c => !char.IsWhiteSpace(c) && c != '_' && c != '-').ToArray()).ToLowerInvariant();
 
     private static JArray Names(IEnumerable<string> keys) => new(keys.Take(MaxKeys).Select(Clip));
 

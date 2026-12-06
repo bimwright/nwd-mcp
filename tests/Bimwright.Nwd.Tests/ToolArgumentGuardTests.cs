@@ -313,6 +313,19 @@ public sealed class ToolArgumentGuardTests
     }
 
     [Fact]
+    public async Task WhitespacePaddedSafetyOrScopeKey_IsStillRejectedOnReadOnlyTool()
+    {
+        await using var h = await Harness.StartAsync();
+        var r = await h.CallAsync("nwd_get_model_tree", "{\" max_depth \":3}");
+
+        Assert.True(r.IsError);
+        Assert.Equal("INVALID_ARGUMENT", (string?)r.Data!["error"]!["code"]);
+        var unknown = (JArray)r.Data["error"]!["details"]!["unknown"]!;
+        Assert.Equal("maxDepth", (string?)unknown[0]["did_you_mean"]);
+        Assert.Empty(h.Plugin.Received);
+    }
+
+    [Fact]
     public async Task NonObjectPropertySchema_FallsBackToAnyTypeCleanly()
     {
         var weirdTool = new FakeMcpTool(
