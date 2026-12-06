@@ -13,7 +13,7 @@ public sealed class NwdMcpConfig
     public bool EnableSendCode { get; set; } = true;
     public bool EnableCallLog { get; set; }
     public bool EnableToolBaker { get; set; } = true;
-    public bool EnableAdaptiveBake { get; set; }
+    public bool EnableAdaptiveBake { get; set; } = true;
     public int TimeoutMs { get; set; } = 30000;
     public int MaxResponseBytes { get; set; } = 10 * 1024 * 1024;
 
@@ -77,6 +77,7 @@ public sealed class NwdMcpConfig
         if (o["enableSendCode"] is { } sc) c.EnableSendCode = sc.Value<bool>();
         if (o["enableCallLog"] is { } cl) c.EnableCallLog = cl.Value<bool>();
         if (o["enableToolBaker"] is { } tb) c.EnableToolBaker = tb.Value<bool>();
+        if (o["enableAdaptiveBake"] is { } ab) c.EnableAdaptiveBake = ab.Value<bool>();
         if (o["timeoutMs"] is { } tm) c.TimeoutMs = tm.Value<int>();
         if (o["maxResponseBytes"] is { } mb) c.MaxResponseBytes = mb.Value<int>();
         if (o["enableResponseGuard"] is { } rg) c.EnableResponseGuard = rg.Value<bool>();
@@ -122,8 +123,9 @@ public sealed class NwdMcpConfig
                 case "--disable-send-code":    c.EnableSendCode = false; break;
                 case "--enable-call-log":      c.EnableCallLog = true; break;
                 case "--disable-call-log":     c.EnableCallLog = false; break;
-                case "--disable-toolbaker":    c.EnableToolBaker = false; break;
-                case "--enable-adaptive-bake": c.EnableAdaptiveBake = true; break;
+                case "--disable-toolbaker":     c.EnableToolBaker = false; break;
+                case "--enable-adaptive-bake":  c.EnableAdaptiveBake = true; break;
+                case "--disable-adaptive-bake": c.EnableAdaptiveBake = false; break;
                 case "--toolsets":             c.Toolsets = SplitCsv(Next(args, ref i)); break;
                 case "--target":               c.TargetId = Next(args, ref i); break;
                 case "--timeout-ms":           if (int.TryParse(Next(args, ref i), out var t)) c.TimeoutMs = t; break;

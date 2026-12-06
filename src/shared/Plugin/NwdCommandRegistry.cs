@@ -9,7 +9,7 @@ public static partial class NwdCommandRegistry
 {
     public static IReadOnlyDictionary<string, INwdCommand> Build(PluginOptions options)
     {
-        var dict = new Dictionary<string, INwdCommand>(StringComparer.OrdinalIgnoreCase);
+        var dict = new Dictionary<string, INwdCommand>(StringComparer.Ordinal);
         void Add(INwdCommand cmd) => dict.Add(cmd.Name, cmd);
 
         Add(new HealthCheckHandler(options.NavisworksYear));

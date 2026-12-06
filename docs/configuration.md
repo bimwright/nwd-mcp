@@ -11,11 +11,14 @@ Configuration precedence for every gateway setting is:
 | Setting | CLI Flag | Environment Variable | JSON Key | Default |
 |---|---|---|---|---|
 | Read-only mode | `--read-only` | `BIMWRIGHT_NWD_READ_ONLY` | `readOnly` | `false` |
+| Read-only mode (plug-in) | (host env only) | `BIMWRIGHT_NWD_PLUGIN_READ_ONLY` | (none) | `false` |
 | C# scripting (server) | `--enable-send-code` / `--disable-send-code` | `BIMWRIGHT_NWD_ENABLE_SEND_CODE` | `enableSendCode` | `true` |
 | C# scripting (plug-in) | (host env only) | `BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE` | (none) | `true` (unset = on) |
 | Tool-call logging | `--enable-call-log` / `--disable-call-log` | `BIMWRIGHT_NWD_ENABLE_CALL_LOG` | `enableCallLog` | `false` |
-| ToolBaker | `--disable-toolbaker` | `BIMWRIGHT_NWD_ENABLE_TOOLBAKER` | `enableToolBaker` | `true` |
-| Adaptive bake | `--enable-adaptive-bake` | `BIMWRIGHT_NWD_ENABLE_ADAPTIVE_BAKE` | (none) | `false` |
+| ToolBaker (server) | `--disable-toolbaker` | `BIMWRIGHT_NWD_ENABLE_TOOLBAKER` | `enableToolBaker` | `true` |
+| ToolBaker (plug-in) | (host env only) | `BIMWRIGHT_NWD_PLUGIN_ENABLE_TOOLBAKER` | (none) | `true` (unset = on) |
+| Adaptive bake (server) | `--enable-adaptive-bake` / `--disable-adaptive-bake` | `BIMWRIGHT_NWD_ENABLE_ADAPTIVE_BAKE` | `enableAdaptiveBake` | `true` |
+| Adaptive bake (plug-in) | (host env only) | `BIMWRIGHT_NWD_PLUGIN_ENABLE_ADAPTIVE_BAKE` | (none) | `true` (unset = on) |
 | Toolset filter | `--toolsets <csv>` | `BIMWRIGHT_NWD_TOOLSETS` | `toolsets` | all 13 toolsets |
 | Initial target | `--target <selector>` | `BIMWRIGHT_NWD_TARGET` | `target` | auto |
 | Command timeout (ms) | `--timeout-ms <n>` | `BIMWRIGHT_NWD_TIMEOUT_MS` | `timeoutMs` | `30000` |
@@ -76,7 +79,9 @@ Rotation and retention:
 
 - The Navisworks plug-in accepts up to `32` concurrent loopback TCP connections.
 - A request envelope (including parameters) may contain up to `10 MiB` of UTF-8 data; larger requests are rejected by the gateway before connecting.
-- Idle or incomplete request frames expire after `120` seconds; a stalled response reader hits a `30`-second write deadline.
+- Unauthenticated connections expire after `15` seconds; authenticated idle or incomplete request frames expire after `120` seconds, and a stalled response reader hits a `30`-second write deadline. Non-JSON frames and invalid tokens close the connection immediately.
+- If a client disconnects while a request is still queued waiting for the Navisworks UI thread, the queued work is abandoned and never executes late.
+- Discovery and call-log locks use per-session `Local\` mutexes, and discovery files receive owner-only Windows ACLs.
 - IO deadlines do not shorten a running command's timeout; file operations (`nwd_open_file`, `nwd_import_model`) keep a `300`-second timeout.
 - Response frames are bounded by `maxResponseBytes` while reading, before allocating the response string.
 - Stopping the plug-in closes its listener and sockets, cancels queued work that has not started, prevents the old lifetime from overwriting a replacement target descriptor, and allows already-running host work to finish.

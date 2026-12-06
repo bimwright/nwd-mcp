@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using Bimwright.Nwd.Shared.Security;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Newtonsoft.Json;
@@ -183,7 +184,7 @@ public sealed class ResponseBudget
                 ["error"] = new JObject
                 {
                     ["code"] = "SPILL_FAILED",
-                    ["message"] = "Failed to write spill file: " + ex.Message
+                    ["message"] = "Failed to write spill file: " + ErrorSanitizer.Sanitize(ex)
                 },
                 ["operation_completed"] = true,
                 ["mutation_applied"] = MutationAppliedToken(toolName),

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using Bimwright.Nwd.Server;
+using Bimwright.Nwd.Tests.Helpers;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ModelContextProtocol.Server;
@@ -154,6 +155,152 @@ public sealed class McpProtocolSmokeTests
         }
         AssertWireToolDescriptionCaps(tools);
         AssertAlwaysLoadMetadata(tools, readOnly, expectSendCode: false);
+    }
+
+    // BW-ARGS-001 (A1-A3, A8-A9) / FC-ERR-04: stdio E2E test for ToolArgumentGuard and key-only call logging.
+    [Fact]
+    public async Task ToolArgumentGuard_enforces_strict_write_and_safety_args_and_redacts_call_log_over_stdio()
+    {
+        const string secretValue = "SECRET-PATH-VAL-91a4";
+        using var plugin = new FakePlugin();
+        var profile = Directory.CreateTempSubdirectory("nwd-args-smoke-");
+        var dataDir = Path.Combine(profile.FullName, "Bimwright", "nwd-mcp");
+        Directory.CreateDirectory(dataDir);
+        File.Copy(
+            Path.Combine(plugin.Config.DescriptorDirectory, plugin.TargetId + ".json"),
+            Path.Combine(dataDir, plugin.TargetId + ".json"));
+
+        var serverAssembly = typeof(Program).Assembly.Location;
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = "dotnet",
+            WorkingDirectory = Path.GetDirectoryName(serverAssembly)!,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        startInfo.ArgumentList.Add(serverAssembly);
+        startInfo.ArgumentList.Add("--enable-call-log");
+        startInfo.ArgumentList.Add("--timeout-ms");
+        startInfo.ArgumentList.Add("1000");
+        foreach (var key in startInfo.Environment.Keys.Where(key => key.StartsWith("BIMWRIGHT_NWD_", StringComparison.OrdinalIgnoreCase)).ToArray())
+            startInfo.Environment.Remove(key);
+        startInfo.Environment["LOCALAPPDATA"] = profile.FullName;
+
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start nwd-mcp server.");
+        var stderrTask = process.StandardError.ReadToEndAsync();
+        try
+        {
+            await process.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"args-smoke-test","version":"0.0"}}}""");
+            await ReadJsonResponse(process, "initialize");
+            await process.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}""");
+
+            // 1. Write tool rejects snake_case discard_changes with did_you_mean=discardChanges before dispatch.
+            await process.StandardInput.WriteLineAsync(new JObject
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = 2,
+                ["method"] = "tools/call",
+                ["params"] = new JObject
+                {
+                    ["name"] = "nwd_open_file",
+                    ["arguments"] = new JObject
+                    {
+                        ["path"] = @"C:\models\" + secretValue + ".nwd",
+                        ["discard_changes"] = true
+                    }
+                }
+            }.ToString(Formatting.None));
+            var openResp = await ReadJsonResponse(process, "nwd_open_file");
+            Assert.True(openResp["result"]!.Value<bool>("isError"));
+            var openBody = JObject.Parse((string)openResp["result"]!["content"]![0]!["text"]!);
+            Assert.False(openBody.Value<bool>("ok"));
+            Assert.Equal("INVALID_ARGUMENT", (string?)openBody["error"]?["code"]);
+            var openUnknown = Assert.Single((JArray)openBody["error"]!["details"]!["unknown"]!);
+            Assert.Equal("discard_changes", (string?)openUnknown["key"]);
+            Assert.Equal("discardChanges", (string?)openUnknown["did_you_mean"]);
+            Assert.DoesNotContain(secretValue, openResp.ToString(Formatting.None));
+            Assert.Empty(plugin.Received);
+
+            // 2. Read-only tool rejects misnamed safety/scope arg max_depth with did_you_mean=maxDepth before dispatch.
+            await process.StandardInput.WriteLineAsync(new JObject
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = 3,
+                ["method"] = "tools/call",
+                ["params"] = new JObject
+                {
+                    ["name"] = "nwd_get_model_tree",
+                    ["arguments"] = new JObject { ["max_depth"] = 1 }
+                }
+            }.ToString(Formatting.None));
+            var treeResp = await ReadJsonResponse(process, "nwd_get_model_tree");
+            Assert.True(treeResp["result"]!.Value<bool>("isError"));
+            var treeBody = JObject.Parse((string)treeResp["result"]!["content"]![0]!["text"]!);
+            Assert.False(treeBody.Value<bool>("ok"));
+            Assert.Equal("INVALID_ARGUMENT", (string?)treeBody["error"]?["code"]);
+            var treeUnknown = Assert.Single((JArray)treeBody["error"]!["details"]!["unknown"]!);
+            Assert.Equal("max_depth", (string?)treeUnknown["key"]);
+            Assert.Equal("maxDepth", (string?)treeUnknown["did_you_mean"]);
+            Assert.Empty(plugin.Received);
+
+            // 3. Read-only tool allows an ordinary extra arg and attaches _ignored_arguments.
+            await process.StandardInput.WriteLineAsync(new JObject
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = 4,
+                ["method"] = "tools/call",
+                ["params"] = new JObject
+                {
+                    ["name"] = "nwd_get_document_info",
+                    ["arguments"] = new JObject { ["extra_note"] = "hello" }
+                }
+            }.ToString(Formatting.None));
+            var docResp = await ReadJsonResponse(process, "nwd_get_document_info");
+            Assert.NotEqual(true, docResp["result"]!["isError"]?.Value<bool>());
+            var docBody = JObject.Parse((string)docResp["result"]!["content"]![0]!["text"]!);
+            var ignored = Assert.IsType<JObject>(docBody["_ignored_arguments"]);
+            var ignoredEntry = Assert.Single((JArray)ignored["unknown"]!);
+            Assert.Equal("extra_note", (string?)ignoredEntry["key"]);
+            Assert.Equal("get_document_info", plugin.Single().Command);
+
+            process.StandardInput.Close();
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            var stderr = await stderrTask;
+            Assert.True(process.ExitCode == 0, "nwd-mcp server exited with code " + process.ExitCode + ". Stderr: " + stderr);
+
+            // 4. A9: call log records key-only rejection payloads and never secret argument values.
+            var logPath = Path.Combine(dataDir, ToolCallLog.FileName);
+            Assert.True(File.Exists(logPath));
+            var rawLog = File.ReadAllText(logPath);
+            Assert.DoesNotContain(secretValue, rawLog);
+
+            var rows = File.ReadAllLines(logPath).Select(JObject.Parse).ToArray();
+            Assert.Equal(3, rows.Length);
+            Assert.False(rows[0].Value<bool>("ok"));
+            Assert.True(rows[0]["params"]!.Value<bool>("rejected"));
+            Assert.Equal("unknown_arguments", (string?)rows[0]["params"]!["reason"]);
+            Assert.Equal(new[] { "discard_changes" }, ((JArray)rows[0]["params"]!["unknown"]!).Select(v => (string)v!).ToArray());
+            Assert.Equal(new[] { "path", "discard_changes" }, ((JArray)rows[0]["params"]!["received_keys"]!).Select(v => (string)v!).ToArray());
+
+            Assert.False(rows[1].Value<bool>("ok"));
+            Assert.True(rows[1]["params"]!.Value<bool>("rejected"));
+            Assert.Equal("unknown_arguments", (string?)rows[1]["params"]!["reason"]);
+            Assert.Equal(new[] { "max_depth" }, ((JArray)rows[1]["params"]!["unknown"]!).Select(v => (string)v!).ToArray());
+
+            Assert.True(rows[2].Value<bool>("ok"));
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            profile.Delete(recursive: true);
+        }
     }
 
     private static void AssertWireToolDescriptionCaps(JArray tools)

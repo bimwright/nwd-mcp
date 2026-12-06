@@ -2,9 +2,10 @@
 
 ## Security Model
 
-- **Local-only transport:** Loopback TCP (`127.0.0.1`) NDJSON across all supported Navisworks Manage years (`2022-2027`). Never expose the plug-in port to a network.
-- **Per-session authentication token:** Generated as a cryptographically random 32-byte hexadecimal `auth_token` on plug-in startup and checked on every request.
-- **Error sanitization and secret masking:** Absolute local file paths and sensitive values are sanitized before errors return to the model.
+- **Local-only transport:** Loopback TCP (`127.0.0.1`) NDJSON across all supported Navisworks Manage years (`2022-2027`), with `15`-second pre-auth idle timeout, immediate disconnect on non-JSON or bad-token frames, and queued-work cancellation on client disconnect. Never expose the plug-in port to a network.
+- **Per-session authentication token and owner-only ACL:** Generated as a cryptographically random 32-byte hexadecimal `auth_token` on plug-in startup, verified in constant time on every request, and written to a user-SID ACL-protected discovery file using per-session `Local\` mutexes.
+- **Argument and path validation:** `ToolArgumentGuard` rejects missing required arguments and unknown keys on write tools (and safety/scope keys on read tools) with `did_you_mean` hints before dispatch. `LocalModelFile` requires drive-rooted paths and rejects UNC, device/extended, wildcard, alternate-data-stream, and symlink/junction paths before Navisworks opens or imports a file.
+- **Error sanitization and secret masking:** Windows, UNC, spaced, and Unix absolute paths and sensitive values are redacted before errors return to the model.
 - **Explicit target and document confirmation:** Writes require a verified PID and active document (`nwd_switch_target(targetId="pid:<n>", verify=true)`). Unconfirmed writes fail with `TARGET_UNCONFIRMED`; switching files outside the gateway fails with `DOCUMENT_CHANGED` without starting the command.
 - **Busy host protection:** When Navisworks shows a modal dialog or the UI thread is busy past the start deadline, commands return `HOST_BUSY` without starting, so they are safe to retry once `nwd_health_check` reports `host_busy: false`. `TIMEOUT` or `TARGET_INTERRUPTED` means execution may have started; inspect the document before retrying a write.
 
@@ -65,10 +66,10 @@ Do **not** allow `mcp__nwd-mcp__*`: the wildcard also approves `nwd_send_code` a
 
 `nwd_send_code` runs inline synchronous Roslyn C# on the Navisworks UI thread with `doc` as the active `Document`. It is **on by default** and has dual off switches (either side off blocks execution):
 
-- **Server off switch:** `--disable-send-code` or `BIMWRIGHT_NWD_ENABLE_SEND_CODE=0` (also removed by `--read-only`).
-- **Plug-in off switch:** `BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE=0` (also `false`, `no`, `off`) in the Navisworks process environment.
+- **Server switches:** `--disable-send-code` (`BIMWRIGHT_NWD_ENABLE_SEND_CODE=0`), `--disable-toolbaker` (`BIMWRIGHT_NWD_ENABLE_TOOLBAKER=0`), `--disable-adaptive-bake` (`BIMWRIGHT_NWD_ENABLE_ADAPTIVE_BAKE=0`), and `--read-only` are enforced locally and forwarded to tighten (never relax) the plug-in session.
+- **Plug-in host switches:** `BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE=0`, `BIMWRIGHT_NWD_PLUGIN_READ_ONLY=1`, `BIMWRIGHT_NWD_PLUGIN_ENABLE_TOOLBAKER=0`, and `BIMWRIGHT_NWD_PLUGIN_ENABLE_ADAPTIVE_BAKE=0` in the Navisworks process environment lock down the plug-in independently.
 
-Navisworks transactions require `Commit()` and cannot roll back edits made before an exception. Pass variable inputs via `data` (`JToken`) rather than string interpolation, and use `result_contract="task_v1"` (`McpTaskResult.Pass` / `McpTaskResult.Fail`) for structured pass/fail receipts.
+Navisworks transactions require `Commit()` and cannot roll back edits made before an exception. Pass variable inputs via `data` (`JToken`) rather than string interpolation, and use `result_contract="task_v1"` (`McpTaskResult.Pass` / `McpTaskResult.Fail`) for structured pass/fail receipts. On `.NET Framework 4.8`, dynamic assemblies compiled by `nwd_send_code` remain loaded until Navisworks exits; metadata references are cached across compiles and serialized return graphs are capped at depth `64` and `100,000` nodes.
 
 ToolBaker persistence (`bake.db` and `audit.jsonl`) lives under `%LOCALAPPDATA%\Bimwright\nwd-mcp\baked\`. Compiler banned APIs and dispatch rules are documented in [docs/toolbaker.md](toolbaker.md).
 

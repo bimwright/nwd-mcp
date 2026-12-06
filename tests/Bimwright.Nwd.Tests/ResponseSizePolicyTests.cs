@@ -38,9 +38,30 @@ public sealed class ResponseSizePolicyTests
     {
         var d = ResponseSizePolicy.Evaluate("nwd_get_model_tree", TextOf(ResponseSizePolicy.BudgetBytes + 1));
         Assert.True(d.Reject);
-        Assert.Contains("max_depth", d.RejectMessage);
+        Assert.Contains("maxDepth", d.RejectMessage);
+        Assert.Contains("maxItems", d.RejectMessage);
         Assert.Contains("output=file", d.RejectMessage);
         Assert.Contains("Do not retry the same unscoped request.", d.RejectMessage);
+    }
+
+    [Theory]
+    [InlineData("nwd_get_model_tree", "maxDepth")]
+    [InlineData("nwd_get_model_tree", "maxItems")]
+    [InlineData("nwd_batch_get_properties", "itemIds")]
+    [InlineData("nwd_batch_get_properties", "maxItems")]
+    [InlineData("nwd_find_items_by_name", "maxItems")]
+    [InlineData("nwd_find_items", "filtersJson")]
+    [InlineData("nwd_find_items", "maxItems")]
+    [InlineData("nwd_get_selection_set_items", "setId")]
+    [InlineData("nwd_execute_search_set", "setId")]
+    public void NarrowingHintsUseExactMcpParameterNames(string toolName, string expectedParameter)
+    {
+        var hint = ResponseSizePolicy.GetNarrowingHint(toolName);
+        Assert.Contains(expectedParameter, hint);
+        Assert.DoesNotContain("max_depth", hint);
+        Assert.DoesNotContain("max_items", hint);
+        Assert.DoesNotContain("item_ids", hint);
+        Assert.DoesNotContain("set_id", hint);
     }
 
     [Fact]

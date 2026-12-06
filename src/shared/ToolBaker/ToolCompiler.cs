@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 
@@ -6,7 +7,18 @@ namespace Bimwright.Nwd.Shared.ToolBaker;
 
 public static class ToolCompiler
 {
-    private static readonly Regex ToolNamePattern = new Regex("^[a-z][a-z0-9_]{2,63}$", RegexOptions.Compiled);
+    private static readonly Regex ToolNamePattern = new Regex(@"\A[a-z][a-z0-9_]{2,63}\z", RegexOptions.Compiled);
+    private static readonly HashSet<string> ReservedDeviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "con", "prn", "aux", "nul",
+        "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+        "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"
+    };
+
+    public static bool IsValidToolName(string? name)
+        => name is { Length: > 0 }
+            && ToolNamePattern.IsMatch(name)
+            && !ReservedDeviceNames.Contains(name);
 
     public static BakePolicyResult Validate(string source)
         => BakeCompilerPolicy.ValidateSource(source);
@@ -18,9 +30,9 @@ public static class ToolCompiler
             return Fail("Baked tool record is required.");
         }
 
-        if (!ToolNamePattern.IsMatch(record.Name ?? string.Empty))
+        if (!IsValidToolName(record.Name))
         {
-            return Fail("Baked tool name must use snake_case and start with a letter.");
+            return Fail("Baked tool name must use snake_case, start with a letter, and not be a reserved device name.");
         }
 
         if (!string.Equals(record.Source, "preset", StringComparison.Ordinal)

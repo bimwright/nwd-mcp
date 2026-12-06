@@ -123,7 +123,7 @@ public sealed class ClientSandboxToolTests : IDisposable
     public async Task FC_TGT_07_DiscoveryUnauthorizedAccessInSandboxReportsClientSandboxed()
     {
         var client = EmptyClient(sandboxed: true);
-        client.ListTargetsOverride = () => throw new UnauthorizedAccessException(@"Access to the path 'Global\Bimwright.Nwd.File.test' is denied.");
+        client.ListTargetsOverride = () => throw new UnauthorizedAccessException($@"Access to the path '{_empty}' is denied.");
 
         var list = JObject.Parse(new MetaTools(client).ListAvailableTargets());
         Assert.Empty((JArray)list["targets"]!);

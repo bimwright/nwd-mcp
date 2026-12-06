@@ -16,14 +16,19 @@ public static class BoundedLogFile
     public const int RetentionDays = 30;
     private static readonly Encoding Utf8 = new UTF8Encoding(false);
 
-    internal static T WithLock<T>(string path, Func<T> action, int timeoutMs = 2000)
+    internal static string LockMutexName(string path)
     {
         var canonical = Path.GetFullPath(path);
         if (Path.DirectorySeparatorChar == '\\') canonical = canonical.ToUpperInvariant();
         string hash;
         using (var sha = SHA256.Create())
             hash = BitConverter.ToString(sha.ComputeHash(Utf8.GetBytes(canonical))).Replace("-", "");
-        using (var mutex = new Mutex(false, (Path.DirectorySeparatorChar == '\\' ? @"Global\" : "") + "Bimwright.Nwd.File." + hash))
+        return (Path.DirectorySeparatorChar == '\\' ? @"Local\" : "") + "Bimwright.Nwd.File." + hash;
+    }
+
+    internal static T WithLock<T>(string path, Func<T> action, int timeoutMs = 2000)
+    {
+        using (var mutex = new Mutex(false, LockMutexName(path)))
         {
             var acquired = false;
             try
@@ -124,9 +129,13 @@ public static class BoundedLogFile
 
     internal static void RefuseLink(string path)
     {
-        if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+        var full = Path.GetFullPath(path);
+        var trimmed = full.Length > 3 ? full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) : full;
+        if (File.Exists(trimmed) && (File.GetAttributes(trimmed) & FileAttributes.ReparsePoint) != 0)
             throw new IOException("Maintenance refuses linked files.");
-        for (var dir = Path.GetDirectoryName(Path.GetFullPath(path)); !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
+        if (Directory.Exists(trimmed) && (File.GetAttributes(trimmed) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Maintenance refuses linked directories.");
+        for (var dir = Path.GetDirectoryName(trimmed); !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
             if (Directory.Exists(dir) && (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Maintenance refuses linked directories.");
     }

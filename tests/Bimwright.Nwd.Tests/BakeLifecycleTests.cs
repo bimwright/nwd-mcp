@@ -1,6 +1,9 @@
+using System.Reflection;
 using Bimwright.Nwd.Server;
 using Bimwright.Nwd.Server.Bake;
+using Bimwright.Nwd.Server.Handlers;
 using Bimwright.Nwd.Server.Tools;
+using ModelContextProtocol.Server;
 using Newtonsoft.Json.Linq;
 
 namespace Bimwright.Nwd.Tests;
@@ -69,6 +72,100 @@ public sealed class BakeLifecycleTests : IDisposable
         var active = JObject.Parse(reader.ListBakeSuggestions())["suggestions"]!;
         Assert.Single(active);
         Assert.Equal("open", active[0]!.Value<string>("state"));
+    }
+
+    [Fact]
+    public async Task Adaptive_bake_can_be_disabled_via_cli_or_json_and_gates_registration_and_tools()
+    {
+        using var scope = new EnvScope()
+            .Set("BIMWRIGHT_NWD_READ_ONLY", null)
+            .Set("BIMWRIGHT_NWD_ENABLE_SEND_CODE", null)
+            .Set("BIMWRIGHT_NWD_ENABLE_TOOLBAKER", null)
+            .Set("BIMWRIGHT_NWD_ENABLE_ADAPTIVE_BAKE", null)
+            .Set("BIMWRIGHT_NWD_TOOLSETS", null);
+        Assert.True(NwdMcpConfig.Load(Array.Empty<string>()).EnableAdaptiveBake);
+        Assert.False(NwdMcpConfig.Load(new[] { "--disable-adaptive-bake" }).EnableAdaptiveBake);
+        Assert.True(NwdMcpConfig.Load(new[] { "--disable-adaptive-bake", "--enable-adaptive-bake" }).EnableAdaptiveBake);
+
+        Directory.CreateDirectory(dir);
+        var cfgPath = Path.Combine(dir, "cfg.json");
+        File.WriteAllText(cfgPath, """{ "enableAdaptiveBake": false }""");
+        var fromJson = NwdMcpConfig.Load(new[] { "--config", cfgPath });
+        Assert.False(fromJson.EnableAdaptiveBake);
+        Assert.True(NwdMcpConfig.Load(new[] { "--config", cfgPath, "--enable-adaptive-bake" }).EnableAdaptiveBake);
+
+        var registered = Program.ResolveToolMethodsForRegistration(fromJson)
+            .Select(m => m.GetCustomAttribute<McpServerToolAttribute>()!.Name!)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(31, registered.Count);
+        Assert.Contains("nwd_list_baked_tools", registered);
+        Assert.Contains("nwd_run_baked_tool", registered);
+        Assert.DoesNotContain("nwd_list_bake_suggestions", registered);
+        Assert.DoesNotContain("nwd_create_bake_issue_draft", registered);
+        Assert.DoesNotContain("nwd_accept_bake_suggestion", registered);
+        Assert.DoesNotContain("nwd_dismiss_bake_suggestion", registered);
+
+        var disabledAdaptive = new NwdMcpConfig { BakeDirectory = dir, EnableAdaptiveBake = false };
+        var reader = new ToolBakerTools(disabledAdaptive);
+        var writer = new ToolBakerWriteTools(new PluginClient(disabledAdaptive), disabledAdaptive);
+        Assert.Equal("ADAPTIVE_BAKE_DISABLED", (string?)JObject.Parse(reader.ListBakeSuggestions())["error"]?["code"]);
+        Assert.Equal("ADAPTIVE_BAKE_DISABLED", (string?)JObject.Parse(reader.CreateBakeIssueDraft("s1"))["error"]?["code"]);
+        Assert.Equal("ADAPTIVE_BAKE_DISABLED", (string?)JObject.Parse(await writer.AcceptBakeSuggestion("s1", "valid_tool", default))["error"]?["code"]);
+        Assert.Equal("ADAPTIVE_BAKE_DISABLED", (string?)JObject.Parse(await writer.DismissBakeSuggestion("s1", default))["error"]?["code"]);
+        Assert.NotNull(JObject.Parse(reader.ListBakedTools())["tools"]);
+
+        var disabledBaker = new NwdMcpConfig { BakeDirectory = dir, EnableToolBaker = false };
+        var noBakerReader = new ToolBakerTools(disabledBaker);
+        var noBakerWriter = new ToolBakerWriteTools(new PluginClient(disabledBaker), disabledBaker);
+        Assert.Equal("TOOLBAKER_DISABLED", (string?)JObject.Parse(noBakerReader.ListBakedTools())["error"]?["code"]);
+        Assert.Equal("TOOLBAKER_DISABLED", (string?)JObject.Parse(await noBakerWriter.RunBakedTool("t", "{}", "inline", default))["error"]?["code"]);
+    }
+
+    [Fact]
+    public async Task Accept_rejects_invalid_names_and_preserves_iso_date_strings_in_payload()
+    {
+        Seed("date_case", BakeSuggestionStates.Open);
+        using var db = new BakeDb(BakePaths.Db(Config));
+        db.Migrate();
+        db.UpsertSuggestion(new BakeSuggestionRecord
+        {
+            Id = "date_case",
+            ClusterKey = "date_case",
+            Source = "preset",
+            Title = "date_case",
+            Description = "test",
+            State = BakeSuggestionStates.Open,
+            PayloadJson = "{\"tool\":\"find_items_by_name\",\"fixed_args\":{\"since\":\"2026-12-06T00:00:00Z\"}}"
+        });
+
+        Assert.Equal("invalid_name", (string?)JObject.Parse(await AcceptBakeSuggestionHandler.HandleAsync(db, "date_case", "valid_name\n"))["error_code"]);
+        Assert.Equal("invalid_name", (string?)JObject.Parse(await AcceptBakeSuggestionHandler.HandleAsync(db, "date_case", "con"))["error_code"]);
+        Assert.Equal("invalid_name", (string?)JObject.Parse(await AcceptBakeSuggestionHandler.HandleAsync(db, "date_case", "nul"))["error_code"]);
+
+        JObject? captured = null;
+        var accepted = JObject.Parse(await AcceptBakeSuggestionHandler.HandleAsync(
+            db,
+            "date_case",
+            "date_filter_tool",
+            pluginApply: req =>
+            {
+                captured = req;
+                return Task.FromResult(new JObject { ["success"] = true });
+            }));
+        Assert.True(accepted.Value<bool>("ok"));
+        Assert.NotNull(captured);
+        var sinceToken = captured!["fixed_args"]!["since"]!;
+        Assert.Equal(JTokenType.String, sinceToken.Type);
+        Assert.Equal("2026-12-06T00:00:00Z", sinceToken.Value<string>());
+    }
+
+    [Fact]
+    public async Task RunBakedTool_bad_paramsJson_error_names_paramsJson()
+    {
+        var writer = new ToolBakerWriteTools(new PluginClient(Config), Config);
+        var result = JObject.Parse(await writer.RunBakedTool("any_tool", "not-json", "inline", default));
+        Assert.Equal("INVALID_ARGUMENT", (string?)result["error"]?["code"]);
+        Assert.Contains("paramsJson", (string?)result["error"]?["message"]);
     }
 
     public void Dispose()
