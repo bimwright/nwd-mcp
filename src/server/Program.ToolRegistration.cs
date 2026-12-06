@@ -38,14 +38,34 @@ internal static partial class Program
         ("toolbaker_write", typeof(ToolBakerWriteTools), static (mcp, _) => mcp.WithTools<ToolBakerWriteTools>())
     };
 
+    internal static readonly HashSet<string> AdaptiveBakeToolNames = new(StringComparer.Ordinal)
+    {
+        "nwd_list_bake_suggestions",
+        "nwd_create_bake_issue_draft",
+        "nwd_accept_bake_suggestion",
+        "nwd_dismiss_bake_suggestion",
+    };
+
+    internal static IMcpServerBuilder RegisterToolsets(IMcpServerBuilder mcp, NwdMcpConfig config,
+        Newtonsoft.Json.Linq.JObject? gatewayIdentity = null)
+        => RegisterToolsets(mcp, ResolveToolTypesForRegistration(config), gatewayIdentity, config.ReadOnly, config.EnableAdaptiveBake);
+
     internal static IMcpServerBuilder RegisterToolsets(IMcpServerBuilder mcp, IEnumerable<Type> toolTypes,
-        Newtonsoft.Json.Linq.JObject? gatewayIdentity = null, bool readOnly = false)
+        Newtonsoft.Json.Linq.JObject? gatewayIdentity = null, bool readOnly = false, bool enableAdaptiveBake = true)
     {
         foreach (var toolType in toolTypes)
         {
-            mcp = readOnly
-                ? RegisterMethods(mcp, toolType, ToolMethods(toolType).Where(IsReadOnlyTool), gatewayIdentity)
-                : RegisterToolType(mcp, toolType, gatewayIdentity);
+            if (readOnly || !enableAdaptiveBake)
+            {
+                var methods = ToolMethods(toolType)
+                    .Where(m => (!readOnly || IsReadOnlyTool(m))
+                        && (enableAdaptiveBake || !IsAdaptiveBakeTool(m)));
+                mcp = RegisterMethods(mcp, toolType, methods, gatewayIdentity);
+            }
+            else
+            {
+                mcp = RegisterToolType(mcp, toolType, gatewayIdentity);
+            }
         }
 
         return mcp;
@@ -55,11 +75,13 @@ internal static partial class Program
     /// Every tool method that registers for <paramref name="config"/>: the toolset filter, then under --read-only only
     /// tools annotated ReadOnly = true (family contract D10/D11, BW-CK Tool-Annotation: the read-only list equals the
     /// ReadOnly set). Transient UI tools (goto viewpoint, selection) stay; nwd_switch_target and send_code do not.
+    /// Adaptive bake tools are dropped when <see cref="NwdMcpConfig.EnableAdaptiveBake"/> is false.
     /// </summary>
     internal static IReadOnlyList<MethodInfo> ResolveToolMethodsForRegistration(NwdMcpConfig config)
         => ResolveToolTypesForRegistration(config)
             .SelectMany(ToolMethods)
-            .Where(m => !config.ReadOnly || IsReadOnlyTool(m))
+            .Where(m => (!config.ReadOnly || IsReadOnlyTool(m))
+                && (config.EnableAdaptiveBake || !IsAdaptiveBakeTool(m)))
             .ToList();
 
     internal static IEnumerable<MethodInfo> ToolMethods(Type toolType)
@@ -68,6 +90,10 @@ internal static partial class Program
 
     internal static bool IsReadOnlyTool(MethodInfo method)
         => method.GetCustomAttribute<McpServerToolAttribute>()?.ReadOnly == true;
+
+    internal static bool IsAdaptiveBakeTool(MethodInfo method)
+        => method.GetCustomAttribute<McpServerToolAttribute>()?.Name is { } name
+            && AdaptiveBakeToolNames.Contains(name);
 
     private static IMcpServerBuilder RegisterToolType(IMcpServerBuilder mcp, Type toolType,
         Newtonsoft.Json.Linq.JObject? gatewayIdentity)

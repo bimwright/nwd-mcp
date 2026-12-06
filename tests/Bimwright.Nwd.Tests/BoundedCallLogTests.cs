@@ -152,6 +152,17 @@ public sealed class BoundedCallLogTests : IDisposable
         finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
     }
 
+    [Fact]
+    public void Lock_mutex_uses_local_session_namespace_never_global()
+    {
+        var name = BoundedLogFile.LockMutexName(Active);
+        Assert.DoesNotContain(@"Global\", name, StringComparison.OrdinalIgnoreCase);
+        if (Path.DirectorySeparatorChar == '\\')
+            Assert.StartsWith(@"Local\Bimwright.Nwd.File.", name, StringComparison.Ordinal);
+        else
+            Assert.StartsWith("Bimwright.Nwd.File.", name, StringComparison.Ordinal);
+    }
+
     public void Dispose()
     {
         NwdCallLog.DirectoryOverride = null;

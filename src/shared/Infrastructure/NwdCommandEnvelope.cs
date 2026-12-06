@@ -19,4 +19,14 @@ public sealed class NwdCommandEnvelope
     [JsonProperty("document_target", NullValueHandling = NullValueHandling.Ignore)] public DocumentTargetEnvelope? DocumentTarget { get; set; }
     /// <summary>The MCP client's clientInfo.name; older gateways omit it and the toast then shows no agent.</summary>
     [JsonProperty("client_name", NullValueHandling = NullValueHandling.Ignore)] public string? ClientName { get; set; }
+    /// <summary>Gateway runtime policy flags; older gateways omit it and the plug-in keeps its own options.</summary>
+    [JsonProperty("runtime", NullValueHandling = NullValueHandling.Ignore)] public RuntimePolicyEnvelope? Runtime { get; set; }
+}
+
+public sealed class RuntimePolicyEnvelope
+{
+    [JsonProperty("read_only", NullValueHandling = NullValueHandling.Ignore)] public bool? ReadOnly { get; set; }
+    [JsonProperty("enable_send_code", NullValueHandling = NullValueHandling.Ignore)] public bool? EnableSendCode { get; set; }
+    [JsonProperty("enable_toolbaker", NullValueHandling = NullValueHandling.Ignore)] public bool? EnableToolBaker { get; set; }
+    [JsonProperty("enable_adaptive_bake", NullValueHandling = NullValueHandling.Ignore)] public bool? EnableAdaptiveBake { get; set; }
 }

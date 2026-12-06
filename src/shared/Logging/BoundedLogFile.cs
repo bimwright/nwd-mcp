@@ -16,14 +16,19 @@ public static class BoundedLogFile
     public const int RetentionDays = 30;
     private static readonly Encoding Utf8 = new UTF8Encoding(false);
 
-    internal static T WithLock<T>(string path, Func<T> action, int timeoutMs = 2000)
+    internal static string LockMutexName(string path)
     {
         var canonical = Path.GetFullPath(path);
         if (Path.DirectorySeparatorChar == '\\') canonical = canonical.ToUpperInvariant();
         string hash;
         using (var sha = SHA256.Create())
             hash = BitConverter.ToString(sha.ComputeHash(Utf8.GetBytes(canonical))).Replace("-", "");
-        using (var mutex = new Mutex(false, (Path.DirectorySeparatorChar == '\\' ? @"Global\" : "") + "Bimwright.Nwd.File." + hash))
+        return (Path.DirectorySeparatorChar == '\\' ? @"Local\" : "") + "Bimwright.Nwd.File." + hash;
+    }
+
+    internal static T WithLock<T>(string path, Func<T> action, int timeoutMs = 2000)
+    {
+        using (var mutex = new Mutex(false, LockMutexName(path)))
         {
             var acquired = false;
             try

@@ -9,6 +9,7 @@ using System.Threading;
 using Bimwright.Nwd.Shared.Infrastructure;
 using Bimwright.Nwd.Shared.Logging;
 using Bimwright.Nwd.Shared.Plugin;
+using Bimwright.Nwd.Shared.Security;
 using Bimwright.Nwd.Shared.Views.Toast;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -54,6 +55,7 @@ public sealed class TcpTransportServer : IDisposable
     {
         internal int Clients = 32;
         internal int FrameBytes = NwdCommandEnvelope.MaxSerializedBytes;
+        internal int PreAuthReadTimeoutMs = 15000;
         internal int ReadTimeoutMs = 120000;
         internal int WriteTimeoutMs = 30000;
         internal int StopTimeoutMs = 2000;
@@ -184,27 +186,44 @@ public sealed class TcpTransportServer : IDisposable
             using (var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true })
             {
                 var reader = new FrameReader(client, stream, _limits);
+                var authenticated = false;
                 string? line;
-                while (_running && (line = reader.ReadLine()) != null)
+                while (_running && (line = reader.ReadLine(authenticated ? _limits.ReadTimeoutMs : Math.Min(_limits.PreAuthReadTimeoutMs, _limits.ReadTimeoutMs))) != null)
                 {
+                    NwdCommandEnvelope? env;
+                    try
+                    {
+                        env = JsonConvert.DeserializeObject<NwdCommandEnvelope>(line);
+                    }
+                    catch
+                    {
+                        break;
+                    }
+                    if (env == null)
+                    {
+                        break;
+                    }
+                    if (!TokenComparison.FixedTimeEquals(_authToken, env.AuthToken))
+                    {
+                        if (_running)
+                        {
+                            try { writer.WriteLine(ErrorJson("UNAUTHORIZED", "Invalid authorization token.")); }
+                            catch { }
+                        }
+                        break;
+                    }
+                    authenticated = true;
+
                     string responseJson = "";
                     string? commandName = null;
                     string? paramsJson = null;
                     bool? recordCalls = null;
                     var timeoutMs = 0;
+                    var clientDisconnected = false;
                     var clock = Stopwatch.StartNew();
                     try
                     {
-                        var env = JsonConvert.DeserializeObject<NwdCommandEnvelope>(line);
-                        if (env == null)
-                        {
-                            responseJson = ErrorJson("INVALID_ARGUMENT", "Empty or invalid envelope.");
-                        }
-                        else if (env.AuthToken != _authToken)
-                        {
-                            responseJson = ErrorJson("UNAUTHORIZED", "Invalid authorization token.");
-                        }
-                        else if (env.TimeoutMs <= 0)
+                        if (env.TimeoutMs <= 0)
                         {
                             responseJson = ErrorJson("INVALID_ARGUMENT", "timeout_ms must be positive.");
                         }
@@ -215,35 +234,42 @@ public sealed class TcpTransportServer : IDisposable
                             // (HOST_BUSY at the start deadline, or TIMEOUT for a started command).
                             requestStop.CancelAfter(Math.Max(1000, env.TimeoutMs - 1000));
                             try { ClientNameSeen?.Invoke(env.ClientName); } catch { }
-                            commandName = env.Command;
+                            var cmd = env.Command ?? string.Empty;
+                            commandName = cmd;
                             timeoutMs = env.TimeoutMs;
                             recordCalls = env.RecordCalls;
                             paramsJson = env.Params != null ? env.Params.ToString(Formatting.None) : null;
                             NwdCommandResult? result = null;
                             var deadline = NwdCommandContext.DeadlineFor(DateTime.UtcNow, env.TimeoutMs);
+                            const int DispatchQueued = 0, DispatchStarted = 1, DispatchDisconnected = 2;
+                            var dispatchState = DispatchQueued;
                             void Dispatch()
                             {
+                                if (Interlocked.CompareExchange(ref dispatchState, DispatchStarted, DispatchQueued) != DispatchQueued)
+                                    return;
                                 lock (_lifecycle)
                                     if (!_running) throw new OperationCanceledException(_stop.Token);
                                 // Queued behind other work past its start deadline: never start it late (FC-BUSY-03).
                                 if (DateTime.UtcNow >= deadline)
                                 {
                                     result = NwdCommandResult.Fail(env.Id, HostBusyPolicy.Code,
-                                        HostBusyPolicy.ExpiredMessage(env.Command, env.TimeoutMs), BusyMeta());
+                                        HostBusyPolicy.ExpiredMessage(cmd, env.TimeoutMs), BusyMeta());
                                     return;
                                 }
                                 // A modal dialog's message loop runs queued work: never start a command inside it.
-                                if (!NwdCommandCatalog.RunsOffUiThread(env.Command)
-                                    && HostBusyPolicy.RefusesForModal(env.Command, ModalDialogProbe.IsOpen(out var uiDialog)))
+                                if (!NwdCommandCatalog.RunsOffUiThread(cmd)
+                                    && HostBusyPolicy.RefusesForModal(cmd, ModalDialogProbe.IsOpen(out var uiDialog)))
                                 {
                                     result = NwdCommandResult.Fail(env.Id, HostBusyPolicy.Code,
-                                        HostBusyPolicy.ModalMessage(env.Command, uiDialog), BusyMeta());
+                                        HostBusyPolicy.ModalMessage(cmd, uiDialog), BusyMeta());
                                     return;
                                 }
                                 var context = new NwdCommandContext
                                 {
-                                    ReadOnly = false, // plug-in receives dispatch context
-                                    EnableSendCode = _options.EnableSendCode,
+                                    ReadOnly = _options.ReadOnly || env.Runtime?.ReadOnly == true,
+                                    EnableSendCode = _options.EnableSendCode && env.Runtime?.EnableSendCode != false,
+                                    EnableToolBaker = _options.EnableToolBaker && env.Runtime?.EnableToolBaker != false,
+                                    EnableAdaptiveBake = _options.EnableAdaptiveBake && env.Runtime?.EnableAdaptiveBake != false,
                                     NavisworksYear = _options.NavisworksYear,
                                     TargetId = _targetId,
                                     Commands = _handlers,
@@ -254,15 +280,15 @@ public sealed class TcpTransportServer : IDisposable
                                     ReadDocument = ReadDocument
                                 };
                                 result = _dispatcher!.Dispatch(context, env);
-                                if (!NwdCommandCatalog.RunsOffUiThread(env.Command))
+                                if (!NwdCommandCatalog.RunsOffUiThread(cmd))
                                     RefreshDocumentInfo();
                             }
 
                             // send_code compiles here, off the UI thread, and marshals only the script run
                             // onto it (SendCodeHandler); report_task_result touches no Navisworks API.
-                            if (NwdCommandCatalog.RunsOffUiThread(commandName))
+                            if (NwdCommandCatalog.RunsOffUiThread(cmd))
                                 Dispatch();
-                            else if (commandName == "health_check")
+                            else if (cmd == "health_check")
                             {
                                 // FC-BUSY-05: health answers while Navisworks is busy, from this thread.
                                 var modal = ModalDialogProbe.IsOpen(out _);
@@ -271,15 +297,43 @@ public sealed class TcpTransportServer : IDisposable
                                     result = BusyHealth(modal);
                             }
                             // FC-BUSY-01: refuse before queueing while a modal dialog waits for the user.
-                            else if (HostBusyPolicy.RefusesForModal(commandName, ModalDialogProbe.IsOpen(out var dialog)))
-                                result = NwdCommandResult.Fail(env.Id, HostBusyPolicy.Code, HostBusyPolicy.ModalMessage(commandName, dialog), BusyMeta());
-                            else if (!NavisworksUiThreadInvoker.TryInvoke(Dispatch, deadline, requestStop.Token))
-                                result = NwdCommandResult.Fail(env.Id, HostBusyPolicy.Code, HostBusyPolicy.ExpiredMessage(commandName, env.TimeoutMs), BusyMeta());
-                            TouchLastCommand();
-                            responseJson = JsonConvert.SerializeObject(result);
-                            NotifyCompleted(commandName, responseJson, result != null && result.Ok, result?.Error?.Message);
-                            clock.Stop();
-                            NwdCallLog.Record(commandName, paramsJson, result != null && result.Ok, clock.ElapsedMilliseconds, result?.Error?.Message, responseJson, recordCalls);
+                            else if (HostBusyPolicy.RefusesForModal(cmd, ModalDialogProbe.IsOpen(out var dialog)))
+                                result = NwdCommandResult.Fail(env.Id, HostBusyPolicy.Code, HostBusyPolicy.ModalMessage(cmd, dialog), BusyMeta());
+                            else
+                            {
+                                using var disconnectGuard = new Timer(_ =>
+                                {
+                                    if (Volatile.Read(ref dispatchState) != DispatchQueued) return;
+                                    if (!IsSocketDisconnected(client)) return;
+                                    if (Interlocked.CompareExchange(ref dispatchState, DispatchDisconnected, DispatchQueued) == DispatchQueued)
+                                    {
+                                        try { requestStop.Cancel(); }
+                                        catch (ObjectDisposedException) { }
+                                    }
+                                }, null, 50, 50);
+                                bool invoked;
+                                try
+                                {
+                                    invoked = NavisworksUiThreadInvoker.TryInvoke(Dispatch, deadline, requestStop.Token);
+                                }
+                                finally
+                                {
+                                    Interlocked.CompareExchange(ref dispatchState, DispatchStarted, DispatchQueued);
+                                    disconnectGuard.Change(Timeout.Infinite, Timeout.Infinite);
+                                }
+                                if (Volatile.Read(ref dispatchState) == DispatchDisconnected)
+                                    clientDisconnected = true;
+                                else if (!invoked)
+                                    result = NwdCommandResult.Fail(env.Id, HostBusyPolicy.Code, HostBusyPolicy.ExpiredMessage(cmd, env.TimeoutMs), BusyMeta());
+                            }
+                            if (!clientDisconnected)
+                            {
+                                TouchLastCommand();
+                                responseJson = JsonConvert.SerializeObject(result);
+                                NotifyCompleted(cmd, responseJson, result != null && result.Ok, result?.Error?.Message);
+                                clock.Stop();
+                                NwdCallLog.Record(cmd, paramsJson, result != null && result.Ok, clock.ElapsedMilliseconds, result?.Error?.Message, responseJson, recordCalls);
+                            }
                         }
                     }
                     catch (OperationCanceledException)
@@ -290,15 +344,16 @@ public sealed class TcpTransportServer : IDisposable
                     catch (Exception ex)
                     {
                         clock.Stop();
-                        responseJson = ErrorJson("API_ERROR", $"dispatch error: {ex.Message}");
+                        var safeMessage = ErrorSanitizer.Sanitize(ex);
+                        responseJson = ErrorJson("API_ERROR", $"dispatch error: {safeMessage}");
                         if (commandName != null)
                         {
                             TouchLastCommand();
-                            NotifyCompleted(commandName, responseJson, false, ex.Message);
-                            NwdCallLog.Record(commandName, paramsJson, false, clock.ElapsedMilliseconds, ex.Message, responseJson, recordCalls);
+                            NotifyCompleted(commandName, responseJson, false, safeMessage);
+                            NwdCallLog.Record(commandName, paramsJson, false, clock.ElapsedMilliseconds, safeMessage, responseJson, recordCalls);
                         }
                     }
-                    if (!_running) break;
+                    if (!_running || clientDisconnected) break;
                     writer.WriteLine(responseJson);
                 }
             }
@@ -431,6 +486,20 @@ public sealed class TcpTransportServer : IDisposable
     private static DateTime TruncateToMilliseconds(DateTime value)
         => new DateTime(value.Ticks - value.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
 
+    private static bool IsSocketDisconnected(TcpClient client)
+    {
+        try
+        {
+            var socket = client.Client;
+            if (socket == null || !socket.Connected) return true;
+            return socket.Poll(0, SelectMode.SelectRead) && socket.Available == 0;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
     private sealed class FrameReader
     {
         private readonly TcpClient _client;
@@ -443,7 +512,7 @@ public sealed class TcpTransportServer : IDisposable
         internal FrameReader(TcpClient client, NetworkStream stream, Limits limits)
         { _client = client; _stream = stream; _limits = limits; }
 
-        internal string? ReadLine()
+        internal string? ReadLine(int timeoutMs)
         {
             var clock = Stopwatch.StartNew();
             using (var frame = new MemoryStream())
@@ -452,7 +521,7 @@ public sealed class TcpTransportServer : IDisposable
                 {
                     if (_position == _length)
                     {
-                        var remaining = _limits.ReadTimeoutMs - (int)clock.ElapsedMilliseconds;
+                        var remaining = timeoutMs - (int)clock.ElapsedMilliseconds;
                         if (remaining <= 0) throw new IOException("Request frame timed out.");
                         _client.ReceiveTimeout = remaining;
                         _length = _stream.Read(_buffer, 0, _buffer.Length);

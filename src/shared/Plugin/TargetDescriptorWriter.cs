@@ -1,13 +1,18 @@
 using System;
 using System.IO;
+using System.Text;
+using System.Threading;
 using Bimwright.Nwd.Shared.Infrastructure;
 using Bimwright.Nwd.Shared.Logging;
+using Bimwright.Nwd.Shared.Security;
 using Newtonsoft.Json;
 
 namespace Bimwright.Nwd.Shared.Plugin;
 
 public static class TargetDescriptorWriter
 {
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
+
     public static string GetPath(string dir, int year, int pid)
         => Path.Combine(dir, $"navis-{year}-{pid}.json");
 
@@ -22,12 +27,36 @@ public static class TargetDescriptorWriter
             var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
             try
             {
-                File.WriteAllText(temporary, JsonConvert.SerializeObject(d, Formatting.Indented));
-                if (File.Exists(path)) File.Replace(temporary, path, null);
-                else File.Move(temporary, path);
+                using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    var bytes = Utf8NoBom.GetBytes(JsonConvert.SerializeObject(d, Formatting.Indented));
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush(true);
+                }
+                FileAcl.RestrictToCurrentUser(temporary);
+                var existed = false;
+                for (var attempt = 0; ; attempt++)
+                {
+                    try
+                    {
+                        existed = File.Exists(path);
+                        if (existed) File.Replace(temporary, path, null);
+                        else File.Move(temporary, path);
+                        break;
+                    }
+                    catch (IOException) when (attempt < 5) { Thread.Sleep(50 << attempt); }
+                    catch (UnauthorizedAccessException) when (attempt < 5) { Thread.Sleep(50 << attempt); }
+                }
+                if (existed) FileAcl.RestrictToCurrentUser(path);
                 return true;
             }
-            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+            finally
+            {
+                if (File.Exists(temporary))
+                {
+                    try { File.Delete(temporary); } catch { }
+                }
+            }
         }, 250);
     }
 
@@ -54,7 +83,9 @@ public static class TargetDescriptorWriter
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             if (stream.Length > 64 * 1024) return false;
             using var reader = new StreamReader(stream);
-            return JsonConvert.DeserializeObject<TargetDescriptor>(reader.ReadToEnd())?.AuthToken == token;
+            return TokenComparison.FixedTimeEquals(
+                JsonConvert.DeserializeObject<TargetDescriptor>(reader.ReadToEnd())?.AuthToken,
+                token);
         }
         catch { return false; }
     }

@@ -169,6 +169,169 @@ public sealed class TcpTransportLifecycleTests : IDisposable
         Assert.True(response["data"]!.Value<bool>("completed"));
     }
 
+    [Fact]
+    public async Task Non_json_frame_drops_socket_immediately_without_dispatch()
+    {
+        var calls = 0;
+        using var server = Server();
+        server.Start(Handlers(() => { Interlocked.Increment(ref calls); return new JObject(); }));
+        using var peer = await Connect(server);
+        await peer.GetStream().WriteAsync(Encoding.UTF8.GetBytes("not-valid-json\n"));
+        Assert.Equal(0, await peer.GetStream().ReadAsync(new byte[1]).AsTask().WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.True(SpinWait.SpinUntil(() => server.ActiveClientCount == 0, 2000));
+        Assert.Equal(0, Volatile.Read(ref calls));
+    }
+
+    [Fact]
+    public async Task Bad_auth_token_returns_UNAUTHORIZED_and_drops_socket_immediately()
+    {
+        var calls = 0;
+        using var server = Server();
+        server.Start(Handlers(() => { Interlocked.Increment(ref calls); return new JObject(); }));
+        using var peer = await Connect(server);
+        await SendEnvelope(peer, new NwdCommandEnvelope
+        {
+            Id = Guid.NewGuid(),
+            AuthToken = "wrong-token",
+            Command = "test",
+            Params = new JObject(),
+            TimeoutMs = 30000,
+            RecordCalls = false
+        });
+        using var reader = new StreamReader(peer.GetStream(), Encoding.UTF8);
+        var line = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.NotNull(line);
+        var response = JObject.Parse(line!);
+        Assert.False(response.Value<bool>("ok"));
+        Assert.Equal("UNAUTHORIZED", (string?)response["error"]?["code"]);
+        Assert.Null(await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.True(SpinWait.SpinUntil(() => server.ActiveClientCount == 0, 2000));
+        Assert.Equal(0, Volatile.Read(ref calls));
+    }
+
+    [Fact]
+    public async Task Pre_auth_idle_client_is_dropped_after_pre_auth_timeout()
+    {
+        using var server = Server(new TcpTransportServer.Limits { PreAuthReadTimeoutMs = 100, ReadTimeoutMs = 30000 });
+        server.Start(Handlers());
+        using var peer = await Connect(server);
+        Assert.Equal(0, await peer.GetStream().ReadAsync(new byte[1]).AsTask().WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.True(SpinWait.SpinUntil(() => server.ActiveClientCount == 0, 2000));
+    }
+
+    [Fact]
+    public async Task Client_disconnect_cancels_queued_work_in_start_gate_so_handler_never_executes()
+    {
+        using var queued = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var calls = 0;
+        NavisworksUiThreadInvoker.Override = action => { queued.Set(); release.Wait(5000); action(); };
+        using var server = Server();
+        server.Start(Handlers(() => { Interlocked.Increment(ref calls); return new JObject(); }));
+        var peer = await Connect(server);
+        await Send(peer, server, timeoutMs: 30000);
+        Assert.True(queued.Wait(2000));
+        peer.Dispose();
+        Assert.True(SpinWait.SpinUntil(() => server.ActiveClientCount == 0, 2000));
+        release.Set();
+        await Task.Delay(150);
+        Assert.Equal(0, Volatile.Read(ref calls));
+    }
+
+    [Fact]
+    public async Task Bad_auth_token_with_plugin_client_reports_UNAUTHORIZED_not_TARGET_INTERRUPTED()
+    {
+        using var server = Server();
+        server.Start(Handlers());
+        var staleDir = Path.Combine(Path.GetTempPath(), "nwd-stale-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(staleDir);
+        try
+        {
+            var pid = Process.GetCurrentProcess().Id;
+            File.WriteAllText(Path.Combine(staleDir, $"navis-2025-{pid}.json"), JsonConvert.SerializeObject(new TargetDescriptor
+            {
+                TargetId = $"navis-2025-{pid}",
+                NavisworksYear = 2025,
+                ProcessId = pid,
+                HostProduct = "Manage",
+                Port = server.Port,
+                AuthToken = "stale-v252-token",
+                LastHeartbeatUtc = DateTimeOffset.UtcNow
+            }));
+            var gateway = new PluginClient(new NwdMcpConfig { DescriptorDirectory = staleDir, TimeoutMs = 2000 });
+            var ex = await Assert.ThrowsAsync<NwdGatewayException>(() => gateway.SendAsync("test", new { }, CancellationToken.None));
+            Assert.Equal("UNAUTHORIZED", ex.Code);
+        }
+        finally
+        {
+            try { Directory.Delete(staleDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task Runtime_policy_envelope_tightens_and_cannot_loosen_plugin_options()
+    {
+        var handlers = new Dictionary<string, INwdCommand>(StringComparer.Ordinal)
+        {
+            ["hide_items"] = new NamedCommand("hide_items", isReadOnly: false),
+            ["send_code"] = new NamedCommand("send_code", isReadOnly: false),
+            ["run_baked_tool"] = new NamedCommand("run_baked_tool", isReadOnly: false),
+            ["apply_bake"] = new NamedCommand("apply_bake", isReadOnly: false),
+        };
+
+        using (var openServer = new TcpTransportServer(
+            new PluginOptions(2025, EnableSendCode: true, Port: 0, ReadOnly: false, EnableToolBaker: true, EnableAdaptiveBake: true),
+            _dir))
+        {
+            openServer.Start(handlers);
+            Assert.Equal("READ_ONLY", (string?)(await Exchange(openServer, "hide_items", new RuntimePolicyEnvelope { ReadOnly = true }))["error"]?["code"]);
+            Assert.Equal("SEND_CODE_DISABLED", (string?)(await Exchange(openServer, "send_code", new RuntimePolicyEnvelope { EnableSendCode = false }))["error"]?["code"]);
+            Assert.Equal("TOOLBAKER_DISABLED", (string?)(await Exchange(openServer, "run_baked_tool", new RuntimePolicyEnvelope { EnableToolBaker = false }))["error"]?["code"]);
+            Assert.Equal("ADAPTIVE_BAKE_DISABLED", (string?)(await Exchange(openServer, "apply_bake", new RuntimePolicyEnvelope { EnableAdaptiveBake = false }))["error"]?["code"]);
+        }
+
+        using (var lockedServer = new TcpTransportServer(
+            new PluginOptions(2025, EnableSendCode: false, Port: 0, ReadOnly: true, EnableToolBaker: false, EnableAdaptiveBake: false),
+            _dir))
+        {
+            lockedServer.Start(handlers);
+            var permissive = new RuntimePolicyEnvelope { ReadOnly = false, EnableSendCode = true, EnableToolBaker = true, EnableAdaptiveBake = true };
+            Assert.Equal("READ_ONLY", (string?)(await Exchange(lockedServer, "hide_items", permissive))["error"]?["code"]);
+            Assert.Equal("SEND_CODE_DISABLED", (string?)(await Exchange(lockedServer, "send_code", permissive))["error"]?["code"]);
+            Assert.Equal("TOOLBAKER_DISABLED", (string?)(await Exchange(lockedServer, "run_baked_tool", permissive))["error"]?["code"]);
+            Assert.Equal("ADAPTIVE_BAKE_DISABLED", (string?)(await Exchange(lockedServer, "apply_bake", permissive))["error"]?["code"]);
+        }
+    }
+
+    private static async Task<JObject> Exchange(TcpTransportServer server, string command, RuntimePolicyEnvelope? runtime)
+    {
+        using var peer = await Connect(server);
+        await SendEnvelope(peer, new NwdCommandEnvelope
+        {
+            Id = Guid.NewGuid(),
+            AuthToken = server.AuthToken,
+            Command = command,
+            Params = new JObject(),
+            TimeoutMs = 30000,
+            RecordCalls = false,
+            DocumentTarget = new DocumentTargetEnvelope(),
+            Runtime = runtime
+        });
+        using var reader = new StreamReader(peer.GetStream(), Encoding.UTF8);
+        return JObject.Parse((await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(2)))!);
+    }
+
+    private static Task SendEnvelope(TcpClient peer, NwdCommandEnvelope env)
+        => peer.GetStream().WriteAsync(Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(env) + "\n")).AsTask();
+
+    private sealed class NamedCommand(string name, bool isReadOnly) : INwdCommand
+    {
+        public string Name => name;
+        public bool IsReadOnly => isReadOnly;
+        public NwdCommandResult Execute(NwdCommandContext context, JObject parameters)
+            => NwdCommandResult.Success(Guid.Empty, new JObject { ["ran"] = true }, new NwdResponseMeta());
+    }
+
     private TcpTransportServer Server(TcpTransportServer.Limits? limits = null)
         => new(new PluginOptions(2025, false, 0), _dir, limits ?? new TcpTransportServer.Limits());
 

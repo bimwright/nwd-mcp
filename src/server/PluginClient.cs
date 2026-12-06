@@ -78,8 +78,8 @@ public sealed class PluginClient
     internal long Generation => _binding.Generation;
 
     /// <summary>
-    /// Live targets. Inside a client AppContainer (FC-TGT-07), <c>Global\</c> mutex creation or enumerating a
-    /// host descriptor folder throws <see cref="UnauthorizedAccessException"/>; treat that as zero targets so
+    /// Live targets. Inside a client AppContainer (FC-TGT-07), enumerating or opening a host descriptor folder
+    /// or its owner-restricted ACL throws <see cref="UnauthorizedAccessException"/>; treat that as zero targets so
     /// callers report <c>CLIENT_SANDBOXED</c>. Outside a sandbox, access denial still throws.
     /// </summary>
     public IReadOnlyList<TargetDescriptor> ListTargets()
@@ -195,6 +195,49 @@ public sealed class PluginClient
         return ex;
     }
 
+    // Transient UI commands (D11) stay allowed in read-only mode, matching their MCP ReadOnly=true annotation.
+    private static readonly HashSet<string> ReadOnlyTransientUiCommands = new(StringComparer.Ordinal)
+    {
+        "goto_viewpoint",
+        "clear_selection",
+        "select_items_by_search"
+    };
+
+    private void EnforceLocalPolicy(string command)
+    {
+        var normalized = (command ?? string.Empty).Trim();
+        if (string.Equals(normalized, "send_code", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!_config.EnableSendCode)
+                throw new NwdGatewayException("SEND_CODE_DISABLED", "send_code is disabled for this session.");
+            if (_config.ReadOnly)
+                throw new NwdGatewayException("READ_ONLY", "send_code is disabled in read-only mode.");
+        }
+        if (string.Equals(normalized, "run_baked_tool", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!_config.EnableToolBaker)
+                throw new NwdGatewayException("TOOLBAKER_DISABLED", "ToolBaker is disabled for this session.");
+            if (_config.ReadOnly)
+                throw new NwdGatewayException("READ_ONLY", "run_baked_tool is disabled in read-only mode.");
+        }
+        if (string.Equals(normalized, "apply_bake", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!_config.EnableToolBaker)
+                throw new NwdGatewayException("TOOLBAKER_DISABLED", "ToolBaker is disabled for this session.");
+            if (!_config.EnableAdaptiveBake)
+                throw new NwdGatewayException("ADAPTIVE_BAKE_DISABLED", "Adaptive bake is disabled for this session.");
+            if (_config.ReadOnly)
+                throw new NwdGatewayException("READ_ONLY", "apply_bake is disabled in read-only mode.");
+        }
+        if (_config.ReadOnly
+            && NwdCommandCatalog.TryGet(command ?? string.Empty, out var info)
+            && !info.IsReadOnly
+            && !ReadOnlyTransientUiCommands.Contains(info.Name))
+        {
+            throw new NwdGatewayException("READ_ONLY", $"{command} is a write command and the server is read-only.");
+        }
+    }
+
     private async Task<(NwdCommandResult Result, TargetCall Call)> ExchangeAsync(string command, object parameters, int timeoutMs, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -202,6 +245,7 @@ public sealed class PluginClient
             throw new NwdGatewayException("INVALID_ARGUMENT", "timeout must be a positive number of milliseconds");
         if (_config.MaxResponseBytes <= 0)
             throw new NwdGatewayException("INVALID_ARGUMENT", "maxResponseBytes must be positive");
+        EnforceLocalPolicy(command);
         var wait = Math.Max(timeoutMs, _config.TimeoutMs);
         var context = TargetCallContext.Value;
         var call = Track(() => _binding.Capture(context?.PinnedGeneration));
@@ -217,7 +261,14 @@ public sealed class PluginClient
             AuthToken = target.AuthToken,
             RecordCalls = _config.EnableCallLog,
             DocumentTarget = new DocumentTargetEnvelope { ExpectedDocumentId = pinned?.Id },
-            ClientName = string.IsNullOrWhiteSpace(clientName) ? null : clientName
+            ClientName = string.IsNullOrWhiteSpace(clientName) ? null : clientName,
+            Runtime = new RuntimePolicyEnvelope
+            {
+                ReadOnly = _config.ReadOnly,
+                EnableSendCode = _config.EnableSendCode,
+                EnableToolBaker = _config.EnableToolBaker,
+                EnableAdaptiveBake = _config.EnableAdaptiveBake
+            }
         };
         var serialized = JsonConvert.SerializeObject(env);
         var requestBytes = Encoding.UTF8.GetBytes(serialized + "\n");
