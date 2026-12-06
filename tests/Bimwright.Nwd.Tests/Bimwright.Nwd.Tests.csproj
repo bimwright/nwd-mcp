@@ -55,6 +55,7 @@
     <Compile Include="..\..\src\shared\Security\PathAllowlist.cs" Link="PathAllowlist.cs" />
     <Compile Include="..\..\src\shared\Security\TokenComparison.cs" Link="Security\TokenComparison.cs" />
     <Compile Include="..\..\src\shared\Security\FileAcl.cs" Link="Security\FileAcl.cs" />
+    <Compile Include="..\..\src\shared\Handlers\SearchFilterValidation.cs" Link="Handlers\SearchFilterValidation.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\ActivityAggregator.cs" Link="ActivityAggregator.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\ToastActivityEntry.cs" Link="ToastActivityEntry.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\ToastActivityLog.cs" Link="ToastActivityLog.cs" />

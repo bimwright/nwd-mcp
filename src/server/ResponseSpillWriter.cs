@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using Bimwright.Nwd.Shared.Logging;
 using Microsoft.Data.Sqlite;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -60,7 +61,8 @@ public sealed class ResponseSpillWriter
     public TimeSpan Retention { get; }
 
     public static string DefaultDirectory => System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        Environment.GetEnvironmentVariable("LOCALAPPDATA") is { Length: > 0 } root
+            ? root : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Bimwright", "nwd-mcp",
         "spill");
 
@@ -81,6 +83,7 @@ public sealed class ResponseSpillWriter
 
     public ResponseSpillResult Write(string toolName, object? payload, ResponseSpillFormat format)
     {
+        BoundedLogFile.RefuseLink(System.IO.Path.Combine(_directory, "spill"));
         Directory.CreateDirectory(_directory);
         var token = payload as JToken ?? (payload == null ? JValue.CreateNull() : JToken.FromObject(payload));
         if (format == ResponseSpillFormat.Auto)
@@ -212,6 +215,7 @@ public sealed class ResponseSpillWriter
         JObject schema)
     {
         var path = BuildPath(toolName, extension);
+        BoundedLogFile.RefuseLink(path);
         File.WriteAllText(path, content, Utf8NoBom);
         Cleanup(DateTime.UtcNow, path);
         var preview = TakeUtf8Prefix(content, PreviewMaxBytes, out var previewTruncated);
@@ -301,6 +305,7 @@ public sealed class ResponseSpillWriter
     {
         var tables = Relationalize(token);
         var path = BuildPath(toolName, ".sqlite");
+        BoundedLogFile.RefuseLink(path);
 
         using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
@@ -595,6 +600,7 @@ public sealed class ResponseSpillWriter
         var result = new SpillCleanupResult();
         if (!Directory.Exists(_directory))
             return result;
+        BoundedLogFile.RefuseLink(System.IO.Path.Combine(_directory, "spill"));
         var kept = 0;
 
         var cutoff = utcNow.ToUniversalTime().Subtract(Retention);
@@ -623,6 +629,7 @@ public sealed class ResponseSpillWriter
     {
         try
         {
+            BoundedLogFile.RefuseLink(path);
             File.Delete(path);
             return true;
         }

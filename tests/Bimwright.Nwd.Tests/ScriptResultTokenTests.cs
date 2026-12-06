@@ -89,5 +89,34 @@ namespace Bimwright.Nwd.Tests
             Assert.Contains("not JSON-serializable", error);
             Assert.Contains("DTO", error);
         }
+
+        [Fact]
+        public void Oversized_array_exceeding_max_nodes_returns_clean_error()
+        {
+            var huge = Enumerable.Range(0, ScriptResultToken.MaxNodes + 1).ToArray();
+            var token = ScriptResultToken.ToResultToken(huge, out var error);
+            Assert.Null(token);
+            Assert.Equal(ScriptResultToken.NodeLimitError, error);
+        }
+
+        [Fact]
+        public void Oversized_jarray_exceeding_max_nodes_returns_clean_error()
+        {
+            var huge = new JArray(Enumerable.Range(0, ScriptResultToken.MaxNodes + 1));
+            var token = ScriptResultToken.ToResultToken(huge, out var error);
+            Assert.Null(token);
+            Assert.Equal(ScriptResultToken.NodeLimitError, error);
+        }
+
+        [Fact]
+        public void Oversized_object_graph_exceeding_max_nodes_returns_clean_error()
+        {
+            var rows = Enumerable.Range(0, 20_000)
+                .Select(i => new { id = i, a = i + 1, b = i + 2, c = i + 3, d = i + 4 })
+                .ToArray();
+            var token = ScriptResultToken.ToResultToken(rows, out var error);
+            Assert.Null(token);
+            Assert.Equal(ScriptResultToken.NodeLimitError, error);
+        }
     }
 }
