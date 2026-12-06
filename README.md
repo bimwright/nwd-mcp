@@ -16,6 +16,7 @@
   <a href="#supported-versions"><img src="https://img.shields.io/badge/Navisworks%20Manage-2022--2027-2D9B9B" alt="Navisworks Manage 2022-2027" /></a>
   <a href="#tools"><img src="https://img.shields.io/badge/MCP-35%20tools-6C47FF" alt="MCP 35 tools" /></a>
   <a href="https://github.com/bimwright/nwd-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/nwd-mcp" alt="latest release" /></a>
+  <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
 
 <p align="center">
