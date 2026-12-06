@@ -33,7 +33,7 @@
 | Kênh cục bộ | Loopback TCP NDJSON cho mọi năm (2022-2027), xác thực bằng token 32 byte |
 | Bề mặt công cụ | 35 công cụ trên 13 toolset (bật hết mặc định), kèm C# scripting và ToolBaker |
 | Kiểm soát an toàn | Chế độ `--read-only` (25 công cụ chỉ đọc), ghim PID/tài liệu, bảo vệ `HOST_BUSY` |
-| Giao thức MCP | MCP stdio (ModelContextProtocol SDK 1.1.0, annotation phân quyền rõ ràng, ngân sách phản hồi) |
+| Giao thức MCP | MCP stdio (ModelContextProtocol SDK 1.4.2, annotation phân quyền rõ ràng, ngân sách phản hồi) |
 | Giấy phép | Apache-2.0 |
 
 ## Năng lực chính

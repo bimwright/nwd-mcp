@@ -33,7 +33,7 @@
 | 本地传输 | 全年份（2022-2027）统一采用回环 TCP NDJSON，32 字节令牌认证 |
 | 工具集 | 13 个工具组共 35 个类型化工具（默认全部启用），附带 C# 脚本与 ToolBaker |
 | 安全控制 | `--read-only` 模式（25 个只读工具）、PID/文档绑定、`HOST_BUSY` 保护 |
-| MCP 协议 | MCP stdio（ModelContextProtocol SDK 1.1.0、显式权限注解、响应体积预算） |
+| MCP 协议 | MCP stdio（ModelContextProtocol SDK 1.4.2、显式权限注解、响应体积预算） |
 | 许可证 | Apache-2.0 |
 
 ## 核心能力
