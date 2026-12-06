@@ -20,7 +20,24 @@ public sealed class SelectionWriteTools
 
     [McpServerTool(Name = "nwd_select_items_by_search", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Select items matching name/property filters.")]
     public Task<string> SelectItemsBySearch(string filtersJson, CancellationToken ct = default)
-        => Call("select_items_by_search", new JObject { ["filters"] = JToken.Parse(filtersJson) }, ct);
+    {
+        if (string.IsNullOrWhiteSpace(filtersJson))
+            return Task.FromResult(JsonConvert.SerializeObject(
+                new { ok = false, error = new { code = "INVALID_ARGUMENT", message = "filtersJson must be valid JSON." } },
+                Formatting.None));
+        JToken filters;
+        try
+        {
+            filters = JToken.Parse(filtersJson);
+        }
+        catch (JsonException ex)
+        {
+            return Task.FromResult(JsonConvert.SerializeObject(
+                new { ok = false, error = new { code = "INVALID_ARGUMENT", message = "filtersJson must be valid JSON: " + ex.Message } },
+                Formatting.None));
+        }
+        return Call("select_items_by_search", new JObject { ["filters"] = filters }, ct);
+    }
 
     private async Task<string> Call(string command, JObject p, CancellationToken ct)
     {

@@ -48,14 +48,14 @@ public static class ResponseSizePolicy
     private static readonly IReadOnlyDictionary<string, string> NarrowingHints =
         new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase)
         {
-            ["nwd_get_model_tree"] = "Retry with a lower max_depth or max_items, or use output=file for the full tree.",
-            ["nwd_batch_get_properties"] = "Retry with fewer item_ids or a smaller max_items, or use output=file.",
-            ["nwd_find_items_by_name"] = "Retry with exact=true or a smaller max_items, or use output=file.",
-            ["nwd_find_items"] = "Retry with more selective filtersJson filters or a smaller max_items.",
+            ["nwd_get_model_tree"] = "Retry with a lower maxDepth or maxItems, or use output=file for the full tree.",
+            ["nwd_batch_get_properties"] = "Retry with fewer itemIds or a smaller maxItems, or use output=file.",
+            ["nwd_find_items_by_name"] = "Retry with exact=true or a smaller maxItems, or use output=file.",
+            ["nwd_find_items"] = "Retry with more selective filtersJson filters or a smaller maxItems.",
             ["nwd_get_item_properties"] = "Retry against a smaller item, or read properties for fewer items via nwd_batch_get_properties.",
             ["nwd_get_current_selection"] = "Reduce the active selection in Navisworks and retry.",
-            ["nwd_get_selection_set_items"] = "Retry with a smaller selection or search set (set_id).",
-            ["nwd_execute_search_set"] = "Retry with a narrower search set (set_id) or select=false.",
+            ["nwd_get_selection_set_items"] = "Retry with a smaller selection or search set (setId).",
+            ["nwd_execute_search_set"] = "Retry with a narrower search set (setId) or select=false.",
             ["nwd_list_viewpoints"] = "Retry after narrowing the saved-viewpoint set.",
             ["nwd_list_recent_files"] = "Retry with a smaller limit.",
             ["nwd_send_code"] = "Return less data from the script; output above the budget auto-spills to a file.",
