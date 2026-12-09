@@ -218,6 +218,12 @@ Các tệp DLL Autodesk Navisworks API **không được phân phối trực ti�
 
 ---
 
+## Góp ý
+
+Sự cố hoặc góp ý: https://bimwright.dev/feedback
+
+---
+
 ## Họ bimwright
 
 Các công cụ mã nguồn mở kết nối trợ lý AI với ứng dụng BIM và CAD.

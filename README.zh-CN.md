@@ -235,6 +235,12 @@ Autodesk Navisworks API 的 DLL **不**在本仓库中重新发布。
 
 ---
 
+## 反馈
+
+问题或反馈：<https://bimwright.dev/feedback>
+
+---
+
 ## bimwright 家族
 
 连接 AI 助手与 BIM、CAD 应用的开源工具。

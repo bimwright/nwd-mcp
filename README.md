@@ -245,6 +245,12 @@ Autodesk Navisworks API DLLs are **not redistributed** in this repository.
 
 ---
 
+## Feedback
+
+Problems or feedback: https://bimwright.dev/feedback
+
+---
+
 ## The bimwright family
 
 Open-source tools connecting AI assistants to BIM and CAD applications.

@@ -218,6 +218,12 @@ Autodesk Navisworks API DLL はこのリポジトリに**再配布されてい�
 
 ---
 
+## フィードバック
+
+不具合・フィードバック：<https://bimwright.dev/feedback>
+
+---
+
 ## bimwright ファミリー
 
 AI アシスタントと BIM・CAD アプリケーションをつなぐオープンソースのツール。
