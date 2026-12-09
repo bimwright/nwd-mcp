@@ -169,11 +169,26 @@ public sealed class TcpTransportServer : IDisposable
             {
                 if (!_running || _clients.Count >= _limits.Clients) { client.Close(); continue; }
                 client.SendTimeout = _limits.WriteTimeoutMs;
-                var thread = new Thread(() => HandleClient(client)) { IsBackground = true, Name = "BimwrightNwd-TcpClient" };
+                var thread = new Thread(() => RunClient(client)) { IsBackground = true, Name = "BimwrightNwd-TcpClient" };
                 _clients.Add(client, thread);
                 Interlocked.Increment(ref _activeClients);
                 thread.Start();
             }
+        }
+    }
+
+    // On .NET Framework an exception that leaves a thread ends the whole Navisworks process. HandleClient catches
+    // its own errors once it runs; a failure to compile it (a dependency member missing at runtime, as with an
+    // older Newtonsoft.Json in the host) is thrown here instead. Drop that one connection, never the host.
+    private void RunClient(TcpClient client)
+    {
+        try { HandleClient(client); }
+        catch
+        {
+            try { client.Close(); } catch { }
+            bool removed;
+            lock (_lifecycle) removed = _clients.Remove(client);
+            if (removed) Interlocked.Decrement(ref _activeClients);
         }
     }
 
