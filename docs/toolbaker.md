@@ -13,7 +13,7 @@
 
 ## ToolBaker Suggestions and Lifecycle
 To prevent repetitive raw code executions and promote governance:
-- **`nwd_list_bake_suggestions`** lists suggested tools based on recurring C# snippets.
+- **`nwd_list_bake_suggestions`** lists the active suggestions stored in `bake.db`. This version does not record tool usage yet, so it does not create new suggestions from recurring C# snippets.
 - **`nwd_accept_bake_suggestion`** validates the source, compiles it into a DLL, registers it in `bake.db` under `%LOCALAPPDATA%\Bimwright\nwd-mcp\baked`, and deploys it as a governed reusable tool.
 - **`nwd_run_baked_tool`** runs an accepted, compiled baked tool by name with safety checks.
 

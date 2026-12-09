@@ -184,6 +184,20 @@ public sealed class TargetBindingTests
         Assert.Equal("navis-2026-11", (string?)binding.Snapshot()["bound_target_id"]);
     }
 
+    // T-25e: an instance confirmed with a year selector was described as "selected explicitly".
+    [Fact]
+    public void Rebind_refusal_says_the_instance_was_confirmed_with_switch_target() // FC-TGT-03
+    {
+        Host(10, 2025); Host(11, 2026);
+        var binding = Binding();
+        binding.Switch("2025", rebind: false);
+
+        var ex = Refused(() => binding.Switch("pid:11", rebind: false), "TARGET_REBIND_REQUIRED");
+
+        Assert.Contains("was confirmed with nwd_switch_target", ex.Message);
+        Assert.DoesNotContain("selected explicitly", ex.Message);
+    }
+
     [Fact]
     public void LeavingALiveExplicitChoiceNeedsRebind() // FC-TGT-03
     {

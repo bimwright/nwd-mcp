@@ -20,7 +20,7 @@ Four startup and reporting tools carry `alwaysLoad` metadata (`nwd_health_check`
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
-| `nwd_list_recent_files` | Yes | List recent files for the running Manage year in File menu order |
+| `nwd_list_recent_files` | Yes | List recent files for the running Manage year in File menu order; `limit` 1-50 (default 25), values outside are clamped |
 
 ## 3. Files Write Toolset (2 tools, default-on, 0 read-only)
 
@@ -37,7 +37,7 @@ Four startup and reporting tools carry `alwaysLoad` metadata (`nwd_health_check`
 | `nwd_get_document_info` | Yes | Retrieve active document title, file path, and model count |
 | `nwd_get_model_statistics` | Yes | Retrieve counts of elements, models, and current selection |
 | `nwd_get_model_tree` | Yes | Retrieve a depth-bounded model tree hierarchy; supports `output=file` (JSON) |
-| `nwd_get_item_properties` | Yes | Retrieve property categories and properties for one model item |
+| `nwd_get_item_properties` | Yes | Retrieve property categories and properties for one model item; each value is text (the display string, or `type:value` such as `Boolean:False`) |
 | `nwd_batch_get_properties` | Yes | Retrieve properties for multiple items in one call; supports `output=file` (SQLite) |
 | `nwd_find_items` | Yes | Query model items using structured category/property filters |
 | `nwd_find_items_by_name` | Yes | Search model items by display name; supports `output=file` (NDJSON) |
@@ -66,14 +66,14 @@ Both tools change transient UI selection state rather than the saved model, so t
 | Tool | Read-only | Purpose |
 |---|---:|---|
 | `nwd_list_sets` | Yes | Enumerate selection sets and search sets recursively across folders |
-| `nwd_get_selection_set_items` | Yes | Retrieve item IDs inside a saved selection set |
-| `nwd_execute_search_set` | Yes | Execute a saved search set and optionally select matches (`select=true`) |
+| `nwd_get_selection_set_items` | Yes | Retrieve item IDs inside a saved selection set or search set |
+| `nwd_execute_search_set` | Yes | Resolve a saved selection set or search set (a search set runs now) and optionally select matches (`select=true`) |
 
 ## 8. View Toolset (2 tools, default-on, 2 read-only)
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
-| `nwd_list_viewpoints` | Yes | Enumerate saved viewpoints and viewpoint folders |
+| `nwd_list_viewpoints` | Yes | Enumerate saved viewpoints and viewpoint folders, including nested ones |
 | `nwd_get_current_viewpoint` | Yes | Retrieve current viewport camera and display state |
 
 ## 9. View Write Toolset (2 tools, default-on, 1 read-only)
@@ -101,7 +101,7 @@ Both tools change transient UI selection state rather than the saved model, so t
 | Tool | Read-only | Purpose |
 |---|---:|---|
 | `nwd_list_baked_tools` | Yes | List verified compiled reusable tools registered in `bake.db` |
-| `nwd_list_bake_suggestions` | Yes | List adaptive workflow suggestions generated from recurring patterns |
+| `nwd_list_bake_suggestions` | Yes | List active suggestions in the local bake store; this version does not record tool usage yet, so it creates no new suggestions |
 | `nwd_create_bake_issue_draft` | Yes | Generate a draft GitHub issue for a requested reusable tool |
 
 ## 13. ToolBaker Write Toolset (3 tools, default-on, 0 read-only)

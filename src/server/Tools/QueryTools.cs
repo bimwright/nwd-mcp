@@ -37,13 +37,13 @@ public sealed class QueryTools
         return Call("get_model_tree", new JObject { ["max_depth"] = maxDepth, ["max_items"] = maxItems }, ct);
     }
 
-    [McpServerTool(Name = "nwd_get_item_properties", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Get property categories for a single item by id.")]
+    [McpServerTool(Name = "nwd_get_item_properties", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Get property categories for a single item by id. Each value is text: the display string Navisworks shows, or type:value for other values, such as Boolean:False.")]
     public Task<string> GetItemProperties(string itemId, CancellationToken ct)
         => ModelItemId.FirstMalformed(new[] { itemId }) is { } malformed
             ? Task.FromResult(InvalidArgument(malformed))
             : Call("get_item_properties", new JObject { ["item_id"] = itemId }, ct);
 
-    [McpServerTool(Name = "nwd_batch_get_properties", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Get properties for many item ids (capped by maxItems). output=file writes the full result to a local same-machine file (%LOCALAPPDATA%\\Bimwright\\nwd-mcp\\spill, kept 36 h by default) and returns its path, schema and a preview.")]
+    [McpServerTool(Name = "nwd_batch_get_properties", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Get properties for many item ids (capped by maxItems); values are text as in nwd_get_item_properties. output=file writes the full result to a local same-machine file (%LOCALAPPDATA%\\Bimwright\\nwd-mcp\\spill, kept 36 h by default) and returns its path, schema and a preview.")]
     public Task<string> BatchGetProperties(string[] itemIds, int maxItems = 200, string output = "inline", CancellationToken ct = default)
     {
         var invalid = ResponseBudget.InvalidOutput(output);

@@ -45,7 +45,7 @@ public sealed class ToolBakerTools
         return JsonConvert.SerializeObject(new { tools }, Formatting.None);
     }
 
-    [McpServerTool(Name = "nwd_list_bake_suggestions", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("List active suggestions generated from recurrent workflows.")]
+    [McpServerTool(Name = "nwd_list_bake_suggestions", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("List active ToolBaker suggestions from the local bake store. This version does not record tool usage yet, so it creates no new suggestions; the list holds only suggestions already in the store.")]
     public string ListBakeSuggestions()
     {
         if (!_config.EnableToolBaker)

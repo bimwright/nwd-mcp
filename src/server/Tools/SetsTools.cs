@@ -21,14 +21,14 @@ public sealed class SetsTools
         _state = state;
     }
 
-    [McpServerTool(Name = "nwd_list_sets", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("List selection and search sets Recurse folders.")]
+    [McpServerTool(Name = "nwd_list_sets", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("List selection sets and search sets, including those in folders.")]
     public Task<string> ListSets(CancellationToken ct) => Call("list_sets", new JObject(), ct);
 
     [McpServerTool(Name = "nwd_get_selection_set_items", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Get items belonging to a selection or search set.")]
     public Task<string> GetSelectionSetItems(string setId, CancellationToken ct)
         => Call("get_selection_set_items", new JObject { ["set_id"] = setId }, ct);
 
-    [McpServerTool(Name = "nwd_execute_search_set", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Run a saved search set and return the matching item ids; select=true also selects them. Selecting changes only the transient selection, not the model, so it also works in read-only mode, like nwd_select_items_by_search.")]
+    [McpServerTool(Name = "nwd_execute_search_set", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Resolve a saved selection set or search set (id or path from nwd_list_sets) and return its item ids; a search set runs its search now. select=true also selects them. Selecting changes only the transient selection, not the model, so it also works in read-only mode, like nwd_select_items_by_search.")]
     public Task<string> ExecuteSearchSet(string setId, bool select = false, CancellationToken ct = default)
         => Call("execute_search_set", new JObject { ["set_id"] = setId, ["select"] = select }, ct);
 

@@ -293,7 +293,7 @@ internal sealed class TargetBinding
                 throw Refusal("TARGET_REBIND_REQUIRED", $"An automatic or year selector cannot move an existing binding ({Identity(_bound)}) to another instance ({Identity(candidate)}). Inspect that instance, then select it with {SwitchTool}(\"pid:{candidate.ProcessIdNormalized}\"). The binding was not changed.",
                     matches, recommended: SwitchTool);
             if (_state == "bound" && _confirmed && !rebind && !IsDead(_bound!))
-                throw Refusal("TARGET_REBIND_REQUIRED", $"The current Navisworks ({Identity(_bound!)}) is still live and was selected explicitly. Only if you intend to leave it, call {SwitchTool}(\"{selector.Text}\", rebind=true). The binding was not changed.",
+                throw Refusal("TARGET_REBIND_REQUIRED", $"The current Navisworks ({Identity(_bound!)}) is still live and was confirmed with {SwitchTool}. Only if you intend to leave it, call {SwitchTool}(\"{selector.Text}\", rebind=true). The binding was not changed.",
                     matches, recommended: SwitchTool);
 
             Bind(candidate, selector, confirmed: true);
