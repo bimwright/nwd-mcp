@@ -40,12 +40,15 @@ public sealed class NwdPluginApplication : NWP.EventWatcherPlugin
         year = 2027;
 #endif
 
-        var enableSendCode = PluginSendCodeEnabled();
+        var readOnly = PluginEnvBool("BIMWRIGHT_NWD_PLUGIN_READ_ONLY", defaultValue: false);
+        var enableSendCode = PluginEnvBool("BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE", defaultValue: true);
+        var enableToolBaker = PluginEnvBool("BIMWRIGHT_NWD_PLUGIN_ENABLE_TOOLBAKER", defaultValue: true);
+        var enableAdaptiveBake = PluginEnvBool("BIMWRIGHT_NWD_PLUGIN_ENABLE_ADAPTIVE_BAKE", defaultValue: true);
 
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var descriptorDir = Path.Combine(appData, "Bimwright", "nwd-mcp");
 
-        var options = new PluginOptions(year, enableSendCode, 0);
+        var options = new PluginOptions(year, enableSendCode, 0, readOnly, enableToolBaker, enableAdaptiveBake);
         var server = new TcpTransportServer(options, descriptorDir) { ReadDocument = NavisworksDocumentIdentity.Read };
         NwdCallLog.SetEnabled(PluginSettings.LoadRecordCalls());
         NwdCallLog.Maintain();
@@ -88,13 +91,14 @@ public sealed class NwdPluginApplication : NWP.EventWatcherPlugin
     }
 
     /// <summary>
-    /// Unset means on. 0/false/no/off, or any other value, means off.
+    /// Reads an optional host-side boolean environment switch. Unset/blank keeps <paramref name="defaultValue"/>;
+    /// 1/true/yes/on means true and any other non-empty value means false.
     /// </summary>
-    private static bool PluginSendCodeEnabled()
+    private static bool PluginEnvBool(string name, bool defaultValue)
     {
-        var raw = Environment.GetEnvironmentVariable("BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE");
-        if (string.IsNullOrWhiteSpace(raw))
-            return true;
+        var raw = Environment.GetEnvironmentVariable(name);
+        if (raw is null || raw.Trim().Length == 0)
+            return defaultValue;
         switch (raw.Trim().ToLowerInvariant())
         {
             case "1":

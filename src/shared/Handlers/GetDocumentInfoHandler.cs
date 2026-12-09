@@ -21,7 +21,8 @@ public sealed class GetDocumentInfoHandler : INwdCommand
         {
             ["title"] = doc.Title,
             ["file_name"] = doc.FileName,
-            ["model_count"] = doc.Models.Count
+            ["model_count"] = doc.Models.Count,
+            ["units"] = doc.Units.ToString()
         };
         return NwdCommandResult.Success(System.Guid.Empty, data, meta);
     }

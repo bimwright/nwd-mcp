@@ -24,7 +24,7 @@ public static class ServerInstructions
 
     public const string SafetyAndPermissions =
         "Safety & permissions: prefer read tools. " +
-        "Before nwd_open_file with discard_changes true, nwd_unhide_all, or any change to a file the user " +
+        "Before nwd_open_file with discardChanges true, nwd_unhide_all, or any change to a file the user " +
         "did not create in this session, name the exact file or items and get the user's confirmation, " +
         "then pass those literal paths or item ids. " +
         "If a permission check or auto mode denies a call, do not repeat the same action through a baked tool " +

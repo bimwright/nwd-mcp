@@ -16,6 +16,7 @@ public class ScriptReferencesTests : IDisposable
 
     public void Dispose()
     {
+        ScriptReferences.ClearCacheForTests();
         // Metadata references keep their files open until finalized; release them so the folder can be removed.
         GC.Collect();
         GC.WaitForPendingFinalizers();
@@ -97,5 +98,62 @@ public class ScriptReferencesTests : IDisposable
 
         Assert.Empty(references);
         Assert.Equal(new[] { "Missing", "Native" }, skipped.Select(s => s.Name).ToArray());
+    }
+
+    [Fact]
+    public void FromPaths_CachesUnchangedAssembly_AndInvalidatesOnTimestampChange()
+    {
+        ScriptReferences.ClearCacheForTests();
+        var good = WriteLibrary("CacheHitGood");
+
+        var first = ScriptReferences.FromPaths(new[] { good }, out var skipped1);
+        Assert.Single(first);
+        Assert.Empty(skipped1);
+        Assert.Equal(1, ScriptReferences.CacheLoadCountForTests);
+
+        var second = ScriptReferences.FromPaths(new[] { good }, out var skipped2);
+        Assert.Single(second);
+        Assert.Empty(skipped2);
+        Assert.Same(first[0], second[0]);
+        Assert.Equal(1, ScriptReferences.CacheLoadCountForTests);
+
+        // Changing LastWriteTimeUtc invalidates the cached entry and forces a reload.
+        var nextWrite = File.GetLastWriteTimeUtc(good).AddSeconds(5);
+        File.SetLastWriteTimeUtc(good, nextWrite);
+
+        var third = ScriptReferences.FromPaths(new[] { good }, out var skipped3);
+        Assert.Single(third);
+        Assert.Empty(skipped3);
+        Assert.NotSame(first[0], third[0]);
+        Assert.Equal(2, ScriptReferences.CacheLoadCountForTests);
+    }
+
+    [Fact]
+    public void FromPaths_CachesSkippedUnreadableFile_AndInvalidatesWhenFileChanges()
+    {
+        ScriptReferences.ClearCacheForTests();
+        var target = Path.Combine(_dir, "CacheSwap.dll");
+        File.WriteAllBytes(target, new byte[] { 0x4D, 0x5A, 0, 0 });
+
+        var first = ScriptReferences.FromPaths(new[] { target }, out var skipped1);
+        Assert.Empty(first);
+        Assert.Single(skipped1);
+        Assert.Equal(1, ScriptReferences.CacheLoadCountForTests);
+
+        var second = ScriptReferences.FromPaths(new[] { target }, out var skipped2);
+        Assert.Empty(second);
+        Assert.Single(skipped2);
+        Assert.Same(skipped1[0], skipped2[0]);
+        Assert.Equal(1, ScriptReferences.CacheLoadCountForTests);
+
+        // Replacing the invalid native file with a valid assembly changes length and timestamp, invalidating cache.
+        var validSource = WriteLibrary("CacheSwapValid");
+        File.Copy(validSource, target, overwrite: true);
+        File.SetLastWriteTimeUtc(target, File.GetLastWriteTimeUtc(target).AddSeconds(5));
+
+        var third = ScriptReferences.FromPaths(new[] { target }, out var skipped3);
+        Assert.Single(third);
+        Assert.Empty(skipped3);
+        Assert.Equal(2, ScriptReferences.CacheLoadCountForTests);
     }
 }

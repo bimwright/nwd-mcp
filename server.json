@@ -3,7 +3,7 @@
   "name": "io.github.bimwright/nwd-mcp",
   "title": "Bimwright NWD",
   "description": "Local MCP gateway for Autodesk Navisworks Manage 2022-2027 coordination, model queries, viewpoints, and scripting.",
-  "version": "2.5.2",
+  "version": "2.5.3",
   "repository": {
     "url": "https://github.com/bimwright/nwd-mcp",
     "source": "github"
@@ -15,7 +15,7 @@
     {
       "registryType": "nuget",
       "identifier": "Bimwright.Nwd.Server",
-      "version": "2.5.2",
+      "version": "2.5.3",
       "transport": {
         "type": "stdio"
       }

@@ -14,7 +14,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>bimwright-nwd</ToolCommandName>
     <PackageId>Bimwright.Nwd.Server</PackageId>
-    <Version>2.5.2</Version>
+    <Version>2.5.3</Version>
     <Authors>Khoa Le</Authors>
     <Description>Local MCP gateway for Autodesk Navisworks Manage 2022-2027 coordination, model queries, viewpoints, and scripting.</Description>
     <PackageProjectUrl>https://github.com/bimwright/nwd-mcp</PackageProjectUrl>
@@ -47,6 +47,7 @@
     <Compile Include="..\shared\Security\SecretMasker.cs" LinkBase="Shared\Security" />
     <Compile Include="..\shared\Security\ErrorSanitizer.cs" LinkBase="Shared\Security" />
     <Compile Include="..\shared\Security\TextRedactor.cs" LinkBase="Shared\Security" />
+    <Compile Include="..\shared\Security\TokenComparison.cs" LinkBase="Shared\Security" />
     <Compile Include="..\shared\ToolBaker\BakedToolRecord.cs" LinkBase="Shared\ToolBaker" />
     <Compile Include="..\shared\ToolBaker\BakedToolDispatchAuthorizer.cs" LinkBase="Shared\ToolBaker" />
     <Compile Include="..\shared\ToolBaker\BakedToolRuntimeCommandFactory.cs" LinkBase="Shared\ToolBaker" />
@@ -57,10 +58,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="ModelContextProtocol" Version="1.1.0" />
+    <PackageReference Include="ModelContextProtocol" Version="1.4.2" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.34" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>
 
 </Project>

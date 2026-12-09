@@ -147,3 +147,12 @@ namespace Bimwright.Nwd.Shared.Plugin
         internal static void SetIdleSeconds(int seconds) => IdleSeconds = seconds;
     }
 }
+
+namespace Bimwright.Nwd.Shared.Update
+{
+    // Host boundary stub for McpToastHost.ShowHistory: visual tests never probe GitHub.
+    internal static class UpdateNoticeCoordinator
+    {
+        internal static void TriggerFromUi() { }
+    }
+}

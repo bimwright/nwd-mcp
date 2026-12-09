@@ -34,7 +34,7 @@
 | ローカル通信 | 全バージョン（2022-2027）共通のループバック TCP NDJSON（32 バイトトークン認証） |
 | ツール構成 | 13 ツールセット計 35 ツール（既定で全有効）、C# スクリプトと ToolBaker 対応 |
 | 安全制御 | `--read-only`（読み取り専用 25 ツール）、PID/ドキュメント固定、`HOST_BUSY` 保護 |
-| MCP プロトコル | MCP stdio（ModelContextProtocol SDK 1.1.0、権限アノテーション、応答サイズ上限） |
+| MCP プロトコル | MCP stdio（ModelContextProtocol SDK 1.4.2、権限アノテーション、応答サイズ上限） |
 | ライセンス | Apache-2.0 |
 
 ## 主な機能

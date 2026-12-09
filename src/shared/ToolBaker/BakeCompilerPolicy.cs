@@ -28,7 +28,14 @@ public static class BakeCompilerPolicy
         "FieldInfo",
         "GetType(",
         "typeof(",
-        "Bimwright.Nwd.Shared.ToolBaker"
+        "Bimwright.Nwd.Shared.ToolBaker",
+        "System.Linq.Expressions",
+        "Expression.",
+        "IQueryProvider",
+        "Queryable",
+        "AsQueryable",
+        "ParallelEnumerable",
+        "AsParallel"
     };
 
     public static BakePolicyResult ValidateSource(string source)

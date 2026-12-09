@@ -25,6 +25,9 @@ public sealed class ToolBakerTools
     [McpServerTool(Name = "nwd_list_baked_tools", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("List all verified, compiled, and registered baked Navisworks tools.")]
     public string ListBakedTools()
     {
+        if (!_config.EnableToolBaker)
+            return ErrorJson("TOOLBAKER_DISABLED", "ToolBaker is disabled for this session.");
+
         BakePaths.EnsureDir(_config);
         using var db = new BakeDb(BakePaths.Db(_config));
         db.Migrate();
@@ -45,6 +48,11 @@ public sealed class ToolBakerTools
     [McpServerTool(Name = "nwd_list_bake_suggestions", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("List active suggestions generated from recurrent workflows.")]
     public string ListBakeSuggestions()
     {
+        if (!_config.EnableToolBaker)
+            return ErrorJson("TOOLBAKER_DISABLED", "ToolBaker is disabled for this session.");
+        if (!_config.EnableAdaptiveBake)
+            return ErrorJson("ADAPTIVE_BAKE_DISABLED", "Adaptive bake is disabled for this session.");
+
         BakePaths.EnsureDir(_config);
         using var db = new BakeDb(BakePaths.Db(_config));
         db.Migrate();
@@ -54,6 +62,11 @@ public sealed class ToolBakerTools
     [McpServerTool(Name = "nwd_create_bake_issue_draft", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Create a GitHub issue draft for a ToolBaker suggestion without submitting it.")]
     public string CreateBakeIssueDraft([Description("Suggestion id from nwd_list_bake_suggestions.")] string id)
     {
+        if (!_config.EnableToolBaker)
+            return ErrorJson("TOOLBAKER_DISABLED", "ToolBaker is disabled for this session.");
+        if (!_config.EnableAdaptiveBake)
+            return ErrorJson("ADAPTIVE_BAKE_DISABLED", "Adaptive bake is disabled for this session.");
+
         BakePaths.EnsureDir(_config);
         using var db = new BakeDb(BakePaths.Db(_config));
         db.Migrate();
@@ -86,4 +99,7 @@ public sealed class ToolBakerTools
             issue = new { title, body }
         }, Formatting.None);
     }
+
+    private static string ErrorJson(string code, string message)
+        => JsonConvert.SerializeObject(new { ok = false, error = new { code, message } }, Formatting.None);
 }
