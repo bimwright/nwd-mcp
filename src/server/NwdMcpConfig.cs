@@ -72,22 +72,65 @@ public sealed class NwdMcpConfig
     private static void ApplyJson(NwdMcpConfig c, string[] args)
     {
         var path = ConfigPath(args);
-        if (path is null || !File.Exists(path)) return;
+        if (path is null) return;
+        if (!File.Exists(path)) throw new ArgumentException($"--config file '{path}' does not exist.");
         var o = JObject.Parse(File.ReadAllText(path));
-        if (o["readOnly"] is { } ro) c.ReadOnly = ro.Value<bool>();
-        if (o["enableSendCode"] is { } sc) c.EnableSendCode = sc.Value<bool>();
-        if (o["enableCallLog"] is { } cl) c.EnableCallLog = cl.Value<bool>();
-        if (o["enableToolBaker"] is { } tb) c.EnableToolBaker = tb.Value<bool>();
-        if (o["enableAdaptiveBake"] is { } ab) c.EnableAdaptiveBake = ab.Value<bool>();
-        if (o["timeoutMs"] is { } tm) c.TimeoutMs = tm.Value<int>();
-        if (o["maxResponseBytes"] is { } mb) c.MaxResponseBytes = mb.Value<int>();
-        if (o["enableResponseGuard"] is { } rg) c.EnableResponseGuard = rg.Value<bool>();
-        if (o["responseWarnBytes"] is { } rw) c.ResponseWarnBytes = rw.Value<int>();
-        if (o["responseStrongWarnBytes"] is { } rs) c.ResponseStrongWarnBytes = rs.Value<int>();
-        if (o["responseBudgetBytes"] is { } rb) c.ResponseBudgetBytes = rb.Value<int>();
+        foreach (var property in o.Properties())
+            if (!JsonKeys.Contains(property.Name, StringComparer.Ordinal))
+                throw new ArgumentException(UnknownJsonKey(property.Name));
+        if (o["readOnly"] is { } ro) c.ReadOnly = JsonBool("readOnly", ro);
+        if (o["enableSendCode"] is { } sc) c.EnableSendCode = JsonBool("enableSendCode", sc);
+        if (o["enableCallLog"] is { } cl) c.EnableCallLog = JsonBool("enableCallLog", cl);
+        if (o["enableToolBaker"] is { } tb) c.EnableToolBaker = JsonBool("enableToolBaker", tb);
+        if (o["enableAdaptiveBake"] is { } ab) c.EnableAdaptiveBake = JsonBool("enableAdaptiveBake", ab);
+        if (o["timeoutMs"] is { } tm) c.TimeoutMs = JsonInt("timeoutMs", tm);
+        if (o["maxResponseBytes"] is { } mb) c.MaxResponseBytes = JsonInt("maxResponseBytes", mb);
+        if (o["enableResponseGuard"] is { } rg) c.EnableResponseGuard = JsonBool("enableResponseGuard", rg);
+        if (o["responseWarnBytes"] is { } rw) c.ResponseWarnBytes = JsonInt("responseWarnBytes", rw);
+        if (o["responseStrongWarnBytes"] is { } rs) c.ResponseStrongWarnBytes = JsonInt("responseStrongWarnBytes", rs);
+        if (o["responseBudgetBytes"] is { } rb) c.ResponseBudgetBytes = JsonInt("responseBudgetBytes", rb);
         if (o["spillRetentionHours"] is { } sr) c.SpillRetentionHours = NormalizeSpillRetentionHours(sr.ToString());
         if (o["target"] is { } tg) c.TargetId = tg.Value<string>();
-        if (o["toolsets"] is JArray arr) c.Toolsets = arr.Select(x => x.Value<string>()!).ToList();
+        if (o["toolsets"] is { } ts) c.Toolsets = JsonStrings("toolsets", ts);
+    }
+
+    private static readonly string[] JsonKeys =
+    {
+        "readOnly", "enableSendCode", "enableCallLog", "enableToolBaker", "enableAdaptiveBake", "timeoutMs",
+        "maxResponseBytes", "enableResponseGuard", "responseWarnBytes", "responseStrongWarnBytes", "responseBudgetBytes",
+        "spillRetentionHours", "target", "toolsets",
+    };
+
+    private static string UnknownJsonKey(string key)
+    {
+        var near = JsonKeys.FirstOrDefault(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+        return near is not null
+            ? $"unknown config key '{key}' (did you mean '{near}'?)."
+            : $"unknown config key '{key}'. Keys are {string.Join(", ", JsonKeys)}.";
+    }
+
+    // A JSON boolean, or a string "true"/"false".
+    private static bool JsonBool(string key, JToken token)
+    {
+        if (token.Type == JTokenType.Boolean) return token.Value<bool>();
+        if (token.Type == JTokenType.String && bool.TryParse(token.Value<string>(), out var b)) return b;
+        throw new ArgumentException($"config key '{key}' must be true or false (got {token.ToString(Formatting.None)}).");
+    }
+
+    // A JSON integer, or a string that holds one, within the range of int.
+    private static int JsonInt(string key, JToken token)
+    {
+        if (token.Type is JTokenType.Integer or JTokenType.String
+            && int.TryParse(token.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+            return value;
+        throw new ArgumentException($"config key '{key}' must be an integer (got {token.ToString(Formatting.None)}).");
+    }
+
+    private static List<string> JsonStrings(string key, JToken token)
+    {
+        if (token is JArray array && array.All(x => x.Type == JTokenType.String))
+            return array.Select(x => x.Value<string>()!).ToList();
+        throw new ArgumentException($"config key '{key}' must be an array of strings (got {token.ToString(Formatting.None)}).");
     }
 
     // --- precedence layer 2: environment variables ---
@@ -221,12 +264,23 @@ public sealed class NwdMcpConfig
         if (i + 1 < a.Length && bool.TryParse(a[i + 1], out var b)) { i++; return b; }
         return bareValue;
     }
+    // Empty means unset. Any value other than these is an error, not a silent false.
     private static bool? Bool(string name)
     {
         var v = Environment.GetEnvironmentVariable(name);
         if (string.IsNullOrWhiteSpace(v)) return null;
-        return v.Trim().ToLowerInvariant() is "1" or "true" or "yes" or "on";
+        return v.Trim().ToLowerInvariant() switch
+        {
+            "1" or "true" or "yes" or "on" => true,
+            "0" or "false" or "no" or "off" => false,
+            _ => throw new ArgumentException($"{name} must be 1/true/yes/on or 0/false/no/off (got '{v}')."),
+        };
     }
     private static int? Int(string name)
-        => int.TryParse(Environment.GetEnvironmentVariable(name), out var v) ? v : null;
+    {
+        var v = Environment.GetEnvironmentVariable(name);
+        if (string.IsNullOrWhiteSpace(v)) return null;
+        if (int.TryParse(v.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)) return value;
+        throw new ArgumentException($"{name} must be an integer (got '{v}').");
+    }
 }

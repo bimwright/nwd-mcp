@@ -8,6 +8,7 @@ using Newtonsoft.Json.Linq;
 
 namespace Bimwright.Nwd.Tests;
 
+[Collection("Process environment")]
 public sealed class BakeLifecycleTests : IDisposable
 {
     private readonly string dir = Path.Combine(Path.GetTempPath(), "nwd-lifecycle-" + Guid.NewGuid().ToString("N"));

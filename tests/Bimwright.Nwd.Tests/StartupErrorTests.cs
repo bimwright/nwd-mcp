@@ -4,6 +4,7 @@ using Bimwright.Nwd.Server;
 namespace Bimwright.Nwd.Tests;
 
 // BW-TARGET-001 §6.1: an invalid start-up setting prints an error and exits; it is not an unhandled exception.
+[Collection("Process environment")]
 public sealed class StartupErrorTests
 {
     [Fact]
