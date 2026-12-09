@@ -41,6 +41,37 @@ public sealed class PluginClientTargetTests : IDisposable
         pid => _processes.TryGetValue(pid, out var p) ? p : new ProcessProbe(ProcessState.Gone, null),
         _ => null);
 
+    [Theory] // FC-SRV-08 / D10, T-28: nwd_switch_target is not registered under --read-only or without the meta toolset
+    [InlineData(true, null, "nwd_list_available_targets")]
+    [InlineData(false, "query", null)]
+    public async Task Without_switch_tool_ambiguous_target_names_the_startup_option(bool readOnly, string? toolsets, string? recommended)
+    {
+        Write(1, 2025);
+        Write(2, 2025);
+        var config = new NwdMcpConfig { DescriptorDirectory = _dir, TimeoutMs = 3000, ReadOnly = readOnly };
+        if (toolsets is not null) config.Toolsets = new() { toolsets };
+        var client = new PluginClient(config,
+            pid => _processes.TryGetValue(pid, out var p) ? p : new ProcessProbe(ProcessState.Gone, null), _ => null);
+
+        var ex = await Assert.ThrowsAsync<NwdGatewayException>(() => client.SendAsync("get_document_info", new JObject(), CancellationToken.None));
+
+        Assert.Equal("AMBIGUOUS_TARGET", ex.Code);
+        Assert.Contains("--target pid:<n>", ex.Message);
+        Assert.DoesNotContain("nwd_switch_target(", ex.Message);
+        Assert.Equal(recommended, (string?)ex.Target!["recommended_next_tool"]);
+    }
+
+    [Fact]
+    public async Task With_switch_tool_ambiguous_target_names_the_switch_tool()
+    {
+        Write(1, 2025);
+        Write(2, 2025);
+        var ex = await Assert.ThrowsAsync<NwdGatewayException>(() => Client().SendAsync("get_document_info", new JObject(), CancellationToken.None));
+
+        Assert.Equal("AMBIGUOUS_TARGET", ex.Code);
+        Assert.Contains("nwd_switch_target(\"pid:<n>\")", ex.Message);
+    }
+
     [Fact]
     public async Task FailedFirstConnectKeepsStateNone() // review P2, BW-TARGET-001 §6.3-6.4
     {

@@ -211,6 +211,79 @@ public sealed class TargetBindingTests
         Assert.Equal("explicit", (string?)binding.Snapshot()["binding"]);
     }
 
+    // FC-SRV-08 / D10, T-28: under --read-only, or without the meta toolset, nwd_switch_target is not registered, so
+    // guidance names the start-up option instead of a tool the agent cannot call.
+    private TargetBinding BindingWithoutSwitch(string? selector = null, bool canList = true)
+    {
+        Assert.True(TargetSelector.TryParse(selector, out var parsed, out _));
+        return new TargetBinding(parsed, () => _live.ToList(),
+            pid => _processes.TryGetValue(pid, out var p) ? p : new ProcessProbe(ProcessState.Gone, null),
+            pid => "Navisworks " + pid, canSwitch: false, canList: canList);
+    }
+
+    private static void AssertStartupGuidance(NwdGatewayException ex, string pid, string? recommended)
+    {
+        Assert.Contains($"restart the gateway with --target pid:{pid}", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("nwd_switch_target(", ex.Message);
+        Assert.Equal(recommended, (string?)ex.Target!["recommended_next_tool"]);
+    }
+
+    [Fact]
+    public void Without_switch_tool_ambiguous_guidance_names_the_startup_target()
+    {
+        Host(10);
+        Host(11);
+        var ex = Refused(() => BindingWithoutSwitch().Capture(null), "AMBIGUOUS_TARGET");
+        AssertStartupGuidance(ex, "<n>", "nwd_list_available_targets");
+    }
+
+    [Fact]
+    public void Without_switch_tool_lost_explicit_target_names_the_startup_target()
+    {
+        Host(10);
+        Host(11);
+        var binding = BindingWithoutSwitch("pid:10");
+        Send(binding);
+        Kill(10);
+        var ex = Refused(() => binding.Capture(null), "TARGET_LOST");
+        AssertStartupGuidance(ex, "<n>", "nwd_list_available_targets");
+    }
+
+    [Fact]
+    public void Without_switch_tool_changed_target_names_the_startup_target()
+    {
+        Host(10);
+        var binding = BindingWithoutSwitch("2025");
+        Send(binding);
+        Kill(10);
+        Host(11);
+        var ex = Refused(() => binding.Capture(null), "TARGET_CHANGED");
+        AssertStartupGuidance(ex, "11", "nwd_list_available_targets");
+    }
+
+    [Fact]
+    public void Without_switch_tool_lost_ambiguous_target_names_the_startup_target()
+    {
+        Host(10);
+        var binding = BindingWithoutSwitch("2025");
+        Send(binding);
+        Kill(10);
+        Host(11);
+        Host(12);
+        var ex = Refused(() => binding.Capture(null), "AMBIGUOUS_TARGET");
+        AssertStartupGuidance(ex, "<n>", "nwd_list_available_targets");
+    }
+
+    [Fact]
+    public void Without_meta_tools_no_tool_is_recommended()
+    {
+        Host(10);
+        Host(11);
+        var ex = Refused(() => BindingWithoutSwitch(canList: false).Capture(null), "AMBIGUOUS_TARGET");
+        AssertStartupGuidance(ex, "<n>", null);
+        Assert.DoesNotContain("nwd_list_available_targets", ex.Message);
+    }
+
     [Theory] // FC-TGT-06, T-15: the §6.1 grammar has no empty form; "" used to switch as auto
     [InlineData("")]
     [InlineData("   ")]

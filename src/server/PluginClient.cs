@@ -3,11 +3,13 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Bimwright.Nwd.Shared.Infrastructure;
 using Bimwright.Nwd.Shared.Security;
+using ModelContextProtocol.Server;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -57,8 +59,12 @@ public sealed class PluginClient
         _registry = new TargetRegistry(config.DescriptorDirectory, probe);
         if (!TargetSelector.TryParse(config.TargetId, out var selector, out var error))
             throw new ArgumentException("Invalid target selector: " + error);
+        // Targeting guidance names only tools this session registers (FC-SRV-08 / D10: no switch tool under --read-only).
+        var registered = Program.ResolveToolMethodsForRegistration(config)
+            .Select(m => m.GetCustomAttribute<McpServerToolAttribute>()!.Name)
+            .ToHashSet(StringComparer.Ordinal);
         _binding = new TargetBinding(selector, ListTargets, probe, windowTitle,
-            SandboxJson);
+            SandboxJson, canSwitch: registered.Contains("nwd_switch_target"), canList: registered.Contains("nwd_list_available_targets"));
         _gatewayIdentity = RuntimeIdentity.Capture(typeof(PluginClient).Assembly, "gateway");
         ReportStore = new Reports.ReportStore(config.ReportDirectory);
         _reportsOn = ToolsetFilter.Resolve(config).Contains("meta");

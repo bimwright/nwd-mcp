@@ -49,6 +49,10 @@ Synchronized with the `rvt-mcp v2.5.3` hardening.
 - A zero or negative `timeoutMs` refuses to start; it used to start and fail every call with `INVALID_ARGUMENT`.
 - An empty target selector is invalid (BW-TARGET-001 §6.1 has no empty form): `nwd_switch_target` with `""` returns `INVALID_TARGET_SELECTOR` instead of switching as `auto`, and `--target ""` or `"target": ""` refuses to start. An empty `BIMWRIGHT_NWD_TARGET` still counts as unset.
 
+### Targeting and tool errors
+
+- When `nwd_switch_target` is not registered (under `--read-only`, or when `--toolsets` leaves out `meta`), `AMBIGUOUS_TARGET`, `TARGET_LOST` and `TARGET_CHANGED` no longer tell the agent to call it: they say to restart the gateway with `--target pid:<n>`, and `recommended_next_tool` is `nwd_list_available_targets` when that tool is registered, otherwise null (family contract D10).
+
 ### Dependencies, CI, and documentation
 
 - Update `Microsoft.Data.Sqlite` `8.0.11 -> 8.0.34`, `Newtonsoft.Json` `13.0.3 -> 13.0.4`, `Microsoft.CodeAnalysis.CSharp.Scripting` `4.8.0 -> 4.13.0`, `xunit` `2.6.2 -> 2.9.3`, `xunit.runner.visualstudio` `2.5.4 -> 2.8.2`, `coverlet.collector` `6.0.0 -> 6.0.4`, and `Microsoft.NET.Test.Sdk` `17.8.0 -> 17.14.2`.

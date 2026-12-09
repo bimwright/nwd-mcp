@@ -151,6 +151,7 @@ internal static class TargetCallContext
 internal sealed class TargetBinding
 {
     private const string SwitchTool = "nwd_switch_target";
+    private const string ListTool = "nwd_list_available_targets";
     /// <summary>Generation of the first binding of the server session (none → bound).</summary>
     private const long FirstGeneration = 1;
     private readonly object _gate = new();
@@ -170,15 +171,23 @@ internal sealed class TargetBinding
     private string? _documentId;
     private string? _documentTitle;
 
+    /// <param name="canSwitch">Whether nwd_switch_target is registered in this session (not under --read-only or without meta).</param>
+    /// <param name="canList">Whether nwd_list_available_targets is registered in this session (not without meta).</param>
     public TargetBinding(TargetSelector startup, Func<IReadOnlyList<TargetDescriptor>> list,
-        Func<int, ProcessProbe>? probe = null, Func<int, string?>? windowTitle = null, Func<JObject?>? sandbox = null)
+        Func<int, ProcessProbe>? probe = null, Func<int, string?>? windowTitle = null, Func<JObject?>? sandbox = null,
+        bool canSwitch = true, bool canList = true)
     {
         _selector = startup;
         _list = list;
         _probe = probe ?? ProcessProbe.Read;
         _windowTitle = windowTitle ?? ReadWindowTitle;
         _sandbox = sandbox ?? (() => null);
+        _canSwitch = canSwitch;
+        _canList = canList;
     }
+
+    private readonly bool _canSwitch;
+    private readonly bool _canList;
 
     public long Generation { get { lock (_gate) return _generation; } }
 
@@ -200,7 +209,9 @@ internal sealed class TargetBinding
                 if (candidates.Count == 0)
                     throw NoTarget(NoTargetMessage(), live, recommended: "nwd_list_available_targets");
                 if (candidates.Count > 1)
-                    throw Refusal("AMBIGUOUS_TARGET", $"{candidates.Count} Navisworks instances match selector '{_selector.Text}'. The command was not sent. Call nwd_list_available_targets and pin one with nwd_switch_target(\"pid:<n>\").",
+                    throw Refusal("AMBIGUOUS_TARGET", $"{candidates.Count} Navisworks instances match selector '{_selector.Text}'. The command was not sent. " + (_canSwitch
+                        ? "Call nwd_list_available_targets and pin one with nwd_switch_target(\"pid:<n>\")."
+                        : (_canList ? "Call nwd_list_available_targets, then " + RestartWithTarget("<n>") : RestartWithTarget("<n>", capital: true)) + "."),
                         candidates);
                 // §6.3-6.4: not bound yet; Commit binds once the request is written, a failed connect keeps none.
                 return new TargetCall(candidates[0], FirstGeneration, tentative: true);
@@ -414,18 +425,36 @@ internal sealed class TargetBinding
         var live = Live();
         var bound = _bound!;
         if (_selector.IsExplicit)
-            return Refusal("TARGET_LOST", $"The explicitly selected Navisworks ({Identity(bound)}) has exited. No other instance was selected and the command was not sent. Inspect the live instances, then call {SwitchTool}(\"pid:<n>\") for the intended one.",
+            return Refusal("TARGET_LOST", $"The explicitly selected Navisworks ({Identity(bound)}) has exited. No other instance was selected and the command was not sent. Inspect the live instances, then " + (_canSwitch
+                    ? $"call {SwitchTool}(\"pid:<n>\") for the intended one."
+                    : RestartWithTarget("<n>") + " for the intended one."),
                 live, recommended: live.Count > 0 ? SwitchTool : "nwd_list_available_targets");
         var matches = live.Where(_selector.Matches).ToList();
         if (matches.Count == 0)
             return NoTarget($"The bound Navisworks ({Identity(bound)}) has exited and no live instance matches '{_selector.Text}'. The command was not sent.", live,
                 recommended: "nwd_list_available_targets");
         if (matches.Count == 1)
-            return Refusal("TARGET_CHANGED", $"The bound Navisworks ({Identity(bound)}) has exited. One other instance matches: {Identity(matches[0])}. It was NOT selected and the command was not sent. Check that model, call {SwitchTool}(\"pid:{matches[0].ProcessIdNormalized}\") to confirm it, then call again if still intended.",
+            return Refusal("TARGET_CHANGED", $"The bound Navisworks ({Identity(bound)}) has exited. One other instance matches: {Identity(matches[0])}. It was NOT selected and the command was not sent. Check that model, " + (_canSwitch
+                    ? $"call {SwitchTool}(\"pid:{matches[0].ProcessIdNormalized}\") to confirm it, then call again if still intended."
+                    : "then " + RestartWithTarget(matches[0].ProcessIdNormalized.ToString(CultureInfo.InvariantCulture)) + " to use it."),
                 matches, recommended: SwitchTool, current: matches[0]);
-        return Refusal("AMBIGUOUS_TARGET", $"The bound Navisworks ({Identity(bound)}) has exited and {matches.Count} instances match '{_selector.Text}'. None was selected and the command was not sent. Pin one with {SwitchTool}(\"pid:<n>\").",
+        return Refusal("AMBIGUOUS_TARGET", $"The bound Navisworks ({Identity(bound)}) has exited and {matches.Count} instances match '{_selector.Text}'. None was selected and the command was not sent. " + (_canSwitch
+                ? $"Pin one with {SwitchTool}(\"pid:<n>\")."
+                : RestartWithTarget("<n>", capital: true) + "."),
             matches, recommended: SwitchTool);
     }
+
+    /// <summary>Guidance when nwd_switch_target is not registered in this session.</summary>
+    private static string RestartWithTarget(string pid, bool capital = false)
+        => (capital ? "Restart" : "restart") + $" the gateway with --target pid:{pid} ({SwitchTool} is not available in this session)";
+
+    /// <summary>A tool to recommend, or what replaces it when it is not registered in this session.</summary>
+    private string? Recommend(string? tool) => tool switch
+    {
+        SwitchTool when !_canSwitch => _canList ? ListTool : null,
+        ListTool when !_canList => null,
+        _ => tool,
+    };
 
     /// <summary>
     /// NO_TARGET, or CLIENT_SANDBOXED (FC-TGT-07) when discovery found no live instance at all and the gateway runs
@@ -456,7 +485,7 @@ internal sealed class TargetBinding
             ["previous"] = _bound is null ? null : Brief(_bound),
             ["current"] = current is null ? null : Row(current),
             ["candidates"] = new JArray(candidates.Select(c => (JToken)Row(c))),
-            ["recommended_next_tool"] = recommended,
+            ["recommended_next_tool"] = Recommend(recommended),
             ["next_step"] = message
         };
         return new NwdGatewayException(code, message) { Target = target };
