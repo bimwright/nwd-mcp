@@ -102,6 +102,17 @@ public sealed class SearchFilterValidationTests
         Assert.Throws<ArgumentException>(() => SearchFilterValidation.ValidateAndNormalize(new JValue("Pipe")));
     }
 
+    // T-04: the message printed the internal lower-case name ('startswith'), which is not how the docs spell it.
+    [Theory]
+    [InlineData("STARTSWITH", "'startsWith'")]
+    [InlineData("endsWith", "'endsWith'")]
+    [InlineData("~", "'contains'")]
+    public void Empty_value_message_names_the_documented_operator(string op, string expected)
+    {
+        var ex = Assert.Throws<ArgumentException>(() => SearchFilterValidation.ValidateAndNormalize(new JObject { ["operator"] = op }));
+        Assert.Contains($"value must be non-empty for operator {expected}", ex.Message);
+    }
+
     // T-03: an unknown key was ignored, so {"Value":"Pipe"} became the default contains with an empty value
     // (refused for a confusing reason) and {"op":"equals",...} silently used contains.
     [Theory]

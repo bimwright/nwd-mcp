@@ -69,7 +69,11 @@ public static class SearchFilterValidation
         };
 
         if (normalizedOp != "equals" && string.IsNullOrEmpty(value))
-            throw new ArgumentException($"value must be non-empty for operator '{normalizedOp}'.");
+        {
+            // Name the operator as the tool description spells it, not the internal lower-case form.
+            var documented = normalizedOp switch { "startswith" => "startsWith", "endswith" => "endsWith", _ => normalizedOp };
+            throw new ArgumentException($"value must be non-empty for operator '{documented}'.");
+        }
 
         return (category, property, normalizedOp, value);
     }
