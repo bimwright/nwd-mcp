@@ -1,9 +1,15 @@
 # Changelog
 
-## [Unreleased]
+## v2.6.0 - 2026-12-09
 
-### Changed
+MCP SDK 2.4.0, the family installer contract (BW-INSTALL-001), and the security hardening, argument validation, Roslyn reference caching and public docs standardization prepared as v2.5.3. v2.5.3 was not published; its changes ship here.
+
+- Catalog counts: default / `--toolsets all` **35** tools, `--read-only` **25** tools (unchanged).
+
+### MCP SDK and protocol
+
 - Update `ModelContextProtocol` from `1.1.0` to `2.4.0` and `Microsoft.Extensions.Hosting` from `8.0.1` to `10.0.14` (keeping `net8.0` so all `Microsoft.Extensions.*` packages align cleanly without mixing major versions). The server now negotiates MCP `2026-07-28` (`server/discover`) while still accepting older clients (`initialize`).
+- Server instructions and every README carry a static feedback link (`https://bimwright.dev/feedback`). No tool and no network code were added.
 
 ### Installer (BW-INSTALL-001)
 
@@ -11,16 +17,12 @@
 - New `-Inspect` (report the machine state and the install plan, change nothing) and `-ResultPath <file>` (JSON result, schema `bimwright.install/v1`) with fixed exit codes: 0 ok, 1 error, 2 invalid arguments, 10 Navisworks running, 11 blocked, 20 package invalid, 30 no compatible Navisworks year, 40 partial, 50 failed and rolled back, 60 needs repair.
 - New `-Client <names>` / `-Client all` configures MCP clients (Claude Code, Codex, Grok, Cursor, VS Code and others); without `-Client` no client config changes, as before. A client named in `-Client` that cannot be configured stops with exit 2 before any change; `-Client all` skips it and reports it. An existing entry that starts an older server copy is repointed. `-ResultPath` inside the Setup folder is refused with exit 2.
 - **Behavior change:** `install.ps1 -Uninstall` removes only the plug-in and keeps the server, so client entries keep working; `-Uninstall -Years` removes only those years. `uninstall.ps1` now runs the new `uninstall-all.ps1`: it never prompts (without `-Yes` it lists the plan in the result and exits 2) and with `-Yes` removes the bundle, server, discovery files, spill cache and the `nwd-mcp` client entries, keeping user data unless `-Purge`. Each client config is read back: a missing or failing client CLI does not read as removed, the entry is cut from the file, and one that still remains gives exit 40 with `UNCONFIGURE_CLIENT`. Navisworks running stops it with exit 10 and `CLOSE_HOST`. A plug-in file that cannot be removed gives exit 40.
-- An upgrade updates every installed Navisworks year with the server, removes a year the new package no longer ships, and sweeps old server copies (including `current.backup-*` from 2.5.x) once no client runs them. The install writes a receipt (`server\current\manifest.json`). The Setup ZIP ships `AGENTS.md`, `install-contract.ps1`, `setup-validation.ps1` and `uninstall-all.ps1`; `manifest.json` adds `packedYears`, `supportedYears` and `dirty`.
+- An upgrade updates every installed Navisworks year with the server, removes a year the new package no longer ships, and sweeps leftover server copies (rollback copies and `current.backup-*` from 2.5.x) once no client runs them; legacy version-named copies stay until `-PruneOldServers`. The install writes a receipt (`server\current\manifest.json`). The Setup ZIP ships `AGENTS.md`, `install-contract.ps1`, `setup-validation.ps1` and `uninstall-all.ps1`; `manifest.json` adds `packedYears`, `supportedYears` and `dirty`.
 - New `tests/installer/InstallerContract.Tests.ps1` (shared with the other gateways) and a reworked `tests/installer/install.Tests.ps1`, on Windows PowerShell 5.1 and PowerShell 7.
 
-## v2.5.3 - 2026-12-06
-
-Security hardening, argument validation, path and transport protection, Roslyn reference caching, update-notice UI, and public docs standardization (synchronized with `rvt-mcp v2.5.3`).
-
-- Catalog counts: default / `--toolsets all` **35** tools, `--read-only` **25** tools (unchanged).
-
 ### Security, transport, and policy hardening
+
+Synchronized with the `rvt-mcp v2.5.3` hardening.
 
 - Isolate discovery and call-log locks with per-session `Local\` mutex names instead of machine-wide `Global\` names (`BoundedLogFile.LockMutexName`), paired with owner-only Windows ACLs (`FileAcl.RestrictToCurrentUser`), off-lock temp staging/flushing and 5-attempt atomic replace retries in `TargetDescriptorWriter`, and split-lock `TargetRegistry.List()` (2000 ms lock around snapshot reads only, probing processes outside the mutex) so concurrent multi-client startups do not stall or return false `NO_TARGET`, while preserving `CLIENT_SANDBOXED` detection inside AppContainer sandboxes.
 - Fix case-sensitivity policy bypass in command dispatch: `NwdCommandRegistry` now uses `StringComparer.Ordinal`, and `CommandDispatcher` enforces trimmed case-insensitive policy gates (`SEND_CODE_DISABLED`, `TOOLBAKER_DISABLED`, `ADAPTIVE_BAKE_DISABLED`, `READ_ONLY` while preserving D11 transient UI commands).
@@ -40,7 +42,7 @@ Security hardening, argument validation, path and transport protection, Roslyn r
 
 ### Dependencies, CI, and documentation
 
-- Update `ModelContextProtocol` `1.1.0 -> 1.4.2`, `Microsoft.Data.Sqlite` `8.0.11 -> 8.0.34`, `Newtonsoft.Json` `13.0.3 -> 13.0.4`, `Microsoft.CodeAnalysis.CSharp.Scripting` `4.8.0 -> 4.13.0`, `xunit` `2.6.2 -> 2.9.3`, `xunit.runner.visualstudio` `2.5.4 -> 2.8.2`, `coverlet.collector` `6.0.0 -> 6.0.4`, and `Microsoft.NET.Test.Sdk` `17.8.0 -> 17.14.2`.
+- Update `Microsoft.Data.Sqlite` `8.0.11 -> 8.0.34`, `Newtonsoft.Json` `13.0.3 -> 13.0.4`, `Microsoft.CodeAnalysis.CSharp.Scripting` `4.8.0 -> 4.13.0`, `xunit` `2.6.2 -> 2.9.3`, `xunit.runner.visualstudio` `2.5.4 -> 2.8.2`, `coverlet.collector` `6.0.0 -> 6.0.4`, and `Microsoft.NET.Test.Sdk` `17.8.0 -> 17.14.2`.
 - Restore `Bimwright.Nwd.Toast.Tests` build with a host-boundary stub for `UpdateNoticeCoordinator`.
 - Standardize multilingual READMEs and modular docs to `BW-DOC-001` ([#21](https://github.com/bimwright/nwd-mcp/pull/21)), update `SECURITY.md` for Private Vulnerability Reporting and current hardening ([#22](https://github.com/bimwright/nwd-mcp/pull/22)), add Dependabot configuration ([#23](https://github.com/bimwright/nwd-mcp/pull/23), [#24](https://github.com/bimwright/nwd-mcp/pull/24), [#26](https://github.com/bimwright/nwd-mcp/pull/26)), and harden CI workflow permissions and timeouts ([#28](https://github.com/bimwright/nwd-mcp/pull/28)).
 
