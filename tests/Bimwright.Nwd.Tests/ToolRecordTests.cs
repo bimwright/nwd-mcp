@@ -76,7 +76,7 @@ public sealed class ToolRecordTests : IDisposable
             {
                 ("nwd_list_available_targets", new JObject(), false),
                 ("nwd_get_document_info", new JObject(), false),
-                ("nwd_get_item_properties", new JObject { ["itemId"] = "0" }, true),
+                ("nwd_get_item_properties", new JObject { ["itemId"] = "0:" }, true), // Plug-in fixture failure.
                 ("nwd_get_item_properties", new JObject(), true) // SDK binding failure, no plug-in call.
             };
             const string script = "private-script-for-hash-test";

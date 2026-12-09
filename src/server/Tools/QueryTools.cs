@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Bimwright.Nwd.Server;
 using Bimwright.Nwd.Shared.Handlers;
+using Bimwright.Nwd.Shared.Infrastructure;
 using ModelContextProtocol.Server;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -38,7 +39,9 @@ public sealed class QueryTools
 
     [McpServerTool(Name = "nwd_get_item_properties", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Get property categories for a single item by id.")]
     public Task<string> GetItemProperties(string itemId, CancellationToken ct)
-        => Call("get_item_properties", new JObject { ["item_id"] = itemId }, ct);
+        => ModelItemId.FirstMalformed(new[] { itemId }) is { } malformed
+            ? Task.FromResult(InvalidArgument(malformed))
+            : Call("get_item_properties", new JObject { ["item_id"] = itemId }, ct);
 
     [McpServerTool(Name = "nwd_batch_get_properties", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Get properties for many item ids (capped by maxItems). output=file writes the full result to a local same-machine file (%LOCALAPPDATA%\\Bimwright\\nwd-mcp\\spill, kept 36 h by default) and returns its path, schema and a preview.")]
     public Task<string> BatchGetProperties(string[] itemIds, int maxItems = 200, string output = "inline", CancellationToken ct = default)
@@ -48,6 +51,8 @@ public sealed class QueryTools
             return Task.FromResult(invalid);
         if (InvalidLimits(maxItems) is { } badLimits)
             return Task.FromResult(badLimits);
+        if (ModelItemId.FirstMalformed(itemIds) is { } malformed)
+            return Task.FromResult(InvalidArgument(malformed));
         return Call("batch_get_properties", new JObject { ["item_ids"] = new JArray(itemIds), ["max_items"] = maxItems }, ct);
     }
 
@@ -132,9 +137,11 @@ public sealed class QueryTools
         var message = maxItems < 1 ? $"maxItems must be at least 1 (got {maxItems})."
             : maxDepth < 0 ? $"maxDepth must be 0 or more (got {maxDepth})."
             : null;
-        return message is null ? null : JsonConvert.SerializeObject(
-            new { ok = false, error = new { code = "INVALID_ARGUMENT", message } }, Formatting.None);
+        return message is null ? null : InvalidArgument(message);
     }
+
+    private static string InvalidArgument(string message) => JsonConvert.SerializeObject(
+        new { ok = false, error = new { code = "INVALID_ARGUMENT", message } }, Formatting.None);
 
     private async Task<string> Call(string command, JObject p, CancellationToken ct)
     {

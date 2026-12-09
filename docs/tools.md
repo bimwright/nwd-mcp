@@ -44,6 +44,8 @@ Four startup and reporting tools carry `alwaysLoad` metadata (`nwd_health_check`
 
 `maxItems` must be at least `1` and `maxDepth` at least `0`. A result cut by `maxItems` carries `truncated: "max_items"`; one cut by the command deadline carries `truncated: "deadline"`. `nwd_batch_get_properties` lists requested ids that match no item in `not_found`.
 
+Item ids come from these tools: `<model>:` is a model root (`0:`), `<model>:<child>[:<child>...]` an item below it (`0:6:3`). Each index is `0` or a number without a leading zero, sign or space. `nwd_get_item_properties`, `nwd_batch_get_properties` and `nwd_hide_items` refuse a malformed id with `INVALID_ARGUMENT` and send nothing to Navisworks.
+
 ## 5. Selection Toolset (1 tool, default-on, 1 read-only)
 
 | Tool | Read-only | Purpose |

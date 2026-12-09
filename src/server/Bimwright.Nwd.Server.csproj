@@ -56,6 +56,7 @@
     <Compile Include="..\shared\ToolBaker\ToolCompiler.cs" LinkBase="Shared\ToolBaker" />
     <Compile Include="..\shared\Security\BakeRedactor.cs" LinkBase="Shared\Security" />
     <Compile Include="..\shared\Handlers\SearchFilterValidation.cs" LinkBase="Shared\Handlers" />
+    <Compile Include="..\shared\Infrastructure\ModelItemId.cs" LinkBase="Shared\Infrastructure" />
   </ItemGroup>
 
   <ItemGroup>
