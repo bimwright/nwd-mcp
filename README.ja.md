@@ -220,7 +220,7 @@ Autodesk Navisworks API DLL はこのリポジトリに**再配布されてい�
 
 ## フィードバック
 
-不具合・フィードバック：<https://bimwright.dev/feedback>
+問題・フィードバック：<https://bimwright.dev/feedback>
 
 ---
 
