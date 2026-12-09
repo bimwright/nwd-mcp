@@ -102,6 +102,56 @@ public sealed class SearchFilterValidationTests
         Assert.Throws<ArgumentException>(() => SearchFilterValidation.ValidateAndNormalize(new JValue("Pipe")));
     }
 
+    // T-02: a string, a list with non-objects, or an empty list used to search with no condition at all;
+    // select_items_by_search then replaced the selection with nothing.
+    [Theory]
+    [InlineData("\"wall\"")]
+    [InlineData("42")]
+    [InlineData("[]")]
+    [InlineData("[1, \"wall\"]")]
+    [InlineData("[{\"value\":\"Pipe\"}, \"wall\"]")]
+    public void ValidateAll_rejects_non_object_or_empty_filter_lists(string json)
+    {
+        var ex = Assert.Throws<ArgumentException>(() => SearchFilterValidation.ValidateAll(JToken.Parse(json)));
+        Assert.Contains("filtersJson must be one filter object or a non-empty array of filter objects", ex.Message);
+    }
+
+    [Fact]
+    public void ValidateAll_returns_every_filter_object()
+    {
+        Assert.Single(SearchFilterValidation.ValidateAll(JToken.Parse("""{"value":"Pipe"}""")));
+        Assert.Equal(2, SearchFilterValidation.ValidateAll(JToken.Parse("""[{"value":"Pipe"},{"operator":"equals","value":""}]""")).Count);
+    }
+
+    [Fact]
+    public void ValidateAll_checks_each_filter_object()
+    {
+        var ex = Assert.Throws<ArgumentException>(() => SearchFilterValidation.ValidateAll(JToken.Parse("""[{"value":"Pipe"},{"operator":"regex","value":"x"}]""")));
+        Assert.Contains("unknown operator", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("\"wall\"")]
+    [InlineData("[]")]
+    [InlineData("[1, \"wall\"]")]
+    public async Task Non_object_or_empty_filters_are_rejected_without_calling_plugin(string json)
+    {
+        using var plugin = new FakePlugin();
+        var query = new QueryTools(plugin.Client);
+        var selection = new SelectionWriteTools(plugin.Client);
+
+        var findResult = JObject.Parse(await query.FindItems(json, 50, CancellationToken.None));
+        var selectResult = JObject.Parse(await selection.SelectItemsBySearch(json, CancellationToken.None));
+
+        foreach (var result in new[] { findResult, selectResult })
+        {
+            Assert.False(result.Value<bool>("ok"));
+            Assert.Equal("INVALID_ARGUMENT", (string?)result["error"]?["code"]);
+            Assert.Contains("non-empty array of filter objects", (string?)result["error"]?["message"]);
+        }
+        Assert.Empty(plugin.Received);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]

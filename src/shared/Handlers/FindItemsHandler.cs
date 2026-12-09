@@ -29,20 +29,9 @@ public sealed class FindItemsHandler : INwdCommand
 
         try
         {
-            if (filters is JObject filterObj)
-            {
-                search.SearchConditions.Add(SearchConditionBuilder.BuildCondition(filterObj));
-            }
-            else if (filters is JArray filtersArr)
-            {
-                foreach (var f in filtersArr)
-                {
-                    if (f is JObject obj)
-                    {
-                        search.SearchConditions.Add(SearchConditionBuilder.BuildCondition(obj));
-                    }
-                }
-            }
+            // One object or a non-empty list of objects; anything else would search with no condition.
+            foreach (var filter in SearchFilterValidation.ValidateAll(filters))
+                search.SearchConditions.Add(SearchConditionBuilder.BuildCondition(filter));
         }
         catch (System.ArgumentException ex)
         {

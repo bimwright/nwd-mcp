@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 
 namespace Bimwright.Nwd.Shared.Handlers;
@@ -7,9 +8,36 @@ namespace Bimwright.Nwd.Shared.Handlers;
 /// Host-free validation and normalization for Navisworks search filter objects shared by
 /// <c>find_items</c> and <c>select_items_by_search</c>. Rejects unknown operators and empty
 /// values for substring/prefix/suffix operators (prevents accidental match-all queries, rvt-mcp #77 parity).
+/// Linked into the server so the tools refuse bad filters before anything is sent to Navisworks.
 /// </summary>
 public static class SearchFilterValidation
 {
+    private const string ShapeMessage = "filtersJson must be one filter object or a non-empty array of filter objects.";
+
+    /// <summary>
+    /// The filter objects of <c>filters</c>: one object, or a non-empty array of objects, each one valid.
+    /// Anything else would search with no condition at all, so it is an error.
+    /// </summary>
+    public static IReadOnlyList<JObject> ValidateAll(JToken? filters)
+    {
+        var objects = new List<JObject>();
+        if (filters is JObject single)
+            objects.Add(single);
+        else if (filters is JArray array && array.Count > 0)
+        {
+            foreach (var item in array)
+            {
+                if (item is not JObject obj) throw new ArgumentException(ShapeMessage);
+                objects.Add(obj);
+            }
+        }
+        else
+            throw new ArgumentException(ShapeMessage);
+
+        foreach (var obj in objects) ValidateAndNormalize(obj);
+        return objects;
+    }
+
     public static (string Category, string Property, string Operator, string Value) ValidateAndNormalize(JToken? filter)
     {
         if (filter is not JObject obj)

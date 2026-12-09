@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using Bimwright.Nwd.Server;
+using Bimwright.Nwd.Shared.Handlers;
 using ModelContextProtocol.Server;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -35,6 +36,12 @@ public sealed class SelectionWriteTools
             return Task.FromResult(JsonConvert.SerializeObject(
                 new { ok = false, error = new { code = "INVALID_ARGUMENT", message = "filtersJson must be valid JSON: " + ex.Message } },
                 Formatting.None));
+        }
+        try { SearchFilterValidation.ValidateAll(filters); }
+        catch (ArgumentException ex)
+        {
+            return Task.FromResult(JsonConvert.SerializeObject(
+                new { ok = false, error = new { code = "INVALID_ARGUMENT", message = ex.Message } }, Formatting.None));
         }
         return Call("select_items_by_search", new JObject { ["filters"] = filters }, ct);
     }
