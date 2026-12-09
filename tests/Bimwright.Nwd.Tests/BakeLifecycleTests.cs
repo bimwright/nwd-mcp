@@ -49,6 +49,26 @@ public sealed class BakeLifecycleTests : IDisposable
         Assert.Empty(JObject.Parse(new ToolBakerTools(Config).ListBakeSuggestions())["suggestions"]!);
     }
 
+    // T-19: accepting an accepted (or archived) suggestion compiled a second baked tool from it.
+    [Theory]
+    [InlineData(BakeSuggestionStates.Accepted)]
+    [InlineData(BakeSuggestionStates.Archived)]
+    public async Task Accepting_a_suggestion_that_is_not_active_or_dismissed_fails_with_invalid_state(string state)
+    {
+        Seed("done", state);
+        var applied = false;
+        using var db = new BakeDb(BakePaths.Db(Config));
+        db.Migrate();
+
+        var result = JObject.Parse(await AcceptBakeSuggestionHandler.HandleAsync(db, "done", "second_tool",
+            pluginApply: _ => { applied = true; return Task.FromResult(new JObject { ["success"] = true }); }));
+
+        Assert.False(result.Value<bool>("ok"));
+        Assert.Equal("invalid_state", result.Value<string>("error_code"));
+        Assert.False(applied);
+        Assert.Equal(state, db.GetSuggestion("done")!.State);
+    }
+
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now = new(2026, 10, 9, 0, 0, 0, TimeSpan.Zero);

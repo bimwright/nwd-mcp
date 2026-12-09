@@ -62,6 +62,10 @@ Synchronized with the `rvt-mcp v2.5.3` hardening.
 - A masked JSON secret keeps its key (`"password":"***"`), so the logged result stays valid JSON; it used to replace the whole pair. Connection-string `Password=` and `Pwd=` values are masked too. Agent-facing errors use the same redaction.
 - A logged value that is cut at its limit now ends with `…[truncated, N chars]`.
 
+### ToolBaker
+
+- `nwd_accept_bake_suggestion` on a suggestion that is already accepted or archived returns `invalid_state` and bakes nothing; it used to compile a second tool from it. Dismiss already had this rule.
+
 ### Dependencies, CI, and documentation
 
 - Update `Microsoft.Data.Sqlite` `8.0.11 -> 8.0.34`, `Newtonsoft.Json` `13.0.3 -> 13.0.4`, `Microsoft.CodeAnalysis.CSharp.Scripting` `4.8.0 -> 4.13.0`, `xunit` `2.6.2 -> 2.9.3`, `xunit.runner.visualstudio` `2.5.4 -> 2.8.2`, `coverlet.collector` `6.0.0 -> 6.0.4`, and `Microsoft.NET.Test.Sdk` `17.8.0 -> 17.14.2`.

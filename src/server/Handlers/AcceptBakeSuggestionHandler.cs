@@ -23,6 +23,9 @@ public static class AcceptBakeSuggestionHandler
         if (db == null) throw new ArgumentNullException(nameof(db));
         var suggestion = db.GetSuggestion(id);
         if (suggestion == null) return Failure("not_found", "Bake suggestion was not found.");
+        // Same rule as dismiss: an accepted or archived suggestion already led somewhere and is not baked again.
+        if (suggestion.State != BakeSuggestionStates.Open && suggestion.State != BakeSuggestionStates.Dismissed)
+            return Failure("invalid_state", "Only active or dismissed suggestions can be accepted.");
         if (!ToolCompiler.IsValidToolName(name)) return Failure("invalid_name", "Tool name must use snake_case, start with a letter, and not be a reserved device name.");
         if (!string.Equals(outputChoice ?? "mcp_only", "mcp_only", StringComparison.Ordinal))
         {
