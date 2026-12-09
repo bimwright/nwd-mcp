@@ -179,6 +179,21 @@ public sealed class DocumentTargetTests
         Assert.Equal(FakePlugin.DocumentId, write.DocumentTarget!.ExpectedDocumentId);
     }
 
+    // FC-DOC-03, T-25b: the binding object was captured before the document was confirmed, so it said
+    // document_confirmed=false next to a top-level document_confirmed=true.
+    [Fact]
+    public async Task Verify_returns_binding_with_the_confirmed_document()
+    {
+        using var plugin = new FakePlugin(confirmed: false);
+
+        var switched = JObject.Parse(await new MetaTools(plugin.Client).SwitchTarget("pid:" + Environment.ProcessId, verify: true));
+
+        var binding = switched["binding"]!;
+        Assert.True((bool?)binding["document_confirmed"]);
+        Assert.Equal(FakePlugin.DocumentId, (string?)binding["confirmed_document_id"]);
+        Assert.Equal((bool?)switched["document_confirmed"], (bool?)binding["document_confirmed"]);
+    }
+
     [Fact]
     public async Task Switch_without_verify_reports_the_next_step()
     {

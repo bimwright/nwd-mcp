@@ -120,6 +120,7 @@ public sealed class MetaTools
             var json = _client.SwitchTarget(targetId, rebind);
             if (verify) await _client.ConfirmDocumentAsync(ct);
             var state = _client.CurrentTargetState();
+            json["binding"] = state; // read after verify, so it agrees with the fields below (FC-DOC-03)
             json["document_confirmed"] = state["document_confirmed"]?.DeepClone();
             json["confirmed_document_id"] = state["confirmed_document_id"]?.DeepClone();
             json["confirmed_document_title"] = state["confirmed_document_title"]?.DeepClone();
