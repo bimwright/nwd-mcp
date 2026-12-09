@@ -19,7 +19,10 @@
 
   <ItemGroup>
     <PackageReference Include="Speckle.Navisworks.API" Version="$(NavisworksApiPackageVersion)" ExcludeAssets="runtime" PrivateAssets="all" />
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <!-- Navisworks 2025 ships Newtonsoft.Json 13.0.3 with the same assembly version (13.0.0.0), and the plug-in
+         binds to the host copy. Built against 13.0.4, JToken.ToString(Formatting) is missing there and the
+         plug-in kills Navisworks (MissingMethodException). Keep 13.0.3 until every host year ships newer. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="4.13.0" />
     <PackageReference Include="IsExternalInit" Version="1.0.3">
       <PrivateAssets>all</PrivateAssets>
