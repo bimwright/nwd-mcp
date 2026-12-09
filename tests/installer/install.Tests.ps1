@@ -38,13 +38,21 @@ $currentDir = Join-Path $serverParent 'current'
 $leftoverPattern = '^current\.nwdmcp-rollback-[0-9a-f]{32}$|^current\.backup-[0-9a-f]{32}$'
 
 # Stub server: exits 0 for --help (the installer's smoke test) and keeps
-# running with --sleep, the way a client keeps the server exe in use.
+# running with --sleep, the way a client keeps the server exe in use. While it
+# runs it holds its own exe open (read, share read+delete) like the .NET
+# single-file host of the real server: the exe can be renamed, its folder cannot.
 New-Item -ItemType Directory -Path $testRoot, $env:TEMP -Force | Out-Null
 $stubExe = Join-Path $testRoot 'stub.exe'
 $stubSource = Join-Path $testRoot 'stub.cs'
-[IO.File]::WriteAllText($stubSource, 'class P { static int Main(string[] a) { if (a.Length > 0 && a[0] == "--sleep") System.Threading.Thread.Sleep(120000); return 0; } }')
+[IO.File]::WriteAllText($stubSource, 'class P { static int Main(string[] a) { if (a.Length > 0 && a[0] == "--sleep") { using (new System.IO.FileStream(System.Reflection.Assembly.GetEntryAssembly().Location, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read | System.IO.FileShare.Delete)) System.Threading.Thread.Sleep(120000); } return 0; } }')
 & (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe "/out:$stubExe" $stubSource | Out-Null
 if (-not (Test-Path -LiteralPath $stubExe)) { throw 'Could not build the stub server' }
+# A server that fails the installer's start check (exit 1), to force a rollback.
+$failingStubExe = Join-Path $testRoot 'stub-fail.exe'
+$failingStubSource = Join-Path $testRoot 'stub-fail.cs'
+[IO.File]::WriteAllText($failingStubSource, 'class P { static int Main() { return 1; } }')
+& (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe "/out:$failingStubExe" $failingStubSource | Out-Null
+if (-not (Test-Path -LiteralPath $failingStubExe)) { throw 'Could not build the failing stub server' }
 
 $results = New-Object System.Collections.Generic.List[object]
 function Assert($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
@@ -61,9 +69,9 @@ function Reset-Sandbox {
 
 # A setup folder shaped like the client setup ZIP. version.txt in server\ and
 # bundle\ tells which release is installed; e_sqlite3.dll stands in for a native dependency.
-function New-Setup([string]$Version) {
+function New-Setup([string]$Version, [string]$ServerStub = $stubExe) {
     $setup = Join-Path $testRoot ('setup-' + $Version + '-' + [guid]::NewGuid().ToString('N'))
-    New-ProductSetup $setup $stubExe
+    New-ProductSetup $setup $ServerStub
     Set-Content "$setup\bundle\Contents\2025\version.txt" $Version
     Set-Content "$setup\server\e_sqlite3.dll" 'native'
     Set-Content "$setup\server\version.txt" $Version
@@ -97,8 +105,10 @@ function Get-Leftovers {
 function Get-InstalledVersion { (Get-Content -LiteralPath "$currentDir\version.txt" -Raw).Trim() }
 
 # Starts the installed stub so its exe is in use the way a running MCP server is.
+# Claude Desktop starts the server with its own folder as the working directory:
+# that folder cannot be renamed or deleted while the server runs.
 function Start-Stub([string]$Exe) {
-    $proc = Start-Process -FilePath $Exe -ArgumentList '--sleep' -WorkingDirectory $testRoot -WindowStyle Hidden -PassThru
+    $proc = Start-Process -FilePath $Exe -ArgumentList '--sleep' -WorkingDirectory (Split-Path -Parent $Exe) -WindowStyle Hidden -PassThru
     Start-Sleep -Milliseconds 500
     Assert (-not $proc.HasExited) 'Stub process did not keep running'
     return $proc
@@ -114,6 +124,7 @@ function Assert-Ok($Run, [string]$What) {
 try {
     $v1 = New-Setup '1.0.0'
     $v2 = New-Setup '2.0.0'
+    $v3Failing = New-Setup '3.0.0' $failingStubExe
 
     Test 'Fresh install places bundle and server and exits 0' {
         $run = Install $v1
@@ -174,6 +185,23 @@ try {
         Assert ((Get-Leftovers).Count -eq 0) 'Released copy not swept'
         Assert ($run.Output -notmatch 'In use\s*:') 'In-use reported after the server stopped'
         Assert ((Get-InstalledVersion) -eq '2.0.0') 'Server wrong after the sweep'
+    }
+
+    Test 'IC-HST-03 A failed upgrade while the old server runs from server\current puts it back in place and exits 50' {
+        Assert-Ok (Install $v1) 'install v1'
+        $proc = Start-Stub "$currentDir\nwd-mcp.exe"
+        try {
+            $run = Install $v3Failing
+            Assert ($run.ExitCode -eq 50) "Failed upgrade exited $($run.ExitCode): $($run.Output)"
+            # The swap itself worked; the start check of the new server failed and undid it.
+            Assert ($run.Output -match 'could not start \(exit code 1\)') "Failed for another reason: $($run.Output)"
+            Assert ((Get-InstalledVersion) -eq '1.0.0') 'Old server not back in server\current'
+            foreach ($name in 'nwd-mcp.exe', 'e_sqlite3.dll', 'version.txt') {
+                Assert (Test-Path -LiteralPath (Join-Path $currentDir $name)) "server\current lost $name"
+            }
+            Assert ((Get-Leftovers).Count -eq 0) 'Backup folder left after the rollback'
+            Assert (-not $proc.HasExited) 'The running server stopped'
+        } finally { Stop-Stub $proc }
     }
 
     Test 'Leftover copies from earlier runs (2.5.x current.backup-* too) are swept, running ones skipped, other folders kept' {
