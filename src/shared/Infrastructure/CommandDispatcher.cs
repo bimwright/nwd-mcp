@@ -18,6 +18,15 @@ public sealed class CommandDispatcher
         "select_items_by_search"
     };
 
+    /// <summary>This Navisworks process, named in the nwd_switch_target step of a document refusal.</summary>
+    public static readonly int HostProcessId = ReadProcessId();
+
+    private static int ReadProcessId()
+    {
+        using var process = Process.GetCurrentProcess();
+        return process.Id;
+    }
+
     private readonly IReadOnlyDictionary<string, INwdCommand> _commands;
     private readonly int _maxResponseBytes;
     public CommandDispatcher(IReadOnlyDictionary<string, INwdCommand> commands, int maxResponseBytes)
@@ -44,7 +53,7 @@ public sealed class CommandDispatcher
         var onHostThread = !NwdCommandCatalog.RunsOffUiThread(cmd.Name);
         DocumentStamp? before = onHostThread && ctx.ReadDocument != null ? ctx.ReadDocument() : null;
         if (before is { } b) { meta.DocumentId = b.Id; meta.DocumentTitle = b.Title; }
-        if (DocumentTargetPolicy.Check(cmd.Name, cmd.IsReadOnly, ctx.DocumentTarget, before) is { } refused)
+        if (DocumentTargetPolicy.Check(cmd.Name, cmd.IsReadOnly, ctx.DocumentTarget, before, HostProcessId) is { } refused)
             return NwdCommandResult.Fail(env.Id, refused.Code, refused.Message, meta);
 
         try

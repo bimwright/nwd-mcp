@@ -98,7 +98,7 @@ public sealed class SendCodeHandler : INwdCommand
                 var open = ctx.ReadDocument();
                 meta.DocumentId = open.Id;
                 meta.DocumentTitle = open.Title;
-                refused = DocumentTargetPolicy.Check(Name, IsReadOnly, ctx.DocumentTarget, open);
+                refused = DocumentTargetPolicy.Check(Name, IsReadOnly, ctx.DocumentTarget, open, CommandDispatcher.HostProcessId);
                 if (refused != null) return;
             }
             var doc = NW.Application.ActiveDocument;

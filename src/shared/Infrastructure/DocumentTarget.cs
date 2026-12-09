@@ -59,10 +59,12 @@ public static class DocumentTargetPolicy
     /// <summary>
     /// The plug-in's decision before the handler runs: null to run, else the refusal (the command is not started).
     /// <paramref name="active"/> is null when the document cannot be read (host-free tests): only pairing is checked.
+    /// <paramref name="pid"/> is the Navisworks process id the next step names; without it the step says pid:&lt;n&gt;.
     /// </summary>
     public static (string Code, string Message)? Check(string command, bool isReadOnly,
-        DocumentTargetEnvelope? target, DocumentStamp? active)
+        DocumentTargetEnvelope? target, DocumentStamp? active, int? pid = null)
     {
+        var confirm = $"nwd_switch_target(\"pid:{(pid.HasValue ? pid.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "<n>")}\", verify=true)";
         if (!NeedsConfirmedTarget(command, isReadOnly)) return null;
         if (target is null || target.Protocol != Protocol)
             return ("PAIRING_REQUIRED",
@@ -71,13 +73,12 @@ public static class DocumentTargetPolicy
         if (OpensOrReplacesDocument(command) || active is not { } now) return null;
         if (string.IsNullOrEmpty(target.ExpectedDocumentId))
             return ("DOCUMENT_UNCONFIRMED",
-                $"{command} was not started: no document is confirmed for writes. Confirm the open document with nwd_switch_target(\"pid:<n>\", verify=true).");
+                $"{command} was not started: no document is confirmed for writes. Confirm the open document with {confirm}.");
         if (!string.Equals(target.ExpectedDocumentId, now.Id, StringComparison.Ordinal))
             return ("DOCUMENT_CHANGED",
                 $"{command} was not started: the open document changed since it was confirmed. Open now: " +
                 (now.Id == NoDocument ? "no document" : $"'{now.Title}' (document_id {now.Id})") +
-                $"; confirmed: document_id {target.ExpectedDocumentId}. Check with the user which file to change, then confirm it with " +
-                "nwd_switch_target(\"pid:<n>\", verify=true).");
+                $"; confirmed: document_id {target.ExpectedDocumentId}. Check with the user which file to change, then confirm it with {confirm}.");
         return null;
     }
 

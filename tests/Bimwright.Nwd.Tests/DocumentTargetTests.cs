@@ -45,6 +45,19 @@ public sealed class DocumentTargetTests
         Assert.Contains("b.nwd", refused.Message);
     }
 
+    // T-23: the next step said nwd_switch_target("pid:<n>", verify=true); the plug-in knows its own pid.
+    [Theory]
+    [InlineData(null, "DOCUMENT_UNCONFIRMED")]
+    [InlineData("a", "DOCUMENT_CHANGED")]
+    public void Refusal_names_the_pid_to_confirm(string? confirmed, string code)
+    {
+        var refused = DocumentTargetPolicy.Check("save_viewpoint", false, Envelope(confirmed), Doc("b"), pid: 4242)!.Value;
+
+        Assert.Equal(code, refused.Code);
+        Assert.Contains("nwd_switch_target(\"pid:4242\", verify=true)", refused.Message);
+        Assert.DoesNotContain("<n>", refused.Message);
+    }
+
     [Fact]
     public void Write_on_the_confirmed_document_runs()
         => Assert.Null(DocumentTargetPolicy.Check("unhide_all", false, Envelope("a"), Doc("a")));
