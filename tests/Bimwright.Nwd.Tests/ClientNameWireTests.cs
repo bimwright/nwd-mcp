@@ -30,7 +30,7 @@ public sealed class ClientNameWireTests : IDisposable
         Assert.Null(legacy.ClientName);
     }
 
-    // FC-TST-03: the real MCP SDK (2.4.0) hands clientInfo to the real call filter, and the name reaches the wire.
+    // FC-TST-03: the real MCP SDK (2.4.1) hands clientInfo to the real call filter, and the name reaches the wire.
     [Fact]
     public async Task Gateway_sends_the_stdio_client_name_to_the_plugin_on_every_command()
     {
@@ -79,7 +79,7 @@ public sealed class ClientNameWireTests : IDisposable
     }
 
     // SDK-UPGRADE, SDK-OLD-AND-NEW-CLIENT, SDK-CLIENT-NAME, FC-TST-03:
-    // Verify McpClient 2.4.0 over stdio on both 2026-07-28 (server/discover + per-request _meta)
+    // Verify McpClient 2.4.1 over stdio on both 2026-07-28 (server/discover + per-request _meta)
     // and 2025-11-25 (initialize) paths, including instructions, tools/list metadata, and client_name on the wire.
     [Theory]
     [InlineData(null, "2026-07-28")]

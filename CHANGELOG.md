@@ -2,13 +2,13 @@
 
 ## v2.6.0 - 2026-12-09
 
-MCP SDK 2.4.0, the family installer contract (BW-INSTALL-001), and the security hardening, argument validation, Roslyn reference caching and public docs standardization prepared as v2.5.3. v2.5.3 was not published; its changes ship here.
+MCP SDK 2.4.1, the family installer contract (BW-INSTALL-001), and the security hardening, argument validation, Roslyn reference caching and public docs standardization prepared as v2.5.3. v2.5.3 was not published; its changes ship here.
 
 - Catalog counts: default / `--toolsets all` **35** tools, `--read-only` **25** tools (unchanged).
 
 ### MCP SDK and protocol
 
-- Update `ModelContextProtocol` from `1.1.0` to `2.4.0` and `Microsoft.Extensions.Hosting` from `8.0.1` to `10.0.14` (keeping `net8.0` so all `Microsoft.Extensions.*` packages align cleanly without mixing major versions). The server now negotiates MCP `2026-07-28` (`server/discover`) while still accepting older clients (`initialize`).
+- Update `ModelContextProtocol` from `1.1.0` to `2.4.1` and `Microsoft.Extensions.Hosting` from `8.0.1` to `10.0.14` (keeping `net8.0` so all `Microsoft.Extensions.*` packages align cleanly without mixing major versions). The server now negotiates MCP `2026-07-28` (`server/discover`) while still accepting older clients (`initialize`).
 - Server instructions and every README carry a static feedback link (`https://bimwright.dev/feedback`). No tool and no network code were added.
 
 ### Installer (BW-INSTALL-001)
