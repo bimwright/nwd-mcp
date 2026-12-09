@@ -13,10 +13,17 @@ internal static partial class Program
     /// returns the exit code, instead of ending the process with an unhandled exception and a stack trace
     /// (BW-TARGET-001 §6.1: an invalid selector on the CLI, in env or config prints an error and exits).
     /// </summary>
-    internal static int? TryCreate(string[] args, TextWriter err, out NwdMcpConfig? config, out PluginClient? client)
+    internal static int? TryCreate(string[] args, TextWriter stdout, TextWriter err, out NwdMcpConfig? config, out PluginClient? client)
     {
         config = null;
         client = null;
+        // --help returns before any side effect; the installer runs it once to prove the server starts.
+        if (NwdMcpConfig.WantsHelp(args))
+        {
+            stdout.Write(NwdMcpConfig.Usage(ServerVersion));
+            stdout.Flush();
+            return 0;
+        }
         try
         {
             config = NwdMcpConfig.Load(args);

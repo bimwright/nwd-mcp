@@ -11,7 +11,7 @@ public sealed class StartupErrorTests
     {
         var err = new StringWriter();
 
-        var code = Program.TryCreate(new[] { "--target", "garbage" }, err, out var config, out var client);
+        var code = Program.TryCreate(new[] { "--target", "garbage" }, TextWriter.Null, err, out var config, out var client);
 
         Assert.Equal(2, code);
         Assert.Null(config);
@@ -31,12 +31,76 @@ public sealed class StartupErrorTests
         {
             var err = new StringWriter();
 
-            var code = Program.TryCreate(new[] { "--config", path }, err, out _, out _);
+            var code = Program.TryCreate(new[] { "--config", path }, TextWriter.Null, err, out _, out _);
 
             Assert.Equal(2, code);
             Assert.Single(err.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
         }
         finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Help_lists_every_option_and_exits_0_before_reading_the_configuration()
+    {
+        var stdout = new StringWriter();
+        var err = new StringWriter();
+
+        // An invalid selector next to --help is not read: --help returns first.
+        var code = Program.TryCreate(new[] { "--target", "garbage", "--help" }, stdout, err, out var config, out var client);
+
+        Assert.Equal(0, code);
+        Assert.Null(config);
+        Assert.Null(client);
+        Assert.Equal("", err.ToString());
+        foreach (var (flag, _) in NwdMcpConfig.KnownOptions)
+            Assert.Contains(flag, stdout.ToString());
+    }
+
+    // The installer starts the server once with --help and needs exit code 0 (scripts/install.ps1,
+    // Test-ServerExecutable). Stdin stays open here, as in a console: --help must not start the MCP server.
+    [Fact]
+    public void Server_process_with_help_exits_0_without_serving_mcp()
+    {
+        var startInfo = ServerStartInfo("--help", out var profile);
+        try
+        {
+            using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start nwd-mcp server.");
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(20_000))
+            {
+                process.Kill(entireProcessTree: true);
+                Assert.Fail("server --help did not exit; it is waiting for MCP messages on stdin");
+            }
+
+            Assert.Equal(0, process.ExitCode);
+            Assert.Contains("--read-only", stdoutTask.GetAwaiter().GetResult());
+            Assert.DoesNotContain("transport reading messages", stderrTask.GetAwaiter().GetResult());
+        }
+        finally { profile.Delete(recursive: true); }
+    }
+
+    private static ProcessStartInfo ServerStartInfo(string arguments, out DirectoryInfo profile)
+    {
+        var serverAssembly = typeof(Program).Assembly.Location;
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = "dotnet",
+            WorkingDirectory = Path.GetDirectoryName(serverAssembly)!,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        startInfo.ArgumentList.Add(serverAssembly);
+        foreach (var argument in arguments.Split(' '))
+            startInfo.ArgumentList.Add(argument);
+        foreach (var key in startInfo.Environment.Keys.Where(k => k.StartsWith("BIMWRIGHT_", StringComparison.OrdinalIgnoreCase)).ToArray())
+            startInfo.Environment.Remove(key);
+        profile = Directory.CreateTempSubdirectory("nwd-startup-");
+        startInfo.Environment["LOCALAPPDATA"] = profile.FullName;
+        return startInfo;
     }
 
     [Fact]

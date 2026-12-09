@@ -138,7 +138,55 @@ public sealed class NwdMcpConfig
                 case "--response-strong-warn-bytes": c.ResponseStrongWarnBytes = RequireInt(args, ref i); break;
                 case "--response-budget-bytes":      c.ResponseBudgetBytes = RequireInt(args, ref i); break;
                 case "--spill-retention-hours":      c.SpillRetentionHours = NormalizeSpillRetentionHours(RequireValue(args, ref i)); break;
+                case "--help": case "-h": break;   // handled by Program before any configuration is read
+                default:
+                    if (args[i].StartsWith("-", StringComparison.Ordinal))
+                        throw new ArgumentException(UnknownOption(args[i]));
+                    break;
             }
+        }
+    }
+
+    /// <summary>Every command-line option and its value placeholder (null: no value). --help lists these.</summary>
+    internal static readonly (string Flag, string? Value)[] KnownOptions =
+    {
+        ("--config", "<path>"), ("--read-only", "[true|false]"), ("--toolsets", "<csv>"), ("--target", "<selector>"),
+        ("--enable-send-code", null), ("--disable-send-code", null), ("--enable-call-log", null), ("--disable-call-log", null),
+        ("--disable-toolbaker", null), ("--enable-adaptive-bake", null), ("--disable-adaptive-bake", null),
+        ("--timeout-ms", "<n>"), ("--max-response-bytes", "<n>"), ("--enable-response-guard", null), ("--disable-response-guard", null),
+        ("--response-warn-bytes", "<n>"), ("--response-strong-warn-bytes", "<n>"), ("--response-budget-bytes", "<n>"),
+        ("--spill-retention-hours", "<n>"), ("--help", null),
+    };
+
+    internal static bool WantsHelp(string[] args) => args.Any(a => a is "--help" or "-h");
+
+    internal static string Usage(string version)
+    {
+        var lines = new List<string>
+        {
+            $"nwd-mcp {version} - MCP gateway (stdio) for Autodesk Navisworks Manage 2022-2027.",
+            "Usage: nwd-mcp [options]   (a value goes in the next argument: --flag value)",
+            "Options:",
+        };
+        lines.AddRange(KnownOptions.Select(o => "  " + o.Flag + (o.Value is null ? "" : " " + o.Value)));
+        lines.Add("Precedence: options > BIMWRIGHT_NWD_* environment variables > --config file.");
+        lines.Add("Details: https://github.com/bimwright/nwd-mcp/blob/master/docs/configuration.md");
+        return string.Join(Environment.NewLine, lines) + Environment.NewLine;
+    }
+
+    private static string UnknownOption(string token)
+    {
+        var known = KnownOptions.FirstOrDefault(o => Loose(o.Flag) == Loose(token)).Flag;
+        if (known is null) return $"unknown option '{token}'. Run nwd-mcp --help for the list of options.";
+        return token.Contains('=')
+            ? $"unknown option '{token}'. Use '{known}' (a value goes in the next argument: --flag value)."
+            : $"unknown option '{token}' (did you mean '{known}'?).";
+
+        // Compare without leading dashes, case, "=value", '-' and '_'.
+        static string Loose(string flag)
+        {
+            var name = flag.Split('=')[0].TrimStart('-');
+            return name.Replace("-", "").Replace("_", "").ToLowerInvariant();
         }
     }
 

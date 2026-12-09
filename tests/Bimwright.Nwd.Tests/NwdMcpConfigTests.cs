@@ -196,6 +196,60 @@ public sealed class NwdMcpConfigTests
         Assert.Contains("requires a value", ex.Message);
     }
 
+    // T-31: an unknown or malformed flag used to be ignored, so `--read-only=true` started a writable gateway.
+    [Theory]
+    [InlineData("--read-only=true")]
+    [InlineData("--READ-ONLY")]
+    [InlineData("-read-only")]
+    [InlineData("--disable-toolbaker=true")]
+    [InlineData("--target=pid:38800")]
+    [InlineData("--bogus")]
+    [InlineData("-x")]
+    public void Unknown_or_malformed_flags_refuse_to_start(string flag)
+    {
+        using var scope = ClearResponseEnv();
+        var ex = Assert.Throws<ArgumentException>(() => NwdMcpConfig.Load(new[] { "--read-only", flag }));
+        Assert.Contains($"unknown option '{flag}'", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("--read-only=true", "Use '--read-only'")]
+    [InlineData("--READ-ONLY", "did you mean '--read-only'?")]
+    [InlineData("-read-only", "did you mean '--read-only'?")]
+    [InlineData("--target=pid:38800", "Use '--target'")]
+    [InlineData("--bogus", "nwd-mcp --help")]
+    public void Unknown_option_message_names_the_option_to_use(string flag, string expected)
+    {
+        using var scope = ClearResponseEnv();
+        var ex = Assert.Throws<ArgumentException>(() => NwdMcpConfig.Load(new[] { flag }));
+        Assert.Contains(expected, ex.Message);
+    }
+
+    [Fact]
+    public void Every_listed_option_is_accepted()
+    {
+        using var scope = ClearResponseEnv();
+        var config = TempJson("{}");
+        try
+        {
+            var values = new Dictionary<string, string>
+            {
+                ["<path>"] = config, ["[true|false]"] = "true", ["<csv>"] = "all", ["<selector>"] = "auto",
+            };
+            var numbers = new Dictionary<string, string>
+            {
+                ["--timeout-ms"] = "30000", ["--max-response-bytes"] = "10485760", ["--response-warn-bytes"] = "65536",
+                ["--response-strong-warn-bytes"] = "262144", ["--response-budget-bytes"] = "1048576", ["--spill-retention-hours"] = "36",
+            };
+            foreach (var (flag, value) in NwdMcpConfig.KnownOptions)
+            {
+                var args = value is null ? new[] { flag } : new[] { flag, value == "<n>" ? numbers[flag] : values[value] };
+                NwdMcpConfig.Load(args);   // throws on an option the parser does not know
+            }
+        }
+        finally { File.Delete(config); }
+    }
+
     [Theory]
     [InlineData("--timeout-ms", "abc")]
     [InlineData("--max-response-bytes", "1e6")]

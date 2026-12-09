@@ -5,8 +5,8 @@ using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
 
 // Capture the running gateway before initialize/tools/list can be served.
-// An invalid setting prints one line to stderr and exits with code 2.
-if (Program.TryCreate(args, System.Console.Error, out var loaded, out var client) is { } exitCode)
+// --help prints the options and exits 0; an invalid setting prints one line to stderr and exits with code 2.
+if (Program.TryCreate(args, System.Console.Out, System.Console.Error, out var loaded, out var client) is { } exitCode)
     return exitCode;
 var config = loaded!;
 var pluginClient = client!;

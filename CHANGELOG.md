@@ -44,6 +44,7 @@ Synchronized with the `rvt-mcp v2.5.3` hardening.
 
 - An invalid start-up setting (for example a `--target` selector, a config file that is not valid JSON, or response limits out of order) now prints one line, `nwd-mcp: cannot start: <reason>`, to stderr and exits with code `2`, instead of ending with an unhandled exception and a stack trace (BW-TARGET-001 §6.1).
 - **Behavior change:** a flag that takes a value (`--config`, `--toolsets`, `--target`, `--timeout-ms`, the byte limits, `--spill-retention-hours`) must be followed by one. The next flag is no longer taken as its value: `--timeout-ms --read-only` used to start a writable gateway. `--timeout-ms` and the byte limits require an integer; an invalid `--spill-retention-hours` value still falls back to 36.
+- **Behavior change:** an unknown or malformed option refuses to start and names the option to use. `--read-only=true`, `--READ-ONLY` and `-read-only` used to be ignored and start a writable gateway. Values go in the next argument (`--read-only true`). `--help` (`-h`) now lists the options and exits `0` without starting MCP; the installer's start check relies on it.
 
 ### Dependencies, CI, and documentation
 
