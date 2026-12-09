@@ -29,7 +29,7 @@ MCP client configs change only for the clients named with `-Client <names>` (`al
 
 ### For agents: `-Inspect`, `-ResultPath` and exit codes
 
-`install.ps1 -Inspect -ResultPath plan.json` reports the Navisworks years found, the years in the package, what is installed now, the MCP clients found and the install plan, and changes nothing. Every run with `-ResultPath <file>` writes a JSON result (schema `bimwright.install/v1`) with per-plug-in, server and client outcomes and `next_steps`. Exit codes: 0 done, 1 unexpected error or a parameter PowerShell could not bind (no result file), 2 invalid arguments or `uninstall.ps1` without `-Yes`, 10 Navisworks running, 11 blocked by the machine, 20 damaged Setup ZIP, 30 no Navisworks year to install, 40 partly done, 50 failed and rolled back, 60 rollback incomplete. Codes 2-30 and 50 mean nothing changed. The same flow is in `AGENTS.md` inside the Setup ZIP.
+`install.ps1 -Inspect -ResultPath $env:TEMP\nwd-mcp-plan.json` reports the Navisworks years found, the years in the package, what is installed now, the MCP clients found and the install plan, and changes nothing. Every run with `-ResultPath <file>` writes a JSON result (schema `bimwright.install/v1`) with per-plug-in, server and client outcomes and `next_steps`. Exit codes: 0 done, 1 unexpected error or a parameter PowerShell could not bind (no result file), 2 invalid arguments (`uninstall.ps1` without `-Yes`, whose result lists the plan; a client named in `-Client` that cannot be configured; a result path inside the Setup folder, which writes no result file), 10 Navisworks running, 11 blocked by the machine, 20 damaged Setup ZIP, 30 no Navisworks year to install, 40 partly done, 50 failed and rolled back, 60 rollback incomplete. Codes 2-30 and 50 mean nothing changed. Keep the result file outside the Setup folder: a file left there fails the next install's package check. The same flow is in `AGENTS.md` inside the Setup ZIP.
 
 ## Upgrade
 
@@ -55,7 +55,7 @@ powershell -ExecutionPolicy Bypass -File "$dir\uninstall.ps1" -Yes
 - `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Nwd.bundle\`
 - `%LOCALAPPDATA%\Bimwright\nwd-mcp\server\` (a copy an MCP client still runs is kept and reported)
 - discovery files and `%LOCALAPPDATA%\Bimwright\nwd-mcp\spill\`
-- the `nwd-mcp` entry in every MCP client that has one (other entries stay)
+- the `nwd-mcp` entry in every MCP client that has one (other entries stay). When a client CLI is missing or fails, the entry is removed from the config file directly; an entry that still cannot be removed is reported with exit 40
 
 It keeps user settings, call logs, saved reports and ToolBaker data (`baked\`); `-Purge` deletes them too. `install.ps1 -Uninstall [-Years <years>]` removes only the plug-in and keeps the server, so client entries keep working.
 
