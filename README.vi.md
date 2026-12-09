@@ -168,6 +168,10 @@ Danh mục công cụ đầy đủ: [docs/tools.md](docs/tools.md). Benchmark: [
 | [docs/benchmarks/2026-11-16-navisworks-manage-2025.md](docs/benchmarks/2026-11-16-navisworks-manage-2025.md) | Benchmark công khai 35 công cụ trên Navisworks Manage 2025 |
 | [CHANGELOG.md](CHANGELOG.md) | Lịch sử phiên bản và ghi chú phát hành |
 
+## Góp ý
+
+Sự cố hoặc góp ý: <https://bimwright.dev/feedback>
+
 ## Hệ sinh thái bimwright
 
 | Kho mã | Phạm vi | Giấy phép |

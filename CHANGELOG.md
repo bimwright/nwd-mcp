@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- Update `ModelContextProtocol` from `1.1.0` to `2.4.0` and `Microsoft.Extensions.Hosting` from `8.0.1` to `10.0.14` (keeping `net8.0` so all `Microsoft.Extensions.*` packages align cleanly without mixing major versions). The server now negotiates MCP `2026-07-28` (`server/discover`) while still accepting older clients (`initialize`).
+
 ## v2.5.3 - 2026-12-06
 
 Security hardening, argument validation, path and transport protection, Roslyn reference caching, update-notice UI, and public docs standardization (synchronized with `rvt-mcp v2.5.3`).

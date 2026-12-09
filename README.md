@@ -168,6 +168,10 @@ Complete tool catalog: [docs/tools.md](docs/tools.md). Benchmark: [docs/benchmar
 | [docs/benchmarks/2026-11-16-navisworks-manage-2025.md](docs/benchmarks/2026-11-16-navisworks-manage-2025.md) | Public 35-tool benchmark on Navisworks Manage 2025 |
 | [CHANGELOG.md](CHANGELOG.md) | Version history and release notes |
 
+## Feedback
+
+Problems or feedback: <https://bimwright.dev/feedback>
+
 ## The bimwright Family
 
 | Repository | Scope | License |

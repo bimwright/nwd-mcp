@@ -168,6 +168,10 @@ Autodesk.Navisworks.Api (2022-2027)
 | [docs/benchmarks/2026-11-16-navisworks-manage-2025.md](docs/benchmarks/2026-11-16-navisworks-manage-2025.md) | Navisworks Manage 2025 35 工具公开基准测试 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本历史与更新日志 |
 
+## 反馈
+
+问题或反馈：<https://bimwright.dev/feedback>
+
 ## bimwright 家族
 
 | 仓库 | 适用范围 | 许可证 |

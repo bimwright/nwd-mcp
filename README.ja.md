@@ -168,6 +168,10 @@ Autodesk Navisworks Manage 専用です（Freedom および Simulate は非対�
 | [docs/benchmarks/2026-11-16-navisworks-manage-2025.md](docs/benchmarks/2026-11-16-navisworks-manage-2025.md) | Navisworks Manage 2025 全 35 ツール公開ベンチマーク |
 | [CHANGELOG.md](CHANGELOG.md) | バージョン履歴とリリースノート |
 
+## フィードバック
+
+問題・フィードバック：<https://bimwright.dev/feedback>
+
 ## bimwright ファミリー
 
 | リポジトリ | 対象 | ライセンス |
