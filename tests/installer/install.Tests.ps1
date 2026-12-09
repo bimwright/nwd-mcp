@@ -25,6 +25,11 @@ $env:ProgramData = Join-Path $profileRoot 'programdata'
 $env:CODEX_HOME = Join-Path $env:USERPROFILE '.codex'
 $env:PATH = (Join-Path $env:WINDIR 'System32') + ';' + $env:WINDIR
 
+if (@(Get-Process -Name Roamer -ErrorAction SilentlyContinue).Count) {
+    foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    throw 'A Roamer process (Navisworks, or the fake host of a parallel contract test run) is running. Close it before running the installer tests.'
+}
+
 $shell = (Get-Process -Id $PID).Path
 $bundleDir = Join-Path $env:APPDATA 'Autodesk\ApplicationPlugins\Bimwright.Nwd.bundle'
 $dataRoot = Join-Path $env:LOCALAPPDATA 'Bimwright\nwd-mcp'
@@ -155,9 +160,11 @@ try {
             Assert ($run.Output -match ('In use\s*:\s*' + [regex]::Escape($backup))) "In-use line missing: $($run.Output)"
             Assert (@($run.Result.next_steps | Where-Object { $_.code -eq 'RESTART_CLIENT' }).Count -eq 1) 'No RESTART_CLIENT step'
 
-            # Still running: a second install keeps it.
+            # Still running: a second install keeps it and removes its own free copy.
             $run = Install $v2
             Assert-Ok $run 'second install while the old server runs'
+            $kept = @(Get-Leftovers)
+            Assert ($kept.Count -eq 1 -and $kept[0].FullName -eq $backup) 'Running copy not kept, or the free copy of the second install not removed'
             Assert (Test-Path -LiteralPath "$backup\e_sqlite3.dll") 'Running copy lost files on the second install'
             Assert ($run.Output -match 'In use\s*:') 'Running copy not reported on the second install'
         } finally { Stop-Stub $proc }
