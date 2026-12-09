@@ -76,8 +76,10 @@ Check the current version of Navisworks Manage in this PC and install the BIMwri
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
-powershell -ExecutionPolicy Bypass -File .\install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Client claude,codex
 ```
+
+`-Client` names the MCP clients to configure; without it no client config changes.
 
 3. **Or build from source:** clone this repo, build a plug-in year against its Autodesk API reference package, and deploy locally:
 
