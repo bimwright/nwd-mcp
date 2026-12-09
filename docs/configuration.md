@@ -34,7 +34,7 @@ Boolean environment variables treat `1`, `true`, `yes`, and `on` (case-insensiti
 
 ### Start-up errors
 
-An invalid setting stops the server before it serves MCP: it writes one line, `nwd-mcp: cannot start: <reason>`, to stderr and exits with code `2`. Examples: an invalid `--target` selector, a config file that is not valid JSON, or response limits out of order. MCP clients usually show this line in their server log.
+An invalid setting stops the server before it serves MCP: it writes one line, `nwd-mcp: cannot start: <reason>`, to stderr and exits with code `2`. Examples: an invalid `--target` selector, a config file that is not valid JSON, response limits out of order, a value flag with no value after it (the next flag is never taken as its value), or a value that is not an integer for `--timeout-ms` or a byte limit. MCP clients usually show this line in their server log.
 
 ## Response Budgets and Output Artifacts
 

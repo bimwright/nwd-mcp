@@ -178,6 +178,36 @@ public sealed class NwdMcpConfigTests
         Assert.Equal(36, NwdMcpConfig.Load(Array.Empty<string>()).SpillRetentionHours);
     }
 
+    // T-30: a value flag never swallows the next flag (`--timeout-ms --read-only` used to drop read-only silently).
+    [Theory]
+    [InlineData("--timeout-ms --read-only")]
+    [InlineData("--max-response-bytes --read-only")]
+    [InlineData("--response-budget-bytes --read-only")]
+    [InlineData("--toolsets --read-only")]
+    [InlineData("--target --read-only")]
+    [InlineData("--config --read-only")]
+    [InlineData("--spill-retention-hours --read-only")]
+    [InlineData("--read-only --timeout-ms")]
+    [InlineData("--target")]
+    public void Value_flag_without_value_refuses_to_start(string commandLine)
+    {
+        using var scope = ClearResponseEnv();
+        var ex = Assert.Throws<ArgumentException>(() => NwdMcpConfig.Load(commandLine.Split(' ')));
+        Assert.Contains("requires a value", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("--timeout-ms", "abc")]
+    [InlineData("--max-response-bytes", "1e6")]
+    [InlineData("--response-warn-bytes", "64KiB")]
+    [InlineData("--response-strong-warn-bytes", "")]
+    public void Non_integer_value_refuses_to_start(string flag, string value)
+    {
+        using var scope = ClearResponseEnv();
+        var ex = Assert.Throws<ArgumentException>(() => NwdMcpConfig.Load(new[] { flag, value }));
+        Assert.Contains(flag + " requires an integer", ex.Message);
+    }
+
     [Theory]
     [InlineData("--response-warn-bytes", "300000")]      // above the strong warning
     [InlineData("--response-budget-bytes", "20000000")]  // above maxResponseBytes

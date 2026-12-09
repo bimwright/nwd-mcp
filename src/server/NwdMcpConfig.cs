@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -70,7 +71,7 @@ public sealed class NwdMcpConfig
     // --- precedence layer 1: JSON file (via --config <path>) ---
     private static void ApplyJson(NwdMcpConfig c, string[] args)
     {
-        var path = ValueAfter(args, "--config");
+        var path = ConfigPath(args);
         if (path is null || !File.Exists(path)) return;
         var o = JObject.Parse(File.ReadAllText(path));
         if (o["readOnly"] is { } ro) c.ReadOnly = ro.Value<bool>();
@@ -126,16 +127,17 @@ public sealed class NwdMcpConfig
                 case "--disable-toolbaker":     c.EnableToolBaker = false; break;
                 case "--enable-adaptive-bake":  c.EnableAdaptiveBake = true; break;
                 case "--disable-adaptive-bake": c.EnableAdaptiveBake = false; break;
-                case "--toolsets":             c.Toolsets = SplitCsv(Next(args, ref i)); break;
-                case "--target":               c.TargetId = Next(args, ref i); break;
-                case "--timeout-ms":           if (int.TryParse(Next(args, ref i), out var t)) c.TimeoutMs = t; break;
-                case "--max-response-bytes":   if (int.TryParse(Next(args, ref i), out var m)) c.MaxResponseBytes = m; break;
+                case "--config":               RequireValue(args, ref i); break;   // applied first, in ApplyJson
+                case "--toolsets":             c.Toolsets = SplitCsv(RequireValue(args, ref i)); break;
+                case "--target":               c.TargetId = RequireValue(args, ref i); break;
+                case "--timeout-ms":           c.TimeoutMs = RequireInt(args, ref i); break;
+                case "--max-response-bytes":   c.MaxResponseBytes = RequireInt(args, ref i); break;
                 case "--enable-response-guard":  c.EnableResponseGuard = true; break;
                 case "--disable-response-guard": c.EnableResponseGuard = false; break;
-                case "--response-warn-bytes":        if (int.TryParse(Next(args, ref i), out var rw)) c.ResponseWarnBytes = rw; break;
-                case "--response-strong-warn-bytes": if (int.TryParse(Next(args, ref i), out var rs)) c.ResponseStrongWarnBytes = rs; break;
-                case "--response-budget-bytes":      if (int.TryParse(Next(args, ref i), out var rb)) c.ResponseBudgetBytes = rb; break;
-                case "--spill-retention-hours":      c.SpillRetentionHours = NormalizeSpillRetentionHours(Next(args, ref i)); break;
+                case "--response-warn-bytes":        c.ResponseWarnBytes = RequireInt(args, ref i); break;
+                case "--response-strong-warn-bytes": c.ResponseStrongWarnBytes = RequireInt(args, ref i); break;
+                case "--response-budget-bytes":      c.ResponseBudgetBytes = RequireInt(args, ref i); break;
+                case "--spill-retention-hours":      c.SpillRetentionHours = NormalizeSpillRetentionHours(RequireValue(args, ref i)); break;
             }
         }
     }
@@ -143,12 +145,29 @@ public sealed class NwdMcpConfig
     private static List<string> SplitCsv(string s) =>
         s.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
-    private static string? ValueAfter(string[] a, string flag)
+    private static string? ConfigPath(string[] a)
     {
-        var i = Array.IndexOf(a, flag);
-        return (i >= 0 && i + 1 < a.Length) ? a[i + 1] : null;
+        var i = Array.IndexOf(a, "--config");
+        return i < 0 ? null : RequireValue(a, ref i);
     }
-    private static string Next(string[] a, ref int i) => (i + 1 < a.Length) ? a[++i] : "";
+
+    /// <summary>The value after the flag at <paramref name="i"/>. A missing value, or a next token that is
+    /// itself a flag (starts with "--"), is an error rather than a silently swallowed flag.</summary>
+    private static string RequireValue(string[] a, ref int i)
+    {
+        if (i + 1 >= a.Length || a[i + 1].StartsWith("--", StringComparison.Ordinal))
+            throw new ArgumentException($"{a[i]} requires a value.");
+        return a[++i];
+    }
+
+    private static int RequireInt(string[] a, ref int i)
+    {
+        var flag = a[i];
+        var text = RequireValue(a, ref i);
+        if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+            throw new ArgumentException($"{flag} requires an integer (got '{text}').");
+        return value;
+    }
     private static bool NextBool(string[] a, ref int i, bool bareValue)
     {
         if (i + 1 < a.Length && bool.TryParse(a[i + 1], out var b)) { i++; return b; }
