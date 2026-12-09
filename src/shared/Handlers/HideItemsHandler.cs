@@ -24,17 +24,8 @@ public sealed class HideItemsHandler : INwdCommand
 
         var hide = (bool?)p["hide"] ?? true;
 
-        var itemsToHide = new List<NW.ModelItem>();
-        foreach (var t in itemIds)
-        {
-            var idStr = t?.Value<string>();
-            if (string.IsNullOrEmpty(idStr)) continue;
-            var item = ModelItemHelper.ResolveModelItemId(idStr, doc);
-            if (item != null)
-            {
-                itemsToHide.Add(item);
-            }
-        }
+        // Each id once, so hidden_count counts items, not repeated ids; unknown ids are reported.
+        var (itemsToHide, notFound) = ItemIdResolution.Resolve(itemIds, id => ModelItemHelper.ResolveModelItemId(id, doc));
 
         doc.Models.SetHidden(itemsToHide, hide);
 
@@ -43,6 +34,7 @@ public sealed class HideItemsHandler : INwdCommand
             ["hidden_count"] = itemsToHide.Count,
             ["hide"] = hide
         };
+        if (notFound.Count > 0) data["not_found"] = notFound;
         return NwdCommandResult.Success(System.Guid.Empty, data, meta);
     }
 }

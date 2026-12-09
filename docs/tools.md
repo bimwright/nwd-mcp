@@ -42,7 +42,7 @@ Four startup and reporting tools carry `alwaysLoad` metadata (`nwd_health_check`
 | `nwd_find_items` | Yes | Query model items using structured category/property filters |
 | `nwd_find_items_by_name` | Yes | Search model items by display name; supports `output=file` (NDJSON) |
 
-`maxItems` must be at least `1` and `maxDepth` at least `0`. A result cut by `maxItems` carries `truncated: "max_items"`; one cut by the command deadline carries `truncated: "deadline"`.
+`maxItems` must be at least `1` and `maxDepth` at least `0`. A result cut by `maxItems` carries `truncated: "max_items"`; one cut by the command deadline carries `truncated: "deadline"`. `nwd_batch_get_properties` lists requested ids that match no item in `not_found`.
 
 ## 5. Selection Toolset (1 tool, default-on, 1 read-only)
 
@@ -85,7 +85,7 @@ Both tools change transient UI selection state rather than the saved model, so t
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
-| `nwd_hide_items` | No | Hide (or show when `hide=false`) specified item IDs in the model view (destructive) |
+| `nwd_hide_items` | No | Hide (or show when `hide=false`) specified item IDs in the model view (destructive); `hidden_count` counts each item once and `not_found` lists ids that match no item |
 | `nwd_unhide_all` | No | Show every hidden item in the model view without preserving the previous hidden set (destructive) |
 
 ## 11. Code Toolset (1 tool, default-on, 0 read-only)

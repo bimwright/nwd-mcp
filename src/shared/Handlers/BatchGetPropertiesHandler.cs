@@ -27,6 +27,7 @@ public sealed class BatchGetPropertiesHandler : INwdCommand
         int count = 0;
         var truncated = false;
         var capped = false;
+        var notFound = new JArray();
         foreach (var t in itemIds)
         {
             if (count >= maxItems) { capped = true; break; }
@@ -35,7 +36,7 @@ public sealed class BatchGetPropertiesHandler : INwdCommand
             if (string.IsNullOrEmpty(idStr)) continue;
 
             var target = ModelItemHelper.ResolveModelItemId(idStr, doc);
-            if (target == null) continue;
+            if (target == null) { notFound.Add(idStr); continue; }
 
             var categories = new JArray();
             foreach (NW.PropertyCategory cat in target.PropertyCategories)
@@ -83,6 +84,7 @@ public sealed class BatchGetPropertiesHandler : INwdCommand
         var data = new JObject { ["items"] = results };
         if (truncated) data["truncated"] = "deadline";
         else if (capped) data["truncated"] = "max_items";
+        if (notFound.Count > 0) data["not_found"] = notFound;
         return NwdCommandResult.Success(System.Guid.Empty, data, meta);
     }
 }
