@@ -9,8 +9,8 @@ This file is machine-readable install instructions for AI coding agents. A user 
 
 - Install the client setup ZIP from the latest GitHub Release (`NwdMcp.Setup-*-win-x64.zip`).
 - Deploy the bundled add-in to `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Nwd.bundle\` and the server to `%LOCALAPPDATA%\Bimwright\nwd-mcp\server\current\nwd-mcp.exe`.
-- Point the MCP client at that executable. The installer does not edit client config files.
-- Verify `tools/list` and `nwd_health_check` after the client restarts. For an upgrade failure, restore the previous bundle/server backups; do not use uninstall as an upgrade rollback.
+- Point the MCP client(s) the user asks for at that executable, with `install.ps1 -Client <names>` or the client's own method. Without `-Client` the installer changes no client config.
+- Verify `tools/list` and `nwd_health_check` after the client restarts. A failed install or upgrade rolls the bundle and server back together; do not use uninstall as an upgrade rollback.
 
 **Current status — 2026-11-26:** the latest published release is **v2.5.2**. Use `/repos/bimwright/nwd-mcp/releases/latest`. The ZIP ships plug-ins for Manage **2022–2027**; only 2025 has been run live, the other years are build-verified against their Autodesk API.
 
@@ -24,7 +24,7 @@ This file is machine-readable install instructions for AI coding agents. A user 
 
 1. Preview with `-WhatIf` before `install.ps1` writes anything. Show the user the paths.
 2. Close Navisworks before installing or uninstalling. It locks the add-in DLLs.
-3. Do not edit an MCP client config until the user has seen the exact diff. The installer never does this for you.
+3. Configure only the MCP clients the user chose. Before editing a client config by hand, show the user the exact diff; `install.ps1 -Client` writes `<file>.bak` first and restores it if the install fails.
 4. Do not allow `mcp__nwd-mcp__*`. That wildcard also approves `nwd_send_code` and every write tool.
 5. After wiring, restart the client, then verify `initialize`, `tools/list` and `nwd_health_check` on the same new connection. Do not rely on tool count alone. A default install lists 35 tools; `--read-only` lists 25 and removes `nwd_send_code`.
 
@@ -40,7 +40,7 @@ Report `update.notification` code/message according to `agent_action`: `NEW_RELE
 
 Follow `update_guidance.mode`: only `prepare_update` with `bundle_update_proposal_allowed=true` contains installation steps and needs installation authorization, reusing existing permission. Other modes (`check_only`, `retry_check`, `review`, `none`) contain only check/report/review actions. Null notification or semantic `update_available=false` does not prove release identity. Health never downloads packages, installs, saves/closes documents or restarts processes. Do not replace development builds automatically.
 
-For a permitted update proposal (`prepare_update`), use the official Setup ZIP, preview `install.ps1 -WhatIf`, and obtain or reuse approval. Close Navisworks only with the user's involvement. Back up the installed bundle and server first: the current installer does not provide an atomic bundle+server rollback. Preserve client configs/personal data; restore those backups if the upgrade fails rather than uninstalling.
+For a permitted update proposal (`prepare_update`), use the official Setup ZIP, preview `install.ps1 -WhatIf`, and obtain or reuse approval. Close Navisworks only with the user's involvement. The installer rolls the bundle and server back together on any error (exit 50; exit 60 when the rollback was incomplete). Preserve client configs/personal data; do not uninstall to recover from a failed upgrade.
 
 After updating, restart Navisworks and reconnect/restart the MCP client. On the **same new connection**, record `initialize.serverInfo` and fresh `tools/list`, then call health. Compare server name/full informational version with `client_verification.expected_server_info`; compare the health tool's `_meta["bimwright/nwd-mcp/runtime"]` with `client_verification.expected_runtime` (version, MVID, PID and start time). Verify schema/annotations too: optional boolean `check_updates`, read-only true, destructive false, open-world true. The server reports `not_observable_by_server`, not a client-refresh pass. If the client cannot expose handshake/catalog evidence, record verification as unverified; a direct-server probe does not replace it.
 
@@ -60,15 +60,31 @@ $zip = "$env:TEMP\NwdMcp.Setup-$tag-win-x64.zip"
 $dir = "$env:TEMP\NwdMcp.Setup-$tag-win-x64"
 Invoke-WebRequest "https://github.com/bimwright/nwd-mcp/releases/download/$tag/NwdMcp.Setup-$tag-win-x64.zip" -OutFile $zip
 Expand-Archive $zip -DestinationPath $dir -Force
-powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -WhatIf
-powershell -ExecutionPolicy Bypass -File "$dir\install.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install.ps1" -Inspect -ResultPath "$env:TEMP\nwd-mcp-plan.json"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install.ps1" -WhatIf
+powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install.ps1" -ResultPath "$env:TEMP\nwd-mcp-result.json"
 ```
 
-Restart Navisworks Manage. The summary line `MCP command:` is the executable to register. Older versioned copies under `server\<version>\` stay on disk; point the client at `server\current\nwd-mcp.exe`.
+`-Inspect` changes nothing and writes the plan (Navisworks years found and packed, what is installed now, MCP clients found, `next_steps`) to a JSON result file (schema `bimwright.install/v1`). Keep result files **outside** `$dir`: a file left in the Setup folder fails the next install's package check, so the installer refuses such a path. Add `-Years <years>` to choose Navisworks years and `-Client <names>` to configure the clients the user chose. Act on the exit code and the result file:
+
+| Code | Meaning | What to do |
+|---|---|---|
+| 0 | Done (also `-Inspect` and `-WhatIf`) | Follow `next_steps` |
+| 1 | Unexpected error, or a parameter PowerShell could not bind (no result file: an older installer) | Run `-Inspect`, report the error |
+| 2 | Invalid arguments: `uninstall.ps1` without `-Yes` (the result lists the plan), a client named in `-Client` that cannot be configured (`CLIENT_UNAVAILABLE`), or a result path inside the Setup folder (no result file) | Fix the arguments; nothing changed |
+| 10 | Navisworks is running | Ask the user to close it, then run again |
+| 11 | Blocked by the machine (machine-wide copy, foreign folder, two data roots) | Show `errors`; nothing changed |
+| 20 | The Setup ZIP is damaged, incomplete or has extra files | Download and extract it again into an empty folder |
+| 30 | No Navisworks year to install, or `-Years` names a year this package does not ship | Show `package.packed_years`; nothing changed |
+| 40 | Partly done | Show `plugins`, `clients`, `data.remaining` |
+| 50 | Failed and rolled back | Show `errors`; nothing changed |
+| 60 | Failed and the rollback was incomplete | Show `errors`; ask the user before anything else |
+
+Restart Navisworks Manage. The summary line `Server  :` and the result's `mcp_entry.command` give the executable to register: `server\current\nwd-mcp.exe`. Backup copies from earlier installs (`current.backup-*`) are removed once no MCP client runs them. Legacy version-named copies (for example `server\1.0.0\`) stay until the clients are repointed and `install.ps1 -PruneOldServers` runs.
 
 ## Connect the client
 
-Register one stdio entry. Do not add args unless the user asked for a flag such as `--read-only` or `--target`.
+Register one stdio entry for each client the user chose. Either run `install.ps1 -Client <names>` (for example `-Client claude,codex`; `-Client all` configures every detected client): it writes `<file>.bak` first, keeps the other entries, repoints an entry that starts an older server copy and leaves an entry for your own launcher unchanged. A named client that cannot be configured stops with exit 2 before anything changes. Claude Desktop uses the `.mcpb` extension; `-Client claude-desktop` is refused. Or add the entry yourself with the client's own method. Do not add args unless the user asked for a flag such as `--read-only` or `--target`.
 
 | Field | Value |
 |---|---|
@@ -96,8 +112,11 @@ With Navisworks Manage running, `tools/list` should include `nwd_health_check` a
 ## Uninstall
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -Uninstall -WhatIf
-powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -Uninstall
+powershell -ExecutionPolicy Bypass -File "$dir\uninstall.ps1" -WhatIf        # preview what comes off
+powershell -ExecutionPolicy Bypass -File "$dir\uninstall.ps1" -Yes           # remove
+powershell -ExecutionPolicy Bypass -File "$dir\uninstall.ps1" -Yes -Purge    # also delete user data
 ```
 
-This removes the ApplicationPlugins bundle, the installed server copies, and the spill cache. It does not remove the MCP client entry or the rest of `%LOCALAPPDATA%\Bimwright\nwd-mcp\` (settings, call log, ToolBaker data). Remove the client entry yourself after the user agrees.
+`uninstall.ps1` never prompts: without `-Yes` it changes nothing, lists the plan in the result file (`-ResultPath`, `dry_run: true`) and exits 2. With `-Yes` it removes the ApplicationPlugins bundle, the server copies, discovery files, the spill cache and the `nwd-mcp` entry in every MCP client that has one (other entries stay). An entry it cannot remove is reported as `failed` with `UNCONFIGURE_CLIENT` and exit 40. It keeps the rest of `%LOCALAPPDATA%\Bimwright\nwd-mcp\` (settings, call log, ToolBaker data) unless `-Purge`. Ask the user before running it with `-Yes`.
+
+`install.ps1 -Uninstall [-Years <years>]` removes only the plug-in (or those years) and keeps the server and the client entries.

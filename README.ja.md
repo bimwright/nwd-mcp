@@ -34,7 +34,7 @@
 | ローカル通信 | 全バージョン（2022-2027）共通のループバック TCP NDJSON（32 バイトトークン認証） |
 | ツール構成 | 13 ツールセット計 35 ツール（既定で全有効）、C# スクリプトと ToolBaker 対応 |
 | 安全制御 | `--read-only`（読み取り専用 25 ツール）、PID/ドキュメント固定、`HOST_BUSY` 保護 |
-| MCP プロトコル | MCP stdio（ModelContextProtocol SDK 1.4.2、権限アノテーション、応答サイズ上限） |
+| MCP プロトコル | MCP stdio（ModelContextProtocol SDK 2.4.0、MCP 2026-07-28、権限アノテーション、応答サイズ上限） |
 | ライセンス | Apache-2.0 |
 
 ## 主な機能
@@ -76,8 +76,10 @@ Check the current version of Navisworks Manage in this PC and install the BIMwri
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
-powershell -ExecutionPolicy Bypass -File .\install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Client claude,codex
 ```
+
+`-Client` で設定する MCP クライアントを指定します。指定しない場合、クライアント設定は変更されません。
 
 3. **ソースからビルドする場合：** リポジトリをクローンし、対象年のプラグインをビルドしてローカル配置します：
 
@@ -167,8 +169,6 @@ Autodesk Navisworks Manage 専用です（Freedom および Simulate は非対�
 | [docs/toolbaker.md](docs/toolbaker.md) | ToolBaker コンパイラ安全ポリシーと実行認可 |
 | [docs/benchmarks/2026-11-16-navisworks-manage-2025.md](docs/benchmarks/2026-11-16-navisworks-manage-2025.md) | Navisworks Manage 2025 全 35 ツール公開ベンチマーク |
 | [CHANGELOG.md](CHANGELOG.md) | バージョン履歴とリリースノート |
-
-## フィードバック
 
 問題・フィードバック：<https://bimwright.dev/feedback>
 

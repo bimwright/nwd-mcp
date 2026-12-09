@@ -34,7 +34,7 @@
 | Local transport | Loopback TCP NDJSON across all years (2022-2027), 32-byte token-authenticated |
 | Tool surface | 35 typed tools across 13 toolsets (all on by default), plus C# scripting and ToolBaker |
 | Safety controls | `--read-only` mode (25 read-only tools), PID/document pinning, `HOST_BUSY` protection |
-| MCP protocol | MCP stdio (ModelContextProtocol SDK 1.4.2, explicit permission annotations, response budgets) |
+| MCP protocol | MCP stdio (ModelContextProtocol SDK 2.4.0, MCP 2026-07-28, explicit permission annotations, response budgets) |
 | License | Apache-2.0 |
 
 ## Capabilities
@@ -169,8 +169,6 @@ Complete tool catalog: [docs/tools.md](docs/tools.md). Benchmark: [docs/benchmar
 | [docs/toolbaker.md](docs/toolbaker.md) | ToolBaker compiler safety policy and dispatch authorization |
 | [docs/benchmarks/2026-11-16-navisworks-manage-2025.md](docs/benchmarks/2026-11-16-navisworks-manage-2025.md) | Public 35-tool benchmark on Navisworks Manage 2025 |
 | [CHANGELOG.md](CHANGELOG.md) | Version history and release notes |
-
-## Feedback
 
 Problems or feedback: <https://bimwright.dev/feedback>
 

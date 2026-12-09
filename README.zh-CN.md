@@ -34,7 +34,7 @@
 | 本地传输 | 全年份（2022-2027）统一采用回环 TCP NDJSON，32 字节令牌认证 |
 | 工具集 | 13 个工具组共 35 个类型化工具（默认全部启用），附带 C# 脚本与 ToolBaker |
 | 安全控制 | `--read-only` 模式（25 个只读工具）、PID/文档绑定、`HOST_BUSY` 保护 |
-| MCP 协议 | MCP stdio（ModelContextProtocol SDK 1.4.2、显式权限注解、响应体积预算） |
+| MCP 协议 | MCP stdio（ModelContextProtocol SDK 2.4.0、MCP 2026-07-28、显式权限注解、响应体积预算） |
 | 许可证 | Apache-2.0 |
 
 ## 核心能力
@@ -76,8 +76,10 @@ Check the current version of Navisworks Manage in this PC and install the BIMwri
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
-powershell -ExecutionPolicy Bypass -File .\install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Client claude,codex
 ```
+
+`-Client` 指定要配置的 MCP 客户端；不加 `-Client` 时不会修改任何客户端配置。
 
 3. **或从源码构建：** 克隆仓库，针对已安装的 Navisworks 年份构建插件并本地部署：
 
@@ -167,8 +169,6 @@ Autodesk.Navisworks.Api (2022-2027)
 | [docs/toolbaker.md](docs/toolbaker.md) | ToolBaker 编译器安全策略与调度授权 |
 | [docs/benchmarks/2026-11-16-navisworks-manage-2025.md](docs/benchmarks/2026-11-16-navisworks-manage-2025.md) | Navisworks Manage 2025 35 工具公开基准测试 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本历史与更新日志 |
-
-## 反馈
 
 问题或反馈：<https://bimwright.dev/feedback>
 

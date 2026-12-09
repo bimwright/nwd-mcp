@@ -34,7 +34,7 @@
 | Kênh cục bộ | Loopback TCP NDJSON cho mọi năm (2022-2027), xác thực bằng token 32 byte |
 | Bề mặt công cụ | 35 công cụ trên 13 toolset (bật hết mặc định), kèm C# scripting và ToolBaker |
 | Kiểm soát an toàn | Chế độ `--read-only` (25 công cụ chỉ đọc), ghim PID/tài liệu, bảo vệ `HOST_BUSY` |
-| Giao thức MCP | MCP stdio (ModelContextProtocol SDK 1.4.2, annotation phân quyền rõ ràng, ngân sách phản hồi) |
+| Giao thức MCP | MCP stdio (ModelContextProtocol SDK 2.4.0, MCP 2026-07-28, annotation phân quyền rõ ràng, ngân sách phản hồi) |
 | Giấy phép | Apache-2.0 |
 
 ## Năng lực chính
@@ -76,8 +76,10 @@ Check the current version of Navisworks Manage in this PC and install the BIMwri
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
-powershell -ExecutionPolicy Bypass -File .\install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Client claude,codex
 ```
+
+`-Client` chọn các MCP client cần cấu hình; không có `-Client` thì cấu hình của mọi client giữ nguyên.
 
 3. **Hoặc biên dịch từ mã nguồn:** clone kho mã, build plug-in cho năm Navisworks của bạn và triển khai cục bộ:
 
@@ -167,8 +169,6 @@ Danh mục công cụ đầy đủ: [docs/tools.md](docs/tools.md). Benchmark: [
 | [docs/toolbaker.md](docs/toolbaker.md) | Chính sách biên dịch an toàn và phân quyền thực thi ToolBaker |
 | [docs/benchmarks/2026-11-16-navisworks-manage-2025.md](docs/benchmarks/2026-11-16-navisworks-manage-2025.md) | Benchmark công khai 35 công cụ trên Navisworks Manage 2025 |
 | [CHANGELOG.md](CHANGELOG.md) | Lịch sử phiên bản và ghi chú phát hành |
-
-## Góp ý
 
 Sự cố hoặc góp ý: <https://bimwright.dev/feedback>
 
