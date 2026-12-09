@@ -13,6 +13,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'setup-validation.ps1')
 
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 $RepoRoot = (Resolve-Path $RepoRoot).Path
@@ -84,8 +85,12 @@ foreach ($comp in @($manifestXml.ApplicationPackage.Components)) {
 foreach ($comp in $toRemove) { [void]$manifestXml.ApplicationPackage.RemoveChild($comp) }
 $manifestXml.Save((Join-Path $bundleStage 'PackageContents.xml'))
 
-Copy-Item (Join-Path $RepoRoot 'scripts\install.ps1') (Join-Path $stageRoot 'install.ps1') -Force
-Copy-Item (Join-Path $RepoRoot 'scripts\uninstall.ps1') (Join-Path $stageRoot 'uninstall.ps1') -Force
+# Installer contract (BW-INSTALL-001): install.ps1 loads install-contract.ps1 and
+# setup-validation.ps1; uninstall.ps1 runs uninstall-all.ps1; AGENTS.md is the agent flow.
+foreach ($name in 'install.ps1', 'install-contract.ps1', 'setup-validation.ps1', 'uninstall.ps1', 'uninstall-all.ps1') {
+    Copy-Item (Join-Path $RepoRoot "scripts\$name") (Join-Path $stageRoot $name) -Force
+}
+Copy-Item (Join-Path $RepoRoot 'scripts\setup-AGENTS.md') (Join-Path $stageRoot 'AGENTS.md') -Force
 
 function Get-Rel([string]$Root, [string]$Path) {
     return $Path.Substring($Root.Length).TrimStart('\', '/') -replace '\\', '/'
@@ -95,7 +100,11 @@ function Get-Sha256Lower([string]$Path) {
 }
 
 $commit = ''
-try { $commit = (& git -C $RepoRoot rev-parse HEAD).Trim() } catch { }
+$dirty = $null
+try {
+    $commit = (& git -C $RepoRoot rev-parse HEAD).Trim()
+    $dirty = [bool](& git -C $RepoRoot status --porcelain)
+} catch { }
 
 $files = @()
 foreach ($f in @(Get-ChildItem $stageRoot -File -Recurse | Sort-Object FullName)) {
@@ -107,13 +116,18 @@ $manifest = [ordered]@{
     version = $Version
     generatedAtUtc = (Get-Date).ToUniversalTime().ToString('o')
     commit = $commit
+    dirty = $dirty
     platform = 'win-x64'
+    packedYears = @($packedYears)
+    supportedYears = @($packedYears)
     packedNavisworksYears = @($packedYears)
     supportedNavisworksYears = @(2022, 2023, 2024, 2025, 2026, 2027)
     server = [ordered]@{ command = 'server/nwd-mcp.exe'; selfContained = $true; requiresDotnet = $false }
     files = $files
 }
 $manifest | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $stageRoot 'manifest.json') -Encoding UTF8
+# The same check install.ps1 runs before it changes anything.
+Assert-SetupManifest -Root $stageRoot -Manifest (Get-Content -Raw (Join-Path $stageRoot 'manifest.json') | ConvertFrom-Json)
 
 $setupZip = Join-Path $OutputDir ("NwdMcp.Setup-{0}-win-x64.zip" -f $displayVersion)
 if (Test-Path $setupZip) { Remove-Item $setupZip -Force }
