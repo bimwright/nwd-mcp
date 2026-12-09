@@ -42,6 +42,8 @@ Four startup and reporting tools carry `alwaysLoad` metadata (`nwd_health_check`
 | `nwd_find_items` | Yes | Query model items using structured category/property filters |
 | `nwd_find_items_by_name` | Yes | Search model items by display name; supports `output=file` (NDJSON) |
 
+`maxItems` must be at least `1` and `maxDepth` at least `0`. A result cut by `maxItems` carries `truncated: "max_items"`; one cut by the command deadline carries `truncated: "deadline"`.
+
 ## 5. Selection Toolset (1 tool, default-on, 1 read-only)
 
 | Tool | Read-only | Purpose |

@@ -44,9 +44,10 @@ public sealed class FindItemsHandler : INwdCommand
         var ids = new ModelItemIdMap(doc);
         int count = 0;
         var truncated = false;
+        var capped = false;
         foreach (NW.ModelItem mi in matches)
         {
-            if (count >= maxItems) break;
+            if (count >= maxItems) { capped = true; break; }
             if (ctx.PastDeadline) { truncated = true; break; }
             var id = ids.IdOf(mi);
             if (!string.IsNullOrEmpty(id))
@@ -58,6 +59,7 @@ public sealed class FindItemsHandler : INwdCommand
 
         var data = new JObject { ["item_ids"] = itemIds };
         if (truncated) data["truncated"] = "deadline";
+        else if (capped) data["truncated"] = "max_items";
         return NwdCommandResult.Success(System.Guid.Empty, data, meta);
     }
 }

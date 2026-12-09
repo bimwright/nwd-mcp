@@ -26,9 +26,10 @@ public sealed class BatchGetPropertiesHandler : INwdCommand
         var results = new JArray();
         int count = 0;
         var truncated = false;
+        var capped = false;
         foreach (var t in itemIds)
         {
-            if (count >= maxItems) break;
+            if (count >= maxItems) { capped = true; break; }
             if (ctx.PastDeadline) { truncated = true; break; }
             var idStr = t?.Value<string>();
             if (string.IsNullOrEmpty(idStr)) continue;
@@ -81,6 +82,7 @@ public sealed class BatchGetPropertiesHandler : INwdCommand
 
         var data = new JObject { ["items"] = results };
         if (truncated) data["truncated"] = "deadline";
+        else if (capped) data["truncated"] = "max_items";
         return NwdCommandResult.Success(System.Guid.Empty, data, meta);
     }
 }

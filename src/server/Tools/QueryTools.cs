@@ -31,6 +31,8 @@ public sealed class QueryTools
         var invalid = ResponseBudget.InvalidOutput(output);
         if (invalid != null)
             return Task.FromResult(invalid);
+        if (InvalidLimits(maxItems, maxDepth) is { } badLimits)
+            return Task.FromResult(badLimits);
         return Call("get_model_tree", new JObject { ["max_depth"] = maxDepth, ["max_items"] = maxItems }, ct);
     }
 
@@ -44,12 +46,16 @@ public sealed class QueryTools
         var invalid = ResponseBudget.InvalidOutput(output);
         if (invalid != null)
             return Task.FromResult(invalid);
+        if (InvalidLimits(maxItems) is { } badLimits)
+            return Task.FromResult(badLimits);
         return Call("batch_get_properties", new JObject { ["item_ids"] = new JArray(itemIds), ["max_items"] = maxItems }, ct);
     }
 
     [McpServerTool(Name = "nwd_find_items", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Find items with the Navisworks search engine. filtersJson is one filter or an array: {category (default Item), property (default Name), operator equals|contains|startsWith|endsWith (case-insensitive except equals), value}. Returns the top-most matching items only; children of a match are not listed. Use nwd_find_items_by_name to list every item whose name matches.")]
     public Task<string> FindItems(string filtersJson, int maxItems = 500, CancellationToken ct = default)
     {
+        if (InvalidLimits(maxItems) is { } badLimits)
+            return Task.FromResult(badLimits);
         if (string.IsNullOrWhiteSpace(filtersJson))
             return Task.FromResult(JsonConvert.SerializeObject(
                 new { ok = false, error = new { code = "INVALID_ARGUMENT", message = "filtersJson must be valid JSON." } },
@@ -80,6 +86,8 @@ public sealed class QueryTools
         var invalid = ResponseBudget.InvalidOutput(output);
         if (invalid != null)
             return Task.FromResult(invalid);
+        if (InvalidLimits(maxItems) is { } badLimits)
+            return Task.FromResult(badLimits);
         return Call("find_items_by_name", new JObject { ["name"] = name, ["exact"] = exact, ["max_items"] = maxItems }, ct);
     }
 
@@ -116,6 +124,16 @@ public sealed class QueryTools
         // FC-TGT-07: reported only when detected, so a normal health response is unchanged.
         if (_client.SandboxJson() is { } sandbox) data["sandbox"] = sandbox;
         return JsonConvert.SerializeObject(data, Formatting.None);
+    }
+
+    // A limit below 1 item used to return an empty result that read as "nothing matched".
+    private static string? InvalidLimits(int maxItems, int maxDepth = 0)
+    {
+        var message = maxItems < 1 ? $"maxItems must be at least 1 (got {maxItems})."
+            : maxDepth < 0 ? $"maxDepth must be 0 or more (got {maxDepth})."
+            : null;
+        return message is null ? null : JsonConvert.SerializeObject(
+            new { ok = false, error = new { code = "INVALID_ARGUMENT", message } }, Formatting.None);
     }
 
     private async Task<string> Call(string command, JObject p, CancellationToken ct)
