@@ -73,6 +73,7 @@ public sealed class McpProtocolSmokeTests
         // INSTR-MAX-2KB, INSTR-SAFETY-BLOCK (FC-SRV-06): wire instructions fit in 2,048 UTF-8 bytes and end with Safety & permissions.
         Assert.True(System.Text.Encoding.UTF8.GetByteCount(instructions) <= 2048);
         Assert.EndsWith(ServerInstructions.SafetyAndPermissions, instructions);
+        AssertFeedbackLine(instructions);
         AssertWireToolDescriptionCaps(tools);
         AssertAlwaysLoadMetadata(tools, readOnly: readOnly);
         var data = JObject.Parse((string)responses[2]["result"]!["content"]![0]!["text"]!);
@@ -174,6 +175,7 @@ public sealed class McpProtocolSmokeTests
             Assert.Equal(ServerInstructions.Text, instructions);
             Assert.True(System.Text.Encoding.UTF8.GetByteCount(instructions!) <= 2048);
             Assert.EndsWith(ServerInstructions.SafetyAndPermissions, instructions);
+            AssertFeedbackLine(instructions!);
 
             var serverInfo = discoverResult["_meta"]?["io.modelcontextprotocol/serverInfo"] as JObject;
             Assert.NotNull(serverInfo);
@@ -227,6 +229,7 @@ public sealed class McpProtocolSmokeTests
         var instructions = (string)responses[0]["result"]!["instructions"]!;
         Assert.True(System.Text.Encoding.UTF8.GetByteCount(instructions) <= 2048);
         Assert.EndsWith(ServerInstructions.SafetyAndPermissions, instructions);
+        AssertFeedbackLine(instructions);
         var tools = (JArray)responses[1]["result"]!["tools"]!;
         Assert.Equal(expectedCount, tools.Count);
         AssertWireToolDescriptionCaps(tools);
@@ -252,6 +255,7 @@ public sealed class McpProtocolSmokeTests
         var instructions = (string)responses[0]["result"]!["instructions"]!;
         Assert.True(System.Text.Encoding.UTF8.GetByteCount(instructions) <= 2048);
         Assert.EndsWith(ServerInstructions.SafetyAndPermissions, instructions);
+        AssertFeedbackLine(instructions);
         Assert.Contains("Use only registered tools", instructions);
         Assert.Contains("if available, call nwd_health_check(check_updates=true)", instructions);
         Assert.Contains("If available, call nwd_report_task_result", instructions);
@@ -262,6 +266,17 @@ public sealed class McpProtocolSmokeTests
         }
         AssertWireToolDescriptionCaps(tools);
         AssertAlwaysLoadMetadata(tools, readOnly, expectSendCode: false);
+    }
+
+    // FB-GW-04 (FB-GW-01): the wire instructions carry the static feedback pointer as exactly one line of its
+    // own, before the Safety & permissions block that stays last.
+    private static void AssertFeedbackLine(string instructions)
+    {
+        const string feedbackLine = "Problems or feedback: https://bimwright.dev/feedback";
+        Assert.Single(instructions.Split('\n'), line => line == feedbackLine);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(instructions, "https?://"));
+        Assert.True(instructions.IndexOf(feedbackLine, StringComparison.Ordinal)
+            < instructions.IndexOf(ServerInstructions.SafetyAndPermissions, StringComparison.Ordinal));
     }
 
     private static void AssertWireToolDescriptionCaps(JArray tools)

@@ -2,7 +2,8 @@ namespace Bimwright.Nwd.Server;
 
 // INSTR-MAX-2KB: Text stays within 2,048 UTF-8 bytes so every client reads it whole, including the
 // Safety & permissions block at the end (FC-SRV-06). Detail that belongs to one tool lives in that
-// tool's description. Order: product keywords, target -> health -> report, tool index, safety.
+// tool's description. Order: product keywords, target -> health -> report, tool index, feedback
+// link (FB-GW-01, a static line), safety.
 public static class ServerInstructions
 {
     public const string Text =
@@ -19,7 +20,8 @@ public static class ServerInstructions
         "All toolsets by default; --read-only hides writes. " +
         "Results over 64 KiB carry _response_warning (budget 1 MiB); tools with an output parameter can spill to a file. " +
         "nwd_send_code is ON by default; off: server --disable-send-code or BIMWRIGHT_NWD_ENABLE_SEND_CODE=0, or " +
-        "BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE=0 in Navisworks; --read-only removes it. " +
+        "BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE=0 in Navisworks; --read-only removes it.\n" +
+        "Problems or feedback: https://bimwright.dev/feedback\n" +
         SafetyAndPermissions;
 
     public const string SafetyAndPermissions =
