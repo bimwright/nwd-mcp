@@ -56,6 +56,12 @@ Synchronized with the `rvt-mcp v2.5.3` hardening.
 - `nwd_find_items` and `nwd_select_items_by_search` accept one filter object or a non-empty array of filter objects; anything else returns `INVALID_ARGUMENT` before anything is sent to Navisworks. A string, a list with non-objects or an empty list used to search with no condition: `find_items` returned nothing and `select_items_by_search` cleared the selection.
 - **Behavior change:** a filter key other than `category`, `property`, `operator` and `value` returns `INVALID_ARGUMENT` and names the right key when only the case differs (`Value`). Unknown keys used to be ignored, so `{"op":"equals",...}` searched with `contains`.
 
+### Call log
+
+- The gateway call log (`nwd-mcp-calls.jsonl`) records the tool's result text instead of the MCP result encoded around it a second time. With that double encoding the path patterns kept folder and file names of escaped drive and UNC paths, and a JSON `password` value was logged in clear (also in v2.5.2).
+- A masked JSON secret keeps its key (`"password":"***"`), so the logged result stays valid JSON; it used to replace the whole pair. Connection-string `Password=` and `Pwd=` values are masked too. Agent-facing errors use the same redaction.
+- A logged value that is cut at its limit now ends with `…[truncated, N chars]`.
+
 ### Dependencies, CI, and documentation
 
 - Update `Microsoft.Data.Sqlite` `8.0.11 -> 8.0.34`, `Newtonsoft.Json` `13.0.3 -> 13.0.4`, `Microsoft.CodeAnalysis.CSharp.Scripting` `4.8.0 -> 4.13.0`, `xunit` `2.6.2 -> 2.9.3`, `xunit.runner.visualstudio` `2.5.4 -> 2.8.2`, `coverlet.collector` `6.0.0 -> 6.0.4`, and `Microsoft.NET.Test.Sdk` `17.8.0 -> 17.14.2`.

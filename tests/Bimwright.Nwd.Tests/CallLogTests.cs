@@ -75,6 +75,44 @@ public sealed class NwdCallLogTests : IDisposable
         Assert.DoesNotContain("Tower A", text);
     }
 
+    // T-18: a JSON secret used to be replaced pair and all ("},***,"), which broke the JSON of the result.
+    [Fact]
+    public void Json_secret_is_masked_and_key_kept()
+    {
+        NwdCallLog.SetEnabled(true);
+        NwdCallLog.Record("send_code", "{}", true, 1, null, "{\"ok\":true,\"Password\":\"hunter2-SuperSecret!\",\"n\":1}");
+
+        var result = JObject.Parse(Assert.Single(File.ReadAllLines(Path.Combine(_dir, NwdCallLog.FileName)))).Value<string>("result")!;
+        Assert.DoesNotContain("hunter2", result);
+        var json = JObject.Parse(result);
+        Assert.Equal("***", json.Value<string>("Password"));
+        Assert.Equal(1, json.Value<int>("n"));
+    }
+
+    [Fact]
+    public void Connection_string_password_is_masked()
+    {
+        NwdCallLog.SetEnabled(true);
+        NwdCallLog.Record("send_code", "{}", true, 1, null, "{\"cs\":\"Server=db;User Id=sa;Password=abc123;PWD = xyz789\"}");
+
+        var result = JObject.Parse(Assert.Single(File.ReadAllLines(Path.Combine(_dir, NwdCallLog.FileName)))).Value<string>("result")!;
+        Assert.DoesNotContain("abc123", result);
+        Assert.DoesNotContain("xyz789", result);
+        Assert.Contains("Password=***", result);
+        Assert.Contains("User Id=sa", result);
+    }
+
+    [Fact]
+    public void Truncated_result_carries_a_marker()
+    {
+        NwdCallLog.SetEnabled(true);
+        NwdCallLog.Record("get_model_tree", "{}", true, 1, null, new string('x', 5000));
+
+        var result = JObject.Parse(Assert.Single(File.ReadAllLines(Path.Combine(_dir, NwdCallLog.FileName)))).Value<string>("result")!;
+        Assert.StartsWith(new string('x', 4000), result);
+        Assert.EndsWith("…[truncated, 5000 chars]", result);
+    }
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]

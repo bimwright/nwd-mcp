@@ -143,6 +143,6 @@ public static class NwdCallLog
     {
         if (value == null || value.Length <= max)
             return value;
-        return value.Substring(0, max);
+        return value.Substring(0, max) + "…[truncated, " + value.Length + " chars]";
     }
 }

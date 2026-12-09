@@ -143,6 +143,33 @@ public sealed class ToolRecordTests : IDisposable
         Assert.Equal(previous, File.ReadAllText(plugin));
     }
 
+    // T-18: the server log encoded the tool's JSON a second time before redaction, so escaped drive and UNC paths
+    // kept their folders and file names and a JSON password was never seen as one.
+    [Fact]
+    public async Task Server_log_redacts_whole_paths_and_keeps_result_json_valid()
+    {
+        var text = new JObject
+        {
+            ["ok"] = true,
+            ["path"] = @"C:\Users\someone\nwd-live\gatehouse-2027.nwd",
+            ["share"] = @"\\fileserver\BIM Share\gatehouse-2027.nwd",
+            ["type"] = "File",
+            ["password"] = "hunter2-SuperSecret!",
+        }.ToString(Formatting.None);
+        var result = new CallToolResult { Content = new List<ContentBlock> { new TextContentBlock { Text = text } } };
+
+        await new ToolCallLog(true).InvokeAsync("nwd_get_document_info", null, () => ValueTask.FromResult(result));
+
+        var logged = JObject.Parse(File.ReadAllText(Path.Combine(DataDirectory, ToolCallLog.FileName))).Value<string>("result")!;
+        foreach (var hidden in new[] { "someone", "nwd-live", "fileserver", "gatehouse", "hunter2" })
+            Assert.DoesNotContain(hidden, logged);
+        var json = JObject.Parse(logged);
+        Assert.Equal("<path>", json.Value<string>("path"));
+        Assert.Equal("<path>", json.Value<string>("share"));
+        Assert.Equal("File", json.Value<string>("type"));
+        Assert.Equal("***", json.Value<string>("password"));
+    }
+
     [Fact]
     public async Task Recording_preserves_exceptions_and_survives_unwritable_log_path()
     {

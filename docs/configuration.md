@@ -73,6 +73,7 @@ Call logging is **off by default**.
 - `--disable-call-log` prevents creation or appending of both logs for this gateway.
 - Each request carries the gateway's call-log choice to the matching plug-in, overriding the host's ribbon/Status **Record** toggle, saved `recordCalls`, and `BIMWRIGHT_NWD_RECORD_CALLS` without changing those settings or other gateways. The host toggle stays as fallback only for legacy gateways that omit the choice.
 - `send_code` log entries record `code_length` and `code_sha256` instead of script source code.
+- Errors and results are logged with Windows and UNC paths replaced by `<path>`, and with bearer tokens, `sk-` keys, the values of JSON `password`/`token`/`secret`/`api_key`/`authorization` fields and connection-string `Password=`/`Pwd=` values replaced by `***`. The gateway log records the tool's result text (its JSON), not the MCP envelope around it. A result over 4,000 characters (an error over 2,000) is cut and ends with `…[truncated, N chars]`.
 
 Rotation and retention:
 

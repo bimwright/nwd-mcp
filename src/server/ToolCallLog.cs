@@ -49,10 +49,17 @@ internal sealed class ToolCallLog(bool enabled)
                 var loggedArgs = argumentsOverride ?? JsonSerializer.Serialize(arguments);
                 NwdCallLog.Record(name, loggedArgs,
                     result is not null && result.IsError != true, clock.ElapsedMilliseconds,
-                    error, result is null ? null : JsonSerializer.Serialize(result),
+                    error, result is null ? null : LoggedResult(result),
                     enabled: true, fileName: FileName);
             }
             catch { }
         }
     }
+
+    // A tool returns one text block holding its JSON. Log that text as is: serializing CallToolResult would encode
+    // it a second time (\\\\ and "), and the path and secret patterns of the redaction would no longer match.
+    private static string LoggedResult(CallToolResult result)
+        => result.Content is { Count: 1 } content && content[0] is TextContentBlock text && result.StructuredContent is null
+            ? text.Text ?? ""
+            : JsonSerializer.Serialize(result);
 }
