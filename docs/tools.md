@@ -81,7 +81,7 @@ Both tools change transient UI selection state rather than the saved model, so t
 | Tool | Read-only | Purpose |
 |---|---:|---|
 | `nwd_goto_viewpoint` | Yes | Move the viewport camera to a saved viewpoint ID (transient UI change; stays in `--read-only`) |
-| `nwd_save_viewpoint` | No | Save the active viewport state under a given viewpoint name |
+| `nwd_save_viewpoint` | No | Save the active viewport state under a given viewpoint name (a blank name is refused) |
 
 ## 10. Visibility Toolset (2 tools, default-on, 0 read-only)
 

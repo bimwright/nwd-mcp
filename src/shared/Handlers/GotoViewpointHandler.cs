@@ -21,19 +21,23 @@ public sealed class GotoViewpointHandler : INwdCommand
         var id = (string?)p["viewpoint_id"];
         if (string.IsNullOrEmpty(id))
             return NwdCommandResult.Fail(Guid.Empty, "INVALID_ARGUMENT", "viewpoint_id is required", meta);
-        NW.SavedViewpoint? sv;
+        NW.SavedItem? item;
         try
         {
-            sv = SavedItemResolver.Resolve(doc.SavedViewpoints.RootItem.Children.Cast<NW.SavedItem>(), id!,
+            item = SavedItemResolver.Resolve(doc.SavedViewpoints.RootItem.Children.Cast<NW.SavedItem>(), id!,
                 x => x.DisplayName, x => x is NW.GroupItem g ? g.Children.Cast<NW.SavedItem>() : Enumerable.Empty<NW.SavedItem>(),
-                x => x.Guid) as NW.SavedViewpoint;
+                x => x.Guid);
         }
         catch (InvalidOperationException ex)
         {
             return NwdCommandResult.Fail(Guid.Empty, "INVALID_ARGUMENT", ex.Message, meta);
         }
-        if (sv is null)
+        if (item is null)
             return NwdCommandResult.Fail(Guid.Empty, "INVALID_ARGUMENT", $"Saved viewpoint '{id}' not found", meta);
+        // A folder or animation resolves too; it used to read as "not found".
+        var sv = item as NW.SavedViewpoint;
+        if (sv is null)
+            return NwdCommandResult.Fail(Guid.Empty, "INVALID_ARGUMENT", $"'{id}' is a folder or animation, not a saved viewpoint.", meta);
         doc.CurrentViewpoint.CopyFrom(sv.Viewpoint);
         return NwdCommandResult.Success(Guid.Empty, new JObject { ["moved"] = true }, meta);
     }

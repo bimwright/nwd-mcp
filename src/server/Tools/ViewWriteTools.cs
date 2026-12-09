@@ -21,7 +21,10 @@ public sealed class ViewWriteTools
 
     [McpServerTool(Name = "nwd_save_viewpoint", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), Description("Save the current viewport state under a given name.")]
     public Task<string> SaveViewpoint(string name, CancellationToken ct)
-        => Call("save_viewpoint", new JObject { ["name"] = name }, ct);
+        => string.IsNullOrWhiteSpace(name)
+            ? Task.FromResult(JsonConvert.SerializeObject(
+                new { ok = false, error = new { code = "INVALID_ARGUMENT", message = "name must not be blank." } }, Formatting.None))
+            : Call("save_viewpoint", new JObject { ["name"] = name }, ct);
 
     private async Task<string> Call(string command, JObject p, CancellationToken ct)
     {

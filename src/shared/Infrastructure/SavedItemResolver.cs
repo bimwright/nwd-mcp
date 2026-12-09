@@ -36,6 +36,11 @@ public static class SavedItemResolver
             }
         }
         Walk(roots, "", "");
+        if (matches.Count > 1 && query.StartsWith("path:", StringComparison.Ordinal))
+            // A shared path cannot be told apart by path: items with a GUID have an id, the others need a new name.
+            throw new InvalidOperationException(matches.All(m => guid(m) == Guid.Empty)
+                ? $"{matches.Count} saved items share this path; rename one in Navisworks to address it."
+                : $"{matches.Count} saved items share this path; use the id: value returned by list for each.");
         if (matches.Count > 1)
             throw new InvalidOperationException("Saved item identifier is ambiguous; use the id or escaped path returned by list.");
         return matches.SingleOrDefault();

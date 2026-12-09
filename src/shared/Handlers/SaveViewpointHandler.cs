@@ -18,8 +18,8 @@ public sealed class SaveViewpointHandler : INwdCommand
             return NwdCommandResult.Fail(System.Guid.Empty, "NO_DOCUMENT", "no active Navisworks document", meta);
 
         var name = (string?)p["name"];
-        if (string.IsNullOrEmpty(name))
-            return NwdCommandResult.Fail(System.Guid.Empty, "INVALID_ARGUMENT", "name is required", meta);
+        if (string.IsNullOrWhiteSpace(name))
+            return NwdCommandResult.Fail(System.Guid.Empty, "INVALID_ARGUMENT", "name must not be blank.", meta);
 
         var sv = new NW.SavedViewpoint(doc.CurrentViewpoint.CreateCopy())
         {
