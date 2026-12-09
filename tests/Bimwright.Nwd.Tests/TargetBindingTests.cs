@@ -211,6 +211,19 @@ public sealed class TargetBindingTests
         Assert.Equal("explicit", (string?)binding.Snapshot()["binding"]);
     }
 
+    [Theory] // FC-TGT-06, T-15: the §6.1 grammar has no empty form; "" used to switch as auto
+    [InlineData("")]
+    [InlineData("   ")]
+    public void EmptySelectorIsRefusedAndKeepsTheBinding(string selector)
+    {
+        Host(10);
+        var binding = Binding();
+        Send(binding);
+        var ex = Refused(() => binding.Switch(selector, rebind: false), "INVALID_TARGET_SELECTOR");
+        Assert.Contains("an empty target selector is not valid", ex.Message);
+        Assert.Equal("navis-2025-10", (string?)binding.Snapshot()["bound_target_id"]);
+    }
+
     [Theory] // FC-TGT-06
     [InlineData("R24")]
     [InlineData("2030")]

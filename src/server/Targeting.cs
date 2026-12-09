@@ -33,8 +33,14 @@ internal sealed class TargetSelector
     {
         selector = Auto;
         error = null;
-        var text = (raw ?? "").Trim();
-        if (text.Length == 0 || text.Equals("auto", StringComparison.OrdinalIgnoreCase)) return true;
+        if (raw is null) return true;   // no selector configured
+        var text = raw.Trim();
+        if (text.Length == 0)
+        {
+            error = "an empty target selector is not valid. Use auto, a year 2022..2027, pid:<n> or id:<target_id>.";
+            return false;
+        }
+        if (text.Equals("auto", StringComparison.OrdinalIgnoreCase)) return true;
         if (RCode.IsMatch(text))
         {
             error = $"'{text}' is a legacy R-code. Use a 4-digit Navisworks year (2022..2027), pid:<n> or id:<target_id> from nwd_list_available_targets.";

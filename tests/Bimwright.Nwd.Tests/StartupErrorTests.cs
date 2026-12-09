@@ -23,6 +23,17 @@ public sealed class StartupErrorTests
         Assert.Contains("target selector", lines[0]);
     }
 
+    [Fact] // FC-TGT-06, T-15: `--target ""` is not auto
+    public void Empty_target_selector_refuses_to_start()
+    {
+        var err = new StringWriter();
+
+        var code = Program.TryCreate(new[] { "--target", "" }, TextWriter.Null, err, out _, out _);
+
+        Assert.Equal(2, code);
+        Assert.Contains("an empty target selector is not valid", err.ToString());
+    }
+
     [Fact]
     public void Corrupt_config_file_reports_one_line_and_exit_code_2()
     {
