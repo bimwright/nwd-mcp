@@ -119,7 +119,11 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path artifacts -Force | Out-Null
+          # Windows PowerShell must not inherit PowerShell 7's module path (Get-FileHash would not load).
+          if ('${{ matrix.shell }}' -eq 'powershell') { Remove-Item Env:PSModulePath -ErrorAction SilentlyContinue }
           & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/install.Tests.ps1 -ResultPath artifacts/installer-${{ matrix.shell }}.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/InstallerContract.Tests.ps1 -ResultPath artifacts/installer-contract-${{ matrix.shell }}.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7
         if: always()

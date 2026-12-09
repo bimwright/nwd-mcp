@@ -1,34 +1,45 @@
 #Requires -Version 5.1
-# Installer regression tests. No Pester dependency: each case prints PASS/FAIL,
-# -ResultPath writes a JSON report, and any failure exits non-zero.
+# nwd-mcp installer regression tests. No Pester dependency: each case prints
+# PASS/FAIL, -ResultPath writes a JSON report, and any failure exits non-zero.
 # install.ps1 / uninstall.ps1 run as child processes of the same shell from a
-# fake setup folder (the layout of the client setup ZIP). APPDATA and
-# LOCALAPPDATA point into a disposable test root for the whole run, so the
-# scripts never reach the real add-in, server or user data of this machine.
+# synthetic setup folder (the layout of the client setup ZIP, built by
+# InstallerContract.Product.ps1). APPDATA, LOCALAPPDATA, USERPROFILE, TEMP and
+# PATH point into a disposable test root, so the scripts never reach the real
+# add-in, server, client configs or user data of this machine.
+# The shared contract cases are in InstallerContract.Tests.ps1; these cover the
+# server swap while a client still runs the old server (BW-INSTALL-001 IC-HST-03).
 [CmdletBinding()]
 param([string]$ResultPath, [string]$TestRootParent = [IO.Path]::GetTempPath())
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'InstallerContract.Product.ps1')
 
 $testRoot = Join-Path $TestRootParent ('nwd-installer-tests-' + [guid]::NewGuid().ToString('N'))
-$sandboxAppData = Join-Path $testRoot 'profile\appdata'
-$sandboxLocalAppData = Join-Path $testRoot 'profile\localappdata'
-New-Item -ItemType Directory -Path $sandboxAppData, $sandboxLocalAppData -Force | Out-Null
-$savedAppData = $env:APPDATA
-$savedLocalAppData = $env:LOCALAPPDATA
-$env:APPDATA = $sandboxAppData
-$env:LOCALAPPDATA = $sandboxLocalAppData
+$profileRoot = Join-Path $testRoot 'profile'
+$saved = @{}
+foreach ($name in 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'TEMP', 'TMP', 'PATH', 'CODEX_HOME', 'ProgramData') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+$env:APPDATA = Join-Path $profileRoot 'appdata'
+$env:LOCALAPPDATA = Join-Path $profileRoot 'localappdata'
+$env:USERPROFILE = Join-Path $profileRoot 'user'
+$env:TEMP = Join-Path $profileRoot 'temp'; $env:TMP = $env:TEMP
+$env:ProgramData = Join-Path $profileRoot 'programdata'
+$env:CODEX_HOME = Join-Path $env:USERPROFILE '.codex'
+$env:PATH = (Join-Path $env:WINDIR 'System32') + ';' + $env:WINDIR
 
-$scriptsDir = Join-Path $PSScriptRoot '..\..\scripts'
-$installer = (Resolve-Path (Join-Path $scriptsDir 'install.ps1')).Path
-$uninstaller = (Resolve-Path (Join-Path $scriptsDir 'uninstall.ps1')).Path
 $shell = (Get-Process -Id $PID).Path
-$stubExe = Join-Path $env:WINDIR 'System32\PING.EXE'
-
-$bundleDir = Join-Path $sandboxAppData 'Autodesk\ApplicationPlugins\Bimwright.Nwd.bundle'
-$dataRoot = Join-Path $sandboxLocalAppData 'Bimwright\nwd-mcp'
+$bundleDir = Join-Path $env:APPDATA 'Autodesk\ApplicationPlugins\Bimwright.Nwd.bundle'
+$dataRoot = Join-Path $env:LOCALAPPDATA 'Bimwright\nwd-mcp'
 $serverParent = Join-Path $dataRoot 'server'
 $currentDir = Join-Path $serverParent 'current'
-$backupPattern = '^current\.backup-[0-9a-f]{32}$'
+$leftoverPattern = '^current\.nwdmcp-rollback-[0-9a-f]{32}$|^current\.backup-[0-9a-f]{32}$'
+
+# Stub server: exits 0 for --help (the installer's smoke test) and keeps
+# running with --sleep, the way a client keeps the server exe in use.
+New-Item -ItemType Directory -Path $testRoot, $env:TEMP -Force | Out-Null
+$stubExe = Join-Path $testRoot 'stub.exe'
+$stubSource = Join-Path $testRoot 'stub.cs'
+[IO.File]::WriteAllText($stubSource, 'class P { static int Main(string[] a) { if (a.Length > 0 && a[0] == "--sleep") System.Threading.Thread.Sleep(120000); return 0; } }')
+& (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe "/out:$stubExe" $stubSource | Out-Null
+if (-not (Test-Path -LiteralPath $stubExe)) { throw 'Could not build the stub server' }
 
 $results = New-Object System.Collections.Generic.List[object]
 function Assert($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
@@ -39,25 +50,19 @@ function Test([string]$Name, [scriptblock]$Body) {
 }
 
 function Reset-Sandbox {
-    foreach ($dir in $sandboxAppData, $sandboxLocalAppData) {
-        if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
-        New-Item -ItemType Directory -Path $dir -Force | Out-Null
-    }
+    if (Test-Path -LiteralPath $profileRoot) { Remove-Item -LiteralPath $profileRoot -Recurse -Force }
+    foreach ($dir in $env:APPDATA, $env:LOCALAPPDATA, $env:USERPROFILE, $env:TEMP, $env:ProgramData) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 }
 
 # A setup folder shaped like the client setup ZIP. version.txt in server\ and
-# bundle\ tells which release is installed.
+# bundle\ tells which release is installed; e_sqlite3.dll stands in for a native dependency.
 function New-Setup([string]$Version) {
     $setup = Join-Path $testRoot ('setup-' + $Version + '-' + [guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Path "$setup\bundle\Contents\2025", "$setup\server" -Force | Out-Null
-    Copy-Item -LiteralPath $installer -Destination "$setup\install.ps1"
-    Copy-Item -LiteralPath $uninstaller -Destination "$setup\uninstall.ps1"
-    Set-Content "$setup\manifest.json" ('{"version":"' + $Version + '"}')
-    Set-Content "$setup\bundle\PackageContents.xml" '<ApplicationPackage />'
+    New-ProductSetup $setup $stubExe
     Set-Content "$setup\bundle\Contents\2025\version.txt" $Version
-    Copy-Item -LiteralPath $stubExe -Destination "$setup\server\nwd-mcp.exe"
     Set-Content "$setup\server\e_sqlite3.dll" 'native'
     Set-Content "$setup\server\version.txt" $Version
+    Write-ProductManifest $setup
     return $setup
 }
 
@@ -65,29 +70,30 @@ function New-Setup([string]$Version) {
 # profile folders it inherits are inside the test root.
 function Invoke-Setup([string]$Script, [string[]]$Arguments = @()) {
     $root = [IO.Path]::GetFullPath($testRoot).TrimEnd('\') + '\'
-    foreach ($p in $env:APPDATA, $env:LOCALAPPDATA) {
+    foreach ($p in $env:APPDATA, $env:LOCALAPPDATA, $env:USERPROFILE) {
         if (-not [IO.Path]::GetFullPath($p).StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) {
             throw "Profile env is not sandboxed ($p); refusing to run $Script"
         }
     }
     $ErrorActionPreference = 'Continue'
-    $output = & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Script @Arguments 2>&1 | Out-String
-    return [pscustomobject]@{ExitCode=$LASTEXITCODE; Output=$output}
+    $resultFile = Join-Path $testRoot ('result-' + [guid]::NewGuid().ToString('N') + '.json')
+    $output = & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Script @Arguments -ResultPath $resultFile 2>&1 | Out-String
+    $result = if (Test-Path -LiteralPath $resultFile) { Get-Content -Raw -LiteralPath $resultFile | ConvertFrom-Json } else { $null }
+    return [pscustomobject]@{ExitCode=$LASTEXITCODE; Output=$output; Result=$result}
 }
 
-function Install([string]$Setup, [string[]]$Arguments = @()) { Invoke-Setup (Join-Path $Setup 'install.ps1') $Arguments }
+function Install([string]$Setup, [string[]]$Arguments = @()) { Invoke-Setup (Join-Path $Setup 'install.ps1') (@('-Years', '2025') + $Arguments) }
 
-function Get-Backups {
+function Get-Leftovers {
     if (-not (Test-Path -LiteralPath $serverParent)) { return @() }
-    return @(Get-ChildItem -LiteralPath $serverParent -Directory | Where-Object { $_.Name -match $backupPattern })
+    return @(Get-ChildItem -LiteralPath $serverParent -Directory | Where-Object { $_.Name -match $leftoverPattern })
 }
 
 function Get-InstalledVersion { (Get-Content -LiteralPath "$currentDir\version.txt" -Raw).Trim() }
 
-# Starts a test-owned copy of the stub exe, so the file is in use the way a
-# running MCP server is. Its working folder is outside every server folder.
+# Starts the installed stub so its exe is in use the way a running MCP server is.
 function Start-Stub([string]$Exe) {
-    $proc = Start-Process -FilePath $Exe -ArgumentList '-n', '60', '127.0.0.1' -WorkingDirectory $testRoot -WindowStyle Hidden -PassThru
+    $proc = Start-Process -FilePath $Exe -ArgumentList '--sleep' -WorkingDirectory $testRoot -WindowStyle Hidden -PassThru
     Start-Sleep -Milliseconds 500
     Assert (-not $proc.HasExited) 'Stub process did not keep running'
     return $proc
@@ -110,8 +116,8 @@ try {
         Assert (Test-Path -LiteralPath "$bundleDir\PackageContents.xml") 'Bundle not installed'
         Assert (Test-Path -LiteralPath "$currentDir\nwd-mcp.exe") 'Server exe not installed'
         Assert ((Get-InstalledVersion) -eq '1.0.0') 'Wrong server version installed'
-        Assert ((Get-Backups).Count -eq 0) 'Backup folder left after a fresh install'
-        Assert ($run.Output -match 'MCP command:') 'MCP command line missing'
+        Assert ((Get-Leftovers).Count -eq 0) 'Backup folder left after a fresh install'
+        Assert ($run.Result.mcp_entry.command -eq "$currentDir\nwd-mcp.exe") 'MCP command missing from the result'
         Assert ($run.Output -notmatch 'In use\s*:') 'Fresh install reported an in-use copy'
     }
 
@@ -128,47 +134,45 @@ try {
         Assert-Ok $run 'install v2'
         Assert ((Get-InstalledVersion) -eq '2.0.0') 'Server not upgraded'
         Assert ((Get-Content -LiteralPath "$bundleDir\Contents\2025\version.txt" -Raw).Trim() -eq '2.0.0') 'Bundle not upgraded'
-        Assert ((Get-Backups).Count -eq 0) 'Backup kept although the old server was not running'
+        Assert ((Get-Leftovers).Count -eq 0) 'Backup kept although the old server was not running'
         Assert ($run.Output -notmatch 'In use\s*:') 'In-use copy reported although none was running'
     }
 
-    Test 'Upgrade while the old server runs exits 0, keeps the backup whole and reports it; next install sweeps it' {
+    Test 'IC-HST-03 Upgrade while the old server runs exits 0, keeps the old copy whole and reports it; next install sweeps it' {
         Assert-Ok (Install $v1) 'install v1'
         $proc = Start-Stub "$currentDir\nwd-mcp.exe"
         try {
             $run = Install $v2
             Assert-Ok $run 'install v2 while the old server runs'
             Assert ((Get-InstalledVersion) -eq '2.0.0') 'New server not in place'
-            $backups = @(Get-Backups)
-            Assert ($backups.Count -eq 1) ("Expected one kept backup, found {0}" -f $backups.Count)
-            $backup = $backups[0].FullName
+            $kept = @(Get-Leftovers)
+            Assert ($kept.Count -eq 1) ("Expected one kept copy, found {0}" -f $kept.Count)
+            $backup = $kept[0].FullName
             foreach ($name in 'nwd-mcp.exe', 'e_sqlite3.dll', 'version.txt') {
-                Assert (Test-Path -LiteralPath (Join-Path $backup $name)) "Kept backup lost $name"
+                Assert (Test-Path -LiteralPath (Join-Path $backup $name)) "Kept copy lost $name"
             }
-            Assert ((Get-Content -LiteralPath "$backup\version.txt" -Raw).Trim() -eq '1.0.0') 'Backup is not the old server'
-            Assert ($run.Output -match ('In use\s*:\s*' + [regex]::Escape($backup) + ' - restart MCP clients; removed at next install')) "In-use line missing: $($run.Output)"
-            Assert ($run.Output -notmatch 'Kept earlier server copies') 'Backup reported as an earlier server copy to repoint'
+            Assert ((Get-Content -LiteralPath "$backup\version.txt" -Raw).Trim() -eq '1.0.0') 'Kept copy is not the old server'
+            Assert ($run.Output -match ('In use\s*:\s*' + [regex]::Escape($backup))) "In-use line missing: $($run.Output)"
+            Assert (@($run.Result.next_steps | Where-Object { $_.code -eq 'RESTART_CLIENT' }).Count -eq 1) 'No RESTART_CLIENT step'
 
-            # Still running: a second install keeps it and removes its own free backup.
+            # Still running: a second install keeps it.
             $run = Install $v2
             Assert-Ok $run 'second install while the old server runs'
-            $backups = @(Get-Backups)
-            Assert ($backups.Count -eq 1 -and $backups[0].FullName -eq $backup) 'Locked backup not kept, or the free backup not removed'
-            Assert (Test-Path -LiteralPath "$backup\e_sqlite3.dll") 'Locked backup lost files on the second install'
-            Assert ($run.Output -match 'In use\s*:') 'Locked backup not reported on the second install'
+            Assert (Test-Path -LiteralPath "$backup\e_sqlite3.dll") 'Running copy lost files on the second install'
+            Assert ($run.Output -match 'In use\s*:') 'Running copy not reported on the second install'
         } finally { Stop-Stub $proc }
 
         $run = Install $v2
         Assert-Ok $run 'install after the old server stopped'
-        Assert ((Get-Backups).Count -eq 0) 'Released backup not swept'
+        Assert ((Get-Leftovers).Count -eq 0) 'Released copy not swept'
         Assert ($run.Output -notmatch 'In use\s*:') 'In-use reported after the server stopped'
         Assert ((Get-InstalledVersion) -eq '2.0.0') 'Server wrong after the sweep'
     }
 
-    Test 'Leftover backups from earlier runs are swept, locked ones skipped, other folders kept' {
+    Test 'Leftover copies from earlier runs (2.5.x current.backup-* too) are swept, running ones skipped, other folders kept' {
         Assert-Ok (Install $v1) 'install v1'
         $free1 = Join-Path $serverParent ('current.backup-' + [guid]::NewGuid().ToString('N'))
-        $free2 = Join-Path $serverParent ('current.backup-' + [guid]::NewGuid().ToString('N'))
+        $free2 = Join-Path $serverParent ('current.nwdmcp-rollback-' + [guid]::NewGuid().ToString('N'))
         $locked = Join-Path $serverParent ('current.backup-' + [guid]::NewGuid().ToString('N'))
         $versioned = Join-Path $serverParent '0.9.0'
         $other = Join-Path $serverParent 'current.backup-mine'
@@ -184,30 +188,29 @@ try {
         try {
             $run = Install $v2
             Assert-Ok $run 'install with leftovers'
-            Assert (-not (Test-Path -LiteralPath $free1)) 'Free leftover with exe not swept'
-            Assert (-not (Test-Path -LiteralPath $free2)) 'Free leftover without exe not swept'
-            Assert (Test-Path -LiteralPath "$locked\e_sqlite3.dll") 'Locked leftover lost files'
-            Assert ($run.Output -match ('In use\s*:\s*' + [regex]::Escape($locked))) 'Locked leftover not reported in use'
+            Assert (-not (Test-Path -LiteralPath $free1)) 'Free 2.5.x leftover not swept'
+            Assert (-not (Test-Path -LiteralPath $free2)) 'Free rollback leftover not swept'
+            Assert (Test-Path -LiteralPath "$locked\e_sqlite3.dll") 'Running leftover lost files'
+            Assert ($run.Output -match ('In use\s*:\s*.*' + [regex]::Escape($locked))) 'Running leftover not reported in use'
             Assert (Test-Path -LiteralPath "$versioned\nwd-mcp.exe") 'Versioned server copy removed'
-            Assert (Test-Path -LiteralPath "$other\keep.txt") 'Folder outside the backup pattern removed'
+            Assert (Test-Path -LiteralPath "$other\keep.txt") 'Folder outside the leftover pattern removed'
             Assert ((Get-InstalledVersion) -eq '2.0.0') 'Server not upgraded'
         } finally { Stop-Stub $proc }
     }
 
-    Test 'A failed swap restores the previous server and leaves no staging folder' {
+    Test 'A failed swap restores the previous server, exits 50 and leaves no staging folder' {
         Assert-Ok (Install $v1) 'install v1'
         # An open handle without delete sharing blocks the rename of current itself.
         $handle = [IO.File]::Open("$currentDir\e_sqlite3.dll", 'Open', 'Read', 'None')
         try { $run = Install $v2 } finally { $handle.Dispose() }
-        Assert ($run.ExitCode -ne 0) 'Failed swap reported success'
+        Assert ($run.ExitCode -eq 50) "Failed swap exited $($run.ExitCode): $($run.Output)"
         Assert ((Get-InstalledVersion) -eq '1.0.0') 'Previous server not intact after the failed swap'
         Assert (Test-Path -LiteralPath "$currentDir\nwd-mcp.exe") 'Previous server exe missing after the failed swap'
-        $staging = @(Get-ChildItem -LiteralPath $serverParent -Directory | Where-Object { $_.Name -like 'current.staging-*' })
-        Assert ($staging.Count -eq 0) 'Staging folder left after the failed swap'
-        Assert ((Get-Backups).Count -eq 0) 'Backup folder left after the failed swap'
+        Assert ((Get-Leftovers).Count -eq 0) 'Backup folder left after the failed swap'
+        Assert (@(Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter 'nwdmcp-install-*').Count -eq 0) 'Staging folder left after the failed swap'
     }
 
-    $userData = @('nwd-mcp.config.json', 'reports\r1.json', 'baked\tool.cs', 'logs\a.log', 'nwd-mcp-calls.jsonl')
+    $userData = @('nwdmcp.config.json', 'reports\r1.json', 'baked\tool.cs', 'logs\a.log', 'nwd-mcp-calls.jsonl')
     function New-InstalledWithData {
         Assert-Ok (Install $v1) 'install v1'
         New-Item -ItemType Directory -Path "$dataRoot\spill", "$dataRoot\reports", "$dataRoot\baked", "$dataRoot\logs" -Force | Out-Null
@@ -224,31 +227,36 @@ try {
         Assert (Test-Path -LiteralPath "$dataRoot\spill\x.json") 'Spill removed under -WhatIf'
     }
 
-    Test 'uninstall.ps1 -Confirm asks before removing (non-interactive: refused, nothing removed)' {
+    Test 'IC-PAR-03 uninstall.ps1 without -Yes prints the plan, exits 2 and removes nothing' {
         New-InstalledWithData
-        $run = Invoke-Setup (Join-Path $v1 'uninstall.ps1') @('-Confirm')
-        Assert ($run.ExitCode -ne 0) 'uninstall -Confirm did not ask'
+        $run = Invoke-Setup (Join-Path $v1 'uninstall.ps1')
+        Assert ($run.ExitCode -eq 2) "uninstall without -Yes exited $($run.ExitCode)"
         Assert (Test-Path -LiteralPath "$bundleDir\PackageContents.xml") 'Bundle removed without confirmation'
         Assert (Test-Path -LiteralPath "$currentDir\nwd-mcp.exe") 'Server removed without confirmation'
         Assert (Test-Path -LiteralPath "$dataRoot\spill\x.json") 'Spill removed without confirmation'
     }
 
-    Test 'uninstall.ps1 removes bundle, server and spill and keeps user data' {
+    Test 'uninstall.ps1 -Yes removes bundle, server and spill and keeps user data' {
         New-InstalledWithData
-        $run = Invoke-Setup (Join-Path $v1 'uninstall.ps1')
-        Assert-Ok $run 'uninstall'
+        $run = Invoke-Setup (Join-Path $v1 'uninstall.ps1') @('-Yes')
+        Assert-Ok $run 'uninstall -Yes'
         Assert (-not (Test-Path -LiteralPath $bundleDir)) 'Bundle not removed'
         Assert (-not (Test-Path -LiteralPath $serverParent)) 'Server not removed'
         Assert (-not (Test-Path -LiteralPath "$dataRoot\spill")) 'Spill not removed'
         foreach ($f in $userData) { Assert (Test-Path -LiteralPath (Join-Path $dataRoot $f)) "User data removed: $f" }
     }
+
+    Test 'IC-UNI-01 install.ps1 -Uninstall removes the bundle and keeps the server' {
+        Assert-Ok (Install $v1) 'install v1'
+        $run = Invoke-Setup (Join-Path $v1 'install.ps1') @('-Uninstall')
+        Assert-Ok $run 'install -Uninstall'
+        Assert (-not (Test-Path -LiteralPath $bundleDir)) 'Bundle not removed'
+        Assert (Test-Path -LiteralPath "$currentDir\nwd-mcp.exe") 'Server removed by -Uninstall'
+    }
 } finally {
-    $env:APPDATA = $savedAppData
-    $env:LOCALAPPDATA = $savedLocalAppData
+    foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
     $report = [ordered]@{
         powershell = $PSVersionTable.PSVersion.ToString()
-        installerSha256 = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
-        uninstallerSha256 = (Get-FileHash -LiteralPath $uninstaller -Algorithm SHA256).Hash
         results = @($results.ToArray())
     }
     if ($ResultPath) { $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $ResultPath -Encoding UTF8 }
