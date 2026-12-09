@@ -32,6 +32,10 @@ Configuration precedence for every gateway setting is:
 
 Boolean environment variables treat `1`, `true`, `yes`, and `on` (case-insensitive) as true.
 
+### Start-up errors
+
+An invalid setting stops the server before it serves MCP: it writes one line, `nwd-mcp: cannot start: <reason>`, to stderr and exits with code `2`. Examples: an invalid `--target` selector, a config file that is not valid JSON, or response limits out of order. MCP clients usually show this line in their server log.
+
 ## Response Budgets and Output Artifacts
 
 Tool results are compact JSON. The response-size guard is on by default:

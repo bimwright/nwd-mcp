@@ -4,7 +4,12 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
 
-var config = NwdMcpConfig.Load(args);
+// Capture the running gateway before initialize/tools/list can be served.
+// An invalid setting prints one line to stderr and exits with code 2.
+if (Program.TryCreate(args, System.Console.Error, out var loaded, out var client) is { } exitCode)
+    return exitCode;
+var config = loaded!;
+var pluginClient = client!;
 // stdout is the MCP transport; diagnostics go to stderr.
 if (Bimwright.Nwd.Shared.Logging.LogRetentionPolicy.KeepAll)
     System.Console.Error.WriteLine(Bimwright.Nwd.Shared.Logging.LogRetentionPolicy.StartupNotice);
@@ -15,8 +20,6 @@ builder.Logging.ClearProviders();
 builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
 builder.Services.AddSingleton(config);
 builder.Services.AddSingleton<ServerState>();
-// Capture the running gateway before initialize/tools/list can be served.
-var pluginClient = new PluginClient(config);
 builder.Services.AddSingleton(pluginClient);
 
 var responseBudget = ResponseBudget.CreateDefault(
@@ -30,3 +33,4 @@ mcp = ToolArgumentGuard.AddCallFilter(mcp, pluginClient, responseBudget, callLog
 mcp = Program.RegisterToolsets(mcp, config, pluginClient.GatewayIdentity);
 
 await builder.Build().RunAsync();
+return 0;

@@ -40,6 +40,10 @@ Synchronized with the `rvt-mcp v2.5.3` hardening.
 - Add `units` (`doc.Units`) to `nwd_get_document_info`.
 - Add update-notice window with release notes, smooth scrollbar, and a 30-minute cooldown check when opening History or Status ([#20](https://github.com/bimwright/nwd-mcp/pull/20)).
 
+### Start-up settings
+
+- An invalid start-up setting (for example a `--target` selector, a config file that is not valid JSON, or response limits out of order) now prints one line, `nwd-mcp: cannot start: <reason>`, to stderr and exits with code `2`, instead of ending with an unhandled exception and a stack trace (BW-TARGET-001 §6.1).
+
 ### Dependencies, CI, and documentation
 
 - Update `Microsoft.Data.Sqlite` `8.0.11 -> 8.0.34`, `Newtonsoft.Json` `13.0.3 -> 13.0.4`, `Microsoft.CodeAnalysis.CSharp.Scripting` `4.8.0 -> 4.13.0`, `xunit` `2.6.2 -> 2.9.3`, `xunit.runner.visualstudio` `2.5.4 -> 2.8.2`, `coverlet.collector` `6.0.0 -> 6.0.4`, and `Microsoft.NET.Test.Sdk` `17.8.0 -> 17.14.2`.
