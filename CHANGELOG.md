@@ -54,6 +54,7 @@ Synchronized with the `rvt-mcp v2.5.3` hardening.
 - When `nwd_switch_target` is not registered (under `--read-only`, or when `--toolsets` leaves out `meta`), `AMBIGUOUS_TARGET`, `TARGET_LOST` and `TARGET_CHANGED` no longer tell the agent to call it: they say to restart the gateway with `--target pid:<n>`, and `recommended_next_tool` is `nwd_list_available_targets` when that tool is registered, otherwise null (family contract D10).
 - `nwd_open_file` with unsaved changes (`DOCUMENT_MODIFIED`) now says to save in Navisworks or pass `discardChanges=true`; it named `discard_changes`, which the argument guard refuses. The READMEs and `docs/tools.md` name `discardChanges` too.
 - `nwd_find_items` and `nwd_select_items_by_search` accept one filter object or a non-empty array of filter objects; anything else returns `INVALID_ARGUMENT` before anything is sent to Navisworks. A string, a list with non-objects or an empty list used to search with no condition: `find_items` returned nothing and `select_items_by_search` cleared the selection.
+- **Behavior change:** a filter key other than `category`, `property`, `operator` and `value` returns `INVALID_ARGUMENT` and names the right key when only the case differs (`Value`). Unknown keys used to be ignored, so `{"op":"equals",...}` searched with `contains`.
 
 ### Dependencies, CI, and documentation
 

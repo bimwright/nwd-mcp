@@ -12,7 +12,8 @@ namespace Bimwright.Nwd.Shared.Handlers;
 /// </summary>
 public static class SearchFilterValidation
 {
-    private const string ShapeMessage = "filtersJson must be one filter object or a non-empty array of filter objects.";
+    private static readonly string[] Keys = { "category", "property", "operator", "value" };
+    private const string ShapeMessage ="filtersJson must be one filter object or a non-empty array of filter objects.";
 
     /// <summary>
     /// The filter objects of <c>filters</c>: one object, or a non-empty array of objects, each one valid.
@@ -42,6 +43,15 @@ public static class SearchFilterValidation
     {
         if (filter is not JObject obj)
             throw new ArgumentException("filter must be a JSON object.");
+
+        foreach (var key in obj.Properties())
+        {
+            if (Array.IndexOf(Keys, key.Name) >= 0) continue;
+            var near = Array.Find(Keys, k => string.Equals(k, key.Name, StringComparison.OrdinalIgnoreCase));
+            throw new ArgumentException(near is not null
+                ? $"unknown filter key '{key.Name}' (did you mean '{near}'?). Keys are {string.Join(", ", Keys)}."
+                : $"unknown filter key '{key.Name}'. Keys are {string.Join(", ", Keys)}.");
+        }
 
         var category = (string?)obj["category"] ?? "Item";
         var property = (string?)obj["property"] ?? "Name";

@@ -102,6 +102,17 @@ public sealed class SearchFilterValidationTests
         Assert.Throws<ArgumentException>(() => SearchFilterValidation.ValidateAndNormalize(new JValue("Pipe")));
     }
 
+    // T-03: an unknown key was ignored, so {"Value":"Pipe"} became the default contains with an empty value
+    // (refused for a confusing reason) and {"op":"equals",...} silently used contains.
+    [Theory]
+    [InlineData("""{"Value":"Pipe"}""", "unknown filter key 'Value' (did you mean 'value'?)")]
+    [InlineData("""{"op":"equals","value":"Pipe"}""", "unknown filter key 'op'. Keys are category, property, operator, value.")]
+    public void Unknown_filter_key_is_rejected(string json, string expected)
+    {
+        var ex = Assert.Throws<ArgumentException>(() => SearchFilterValidation.ValidateAndNormalize(JObject.Parse(json)));
+        Assert.Contains(expected, ex.Message);
+    }
+
     // T-02: a string, a list with non-objects, or an empty list used to search with no condition at all;
     // select_items_by_search then replaced the selection with nothing.
     [Theory]
