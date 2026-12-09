@@ -15,7 +15,7 @@ Expand-Archive $zip -DestinationPath $dir -Force
 
 # Preview first, then install:
 powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -WhatIf
-powershell -ExecutionPolicy Bypass -File "$dir\install.ps1"
+powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -Client claude,codex
 ```
 
 What `install.ps1` deploys:
@@ -23,35 +23,41 @@ What `install.ps1` deploys:
 - Plug-in bundle: `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Nwd.bundle\`
 - Gateway executable (fixed path): `%LOCALAPPDATA%\Bimwright\nwd-mcp\server\current\nwd-mcp.exe`
 
-`install.ps1` does not edit MCP client configuration files. Point your MCP client at the printed `MCP command:` path (see [docs/mcp-client-wiring.md](mcp-client-wiring.md)), then restart Navisworks Manage and your AI client.
+`install.ps1` checks every file of the Setup ZIP against `manifest.json` before it changes anything, requires Navisworks Manage to be closed, installs the plug-in for every installed Navisworks Manage year the package ships (`-Years 2025,2027` selects years), and rolls back the bundle and server together on any error. The server is started once with `--help` to prove it can run.
+
+MCP client configs change only for the clients named with `-Client <names>` (`all` = every detected client). Without `-Client`, point your MCP client at `%LOCALAPPDATA%\Bimwright\nwd-mcp\server\current\nwd-mcp.exe` yourself (see [docs/mcp-client-wiring.md](mcp-client-wiring.md)). Claude Desktop uses the `.mcpb` extension. Then restart Navisworks Manage and your AI client.
+
+### For agents: `-Inspect`, `-ResultPath` and exit codes
+
+`install.ps1 -Inspect -ResultPath plan.json` reports the Navisworks years found, the years in the package, what is installed now, the MCP clients found and the install plan, and changes nothing. Every run with `-ResultPath <file>` writes a JSON result (schema `bimwright.install/v1`) with per-plug-in, server and client outcomes and `next_steps`. Exit codes: 0 done, 1 unexpected error or a parameter PowerShell could not bind (no result file), 2 invalid arguments or `uninstall.ps1` without `-Yes`, 10 Navisworks running, 11 blocked by the machine, 20 damaged Setup ZIP, 30 no Navisworks year to install, 40 partly done, 50 failed and rolled back, 60 rollback incomplete. Codes 2-30 and 50 mean nothing changed. The same flow is in `AGENTS.md` inside the Setup ZIP.
 
 ## Upgrade
 
 Update the gateway and the Navisworks plug-in together from the same Setup ZIP release. A version mismatch returns `PAIRING_REQUIRED` for write tools.
 
 1. Close Navisworks Manage.
-2. Back up `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Nwd.bundle\` and `%LOCALAPPDATA%\Bimwright\nwd-mcp\server\current\`. The installer swaps `server\current\` atomically via staging and backup folders, but does not provide an atomic bundle+server rollback across both locations.
-3. Run `install.ps1 -WhatIf` and then `install.ps1` from the new Setup ZIP.
-4. Restart Navisworks Manage and reconnect your MCP client, then verify `initialize`, `tools/list`, and `nwd_health_check`.
+2. Run `install.ps1 -WhatIf` and then `install.ps1` from the new Setup ZIP. A failed upgrade restores the previous bundle and server together (exit 50).
+3. Restart Navisworks Manage and reconnect your MCP client, then verify `initialize`, `tools/list`, and `nwd_health_check`.
 
-An upgrade preserves user settings (`nwdmcp.config.json`), call logs, saved reports, and ToolBaker data under `%LOCALAPPDATA%\Bimwright\nwd-mcp\`. Older versioned copies under `server\<version>\` stay untouched; repoint client entries to `server\current\nwd-mcp.exe`. If an upgrade fails, restore your backups instead of running uninstall.
+An upgrade preserves user settings (`nwdmcp.config.json`), call logs, saved reports, and ToolBaker data under `%LOCALAPPDATA%\Bimwright\nwd-mcp\`. Every Navisworks year already installed is updated with it; a year the new package no longer ships is removed and reported. A server copy an MCP client still runs is kept whole and removed by a later install. Older versioned copies under `server\<version>\` stay untouched; `-Inspect` reports clients that still point at them (`REPOINT_CLIENT`), and `-PruneOldServers` removes them.
 
 ## Uninstall
 
-Close Navisworks Manage, then preview and run `-Uninstall` (or `scripts\uninstall.ps1`):
+Close Navisworks Manage, then preview and run `uninstall.ps1` (same as `uninstall-all.ps1`). Without `-Yes` it prints the plan and changes nothing:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -Uninstall -WhatIf
-powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -Uninstall
+powershell -ExecutionPolicy Bypass -File "$dir\uninstall.ps1" -WhatIf
+powershell -ExecutionPolicy Bypass -File "$dir\uninstall.ps1" -Yes
 ```
 
-Uninstall removes:
+`uninstall.ps1 -Yes` removes:
 
 - `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Nwd.bundle\`
-- `%LOCALAPPDATA%\Bimwright\nwd-mcp\server\`
-- `%LOCALAPPDATA%\Bimwright\nwd-mcp\spill\`
+- `%LOCALAPPDATA%\Bimwright\nwd-mcp\server\` (a copy an MCP client still runs is kept and reported)
+- discovery files and `%LOCALAPPDATA%\Bimwright\nwd-mcp\spill\`
+- the `nwd-mcp` entry in every MCP client that has one (other entries stay)
 
-Uninstall keeps user settings, call logs, saved reports, ToolBaker data (`baked\`), and MCP client configuration entries. Remove client entries manually if you no longer use `nwd-mcp`.
+It keeps user settings, call logs, saved reports and ToolBaker data (`baked\`); `-Purge` deletes them too. `install.ps1 -Uninstall [-Years <years>]` removes only the plug-in and keeps the server, so client entries keep working.
 
 ## NuGet (Gateway Only)
 

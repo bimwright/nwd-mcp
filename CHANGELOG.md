@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Installer (BW-INSTALL-001)
+
+- The Setup ZIP installer now follows the family installer contract, like dwg-mcp: every file is checked against `manifest.json` before anything changes, Navisworks Manage must be closed (exit 10), the plug-in is installed for every installed Navisworks Manage year the package ships (`-Years` selects years), the bundle and server are rolled back together on any error, and the server is started once with `--help`.
+- New `-Inspect` (report the machine state and the install plan, change nothing) and `-ResultPath <file>` (JSON result, schema `bimwright.install/v1`) with fixed exit codes: 0 ok, 1 error, 2 invalid arguments, 10 Navisworks running, 11 blocked, 20 package invalid, 30 no compatible Navisworks year, 40 partial, 50 failed and rolled back, 60 needs repair.
+- New `-Client <names>` / `-Client all` configures MCP clients (Claude Code, Codex, Grok, Cursor, VS Code and others); without `-Client` no client config changes, as before.
+- **Behavior change:** `install.ps1 -Uninstall` removes only the plug-in and keeps the server, so client entries keep working; `-Uninstall -Years` removes only those years. `uninstall.ps1` now runs the new `uninstall-all.ps1`: it never prompts (without `-Yes` it prints the plan and exits 2) and with `-Yes` removes the bundle, server, discovery files, spill cache and the `nwd-mcp` client entries, keeping user data unless `-Purge`.
+- An upgrade updates every installed Navisworks year with the server, removes a year the new package no longer ships, and sweeps old server copies (including `current.backup-*` from 2.5.x) once no client runs them. The install writes a receipt (`server\current\manifest.json`). The Setup ZIP ships `AGENTS.md`, `install-contract.ps1`, `setup-validation.ps1` and `uninstall-all.ps1`; `manifest.json` adds `packedYears`, `supportedYears` and `dirty`.
+- New `tests/installer/InstallerContract.Tests.ps1` (shared with the other gateways) and a reworked `tests/installer/install.Tests.ps1`, on Windows PowerShell 5.1 and PowerShell 7.
+
 ## v2.5.2 - 2026-11-26
 
 This release begins an ongoing MCP gateway upgrade focused on cleaner server instructions, tool discovery, and client compatibility.

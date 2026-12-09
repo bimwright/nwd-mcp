@@ -19,6 +19,10 @@ Use this stdio entry in `.mcp.json`, Claude Desktop (`claude_desktop_config.json
 }
 ```
 
+### Configure clients with the installer
+
+`install.ps1 -Client <names>` (or `-Client all` for every detected client) adds this entry for you: Claude Code (`claude mcp add -s user`), Codex, Grok (`grok mcp add --scope user`), Cursor, VS Code, Cline, Gemini, Windsurf and others. Each edit keeps the other entries and comments and writes a `.bak` first. Without `-Client` no client config changes. A project or local entry that may shadow the user entry is reported, never removed. Claude Desktop uses the `.mcpb` extension; `-Client claude-desktop` is refused.
+
 ### Pin an Initial Navisworks Manage Instance
 
 Pass `--target` (or set `BIMWRIGHT_NWD_TARGET`) when multiple Navisworks Manage sessions may run at once:
