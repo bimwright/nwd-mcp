@@ -34,7 +34,9 @@ public sealed class PluginClient
     private static readonly JsonSerializerSettings ResponseSerializerSettings = new()
     {
         // ScriptResultToken caps script results at depth 64; leave headroom for the outer NwdCommandResult -> data -> result wrapper.
-        MaxDepth = 72
+        MaxDepth = 72,
+        // Keep ISO strings as sent: the default reads them as DateTime and writes "+00:00" back in local time.
+        DateParseHandling = DateParseHandling.None
     };
 
     private readonly NwdMcpConfig _config;

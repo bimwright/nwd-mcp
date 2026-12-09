@@ -269,7 +269,7 @@ internal static class ToolArgumentGuard
         if (block == null) return;
         try
         {
-            if (JToken.Parse(block.Text ?? "") is JObject data)
+            if (RawJson.Parse(block.Text ?? "") is JObject data)
             {
                 data["_ignored_arguments"] = ignored;
                 block.Text = data.ToString(Formatting.None);

@@ -20,7 +20,7 @@ internal static class TargetErrorPayload
             return result;
 
         JObject? parsed = null;
-        try { parsed = JToken.Parse(block.Text ?? "") as JObject; }
+        try { parsed = RawJson.Parse(block.Text ?? "") as JObject; }
         catch (JsonException) { }
 
         // Never rewrite a successful result: a tool may recover from one refused wire command.

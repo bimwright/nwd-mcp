@@ -90,7 +90,7 @@ public sealed class ResponseSpillWriter
         {
             format = DetectFormat(token);
             if (token.Type == JTokenType.String && format != ResponseSpillFormat.Text)
-                token = JToken.Parse(token.Value<string>() ?? string.Empty);
+                token = RawJson.Parse(token.Value<string>() ?? string.Empty);
         }
 
         switch (format)
@@ -126,7 +126,7 @@ public sealed class ResponseSpillWriter
         if (token.Type == JTokenType.String)
         {
             var text = token.Value<string>() ?? string.Empty;
-            try { return DetectFormat(JToken.Parse(text)); }
+            try { return DetectFormat(RawJson.Parse(text)); }
             catch (JsonException) { return ResponseSpillFormat.Text; }
         }
 

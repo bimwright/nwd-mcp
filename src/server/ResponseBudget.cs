@@ -256,7 +256,7 @@ public sealed class ResponseBudget
         var trimmed = text.TrimStart();
         if (trimmed.Length == 0 || (trimmed[0] != '{' && trimmed[0] != '['))
             return null;
-        try { return JToken.Parse(text); }
+        try { return RawJson.Parse(text); }
         catch (Newtonsoft.Json.JsonException) { return null; }
     }
 

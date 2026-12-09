@@ -156,6 +156,22 @@ public sealed class ToolArgumentGuardTests
         Assert.Equal("get_document_info", h.Plugin.Single().Command);
     }
 
+    // T-25d: attaching _ignored_arguments read the whole result again with Newtonsoft's defaults, which wrote a
+    // "+00:00" timestamp back in local time.
+    [Fact]
+    public async Task Ignored_arguments_keep_date_strings_as_sent()
+    {
+        const string started = "2026-12-10T01:02:03.4567890+00:00";
+        await using var h = await Harness.StartAsync();
+        h.Plugin.Reply = env => Bimwright.Nwd.Shared.Infrastructure.NwdCommandResult.Success(env.Id,
+            new JObject { ["started_utc"] = started }, new Bimwright.Nwd.Shared.Infrastructure.NwdResponseMeta());
+
+        var r = await h.CallAsync("nwd_get_document_info", "{\"extra\":1}");
+
+        Assert.NotNull(r.Data!["_ignored_arguments"]);
+        Assert.Contains($"\"started_utc\":\"{started}\"", r.Text);
+    }
+
     [Fact]
     public async Task A2_A3_ReadOnlyTool_MisnamedNonSafetyKey_RunsAndSuggestsDidYouMean()
     {

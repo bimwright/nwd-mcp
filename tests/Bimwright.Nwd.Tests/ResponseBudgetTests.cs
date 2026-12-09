@@ -334,6 +334,23 @@ public sealed class ResponseBudgetTests : IDisposable
         Assert.Contains("8192-byte", (string?)parsed["error"]?["message"]);
     }
 
+    // T-25d: adding _response_warning or spilling read the result again with Newtonsoft's defaults, which wrote a
+    // "+00:00" timestamp back in local time.
+    [Fact]
+    public void Warning_and_spill_keep_date_strings_as_sent()
+    {
+        const string started = "\"started_utc\":\"2026-12-10T01:02:03.4567890+00:00\"";
+        var warned = Result($$"""{"ok":true,{{started}},"payload":"{{new string('x', 100 * 1024)}}"}""");
+        var spilled = Result($$"""{"roots":[{"id":"0:",{{started}}}]}""");
+
+        Budget().Apply("nwd_health_check", null, warned);
+        Budget().Apply("nwd_get_model_tree", Args("""{"output":"file"}"""), spilled);
+
+        Assert.NotNull(JObject.Parse(Text(warned))["_response_warning"]);
+        Assert.Contains(started, Text(warned));
+        Assert.Contains(started, File.ReadAllText(JObject.Parse(Text(spilled)).Value<string>("path")!));
+    }
+
     // T-36: a receipt over the warning threshold was told to "use output=file", which had produced it.
     [Fact]
     public void Spill_receipt_warning_does_not_recommend_output_file()
