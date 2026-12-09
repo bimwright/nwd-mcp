@@ -26,6 +26,14 @@ public sealed class LocalModelFileHardeningTests : IDisposable
         File.WriteAllText(_file, "synthetic-model");
     }
 
+    // T-22: the old message said discard_changes, which the argument guard of nwd_open_file refuses.
+    [Fact]
+    public void Unsaved_changes_message_names_the_mcp_parameter()
+    {
+        Assert.Contains("discardChanges=true", LocalModelFile.UnsavedChangesMessage);
+        Assert.DoesNotContain("discard_changes", LocalModelFile.UnsavedChangesMessage);
+    }
+
     [Fact]
     public void Valid_local_file_passes_and_returns_canonical_full_path()
     {

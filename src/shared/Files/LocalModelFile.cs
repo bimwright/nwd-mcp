@@ -36,6 +36,10 @@ public static class LocalModelFile
     private const int ErrorFileNotFound = 2;
     private const int ErrorPathNotFound = 3;
 
+    /// <summary>DOCUMENT_MODIFIED message of open_file. Agents call nwd_open_file, so it names the MCP parameter
+    /// (discardChanges), not the wire key; the argument guard refuses discard_changes.</summary>
+    public const string UnsavedChangesMessage = "the current file has unsaved changes. Save them in Navisworks, or call nwd_open_file with discardChanges=true to discard them.";
+
     private static readonly char[] DisallowedPathChars = { '*', '?', '"', '<', '>', '|' };
     private static readonly IntPtr InvalidHandleValue = new IntPtr(-1);
 

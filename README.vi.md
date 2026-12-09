@@ -44,7 +44,7 @@
 | Truy vấn và kiểm tra | Đọc thông tin tài liệu, thống kê mô hình, cây mô hình giới hạn độ sâu, thuộc tính đơn lẻ/hàng loạt và tìm kiếm phần tử kèm `output=file` xuất JSON, NDJSON hoặc SQLite. |
 | Chọn và tập chọn | Đọc, chọn theo tìm kiếm hoặc xóa chọn hiện tại; liệt kê đệ quy selection/search sets, lấy danh sách phần tử và thực thi search set. |
 | Viewpoints và ẩn/hiện | Liệt kê viewpoints và thư mục, xem camera hiện tại, di chuyển hoặc lưu viewpoint mới, ẩn/hiện phần tử mô hình. |
-| Tệp và ghép mô hình | Liệt kê tệp mở gần đây, mở mô hình có bảo vệ thay đổi chưa lưu (`discard_changes` mặc định `false`), append hoặc merge mô hình. |
+| Tệp và ghép mô hình | Liệt kê tệp mở gần đây, mở mô hình có bảo vệ thay đổi chưa lưu (`discardChanges` mặc định `false`), append hoặc merge mô hình. |
 | C# scripting và ToolBaker | Chạy C# Roslyn đồng bộ trên UI thread của Navisworks với `data` và `result_contract="task_v1"`, chuyển workflow lặp lại thành công cụ ToolBaker đã xác minh. |
 | Giao diện host và báo cáo | Thẻ hoạt động (toast) không chiếm focus, timeline khi di chuột, Pause for today, lịch sử 1.000 lệnh và báo cáo tác vụ đã lưu (`nwd_report_task_result`). |
 

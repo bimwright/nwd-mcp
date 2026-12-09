@@ -44,7 +44,7 @@
 | Model query and audit | Inspect document info, model statistics, depth-bounded model trees, single or batched item properties, and structured name/property searches with `output=file` spill to JSON, NDJSON, or SQLite. |
 | Selection and sets | Read, search-select, or clear active UI selections; enumerate selection/search sets recursively, read set members, and execute search sets. |
 | Viewpoints and visibility | List saved viewpoints and folders, inspect the active camera, jump to or save viewpoints, and hide or restore model items. |
-| Files and federation | List recent Manage files, open models with unsaved-change protection (`discard_changes` defaults to `false`), and append or merge models. |
+| Files and federation | List recent Manage files, open models with unsaved-change protection (`discardChanges` defaults to `false`), and append or merge models. |
 | C# scripting and ToolBaker | Run synchronous Roslyn C# snippets on the Navisworks UI thread with structured `data` and `result_contract="task_v1"`, and promote recurring workflows into verified ToolBaker tools. |
 | Host UI and reporting | Monitor live non-activating activity toasts, hover timeline, Pause for today, 1,000-call session history, and saved agent task reports (`nwd_report_task_result`). |
 

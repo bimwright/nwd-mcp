@@ -52,6 +52,7 @@ Synchronized with the `rvt-mcp v2.5.3` hardening.
 ### Targeting and tool errors
 
 - When `nwd_switch_target` is not registered (under `--read-only`, or when `--toolsets` leaves out `meta`), `AMBIGUOUS_TARGET`, `TARGET_LOST` and `TARGET_CHANGED` no longer tell the agent to call it: they say to restart the gateway with `--target pid:<n>`, and `recommended_next_tool` is `nwd_list_available_targets` when that tool is registered, otherwise null (family contract D10).
+- `nwd_open_file` with unsaved changes (`DOCUMENT_MODIFIED`) now says to save in Navisworks or pass `discardChanges=true`; it named `discard_changes`, which the argument guard refuses. The READMEs and `docs/tools.md` name `discardChanges` too.
 
 ### Dependencies, CI, and documentation
 
