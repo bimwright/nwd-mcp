@@ -197,6 +197,25 @@ public sealed class NwdMcpConfigTests
         Assert.Contains("requires a value", ex.Message);
     }
 
+    // T-34: a zero or negative timeout started and only failed later, on each call, as the agent's INVALID_ARGUMENT.
+    [Theory]
+    [InlineData("cli", "0")]
+    [InlineData("cli", "-5")]
+    [InlineData("env", "0")]
+    [InlineData("json", "-1")]
+    public void NonPositiveTimeoutFailsAtStartup(string source, string value)
+    {
+        using var scope = ClearResponseEnv().Set("BIMWRIGHT_NWD_TIMEOUT_MS", source == "env" ? value : null);
+        var path = TempJson(source == "json" ? $$"""{ "timeoutMs": {{value}} }""" : "{}");
+        try
+        {
+            var args = source == "cli" ? new[] { "--config", path, "--timeout-ms", value } : new[] { "--config", path };
+            var ex = Assert.Throws<ArgumentException>(() => NwdMcpConfig.Load(args));
+            Assert.Contains($"timeoutMs must be a positive number of milliseconds (got {value})", ex.Message);
+        }
+        finally { File.Delete(path); }
+    }
+
     // T-32: invalid environment and config values used to be ignored or read as false.
     [Theory]
     [InlineData("garbage")]

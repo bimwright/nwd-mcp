@@ -46,6 +46,7 @@ Synchronized with the `rvt-mcp v2.5.3` hardening.
 - **Behavior change:** a flag that takes a value (`--config`, `--toolsets`, `--target`, `--timeout-ms`, the byte limits, `--spill-retention-hours`) must be followed by one. The next flag is no longer taken as its value: `--timeout-ms --read-only` used to start a writable gateway. `--timeout-ms` and the byte limits require an integer; an invalid `--spill-retention-hours` value still falls back to 36.
 - **Behavior change:** an unknown or malformed option refuses to start and names the option to use. `--read-only=true`, `--READ-ONLY` and `-read-only` used to be ignored and start a writable gateway. Values go in the next argument (`--read-only true`). `--help` (`-h`) now lists the options and exits `0` without starting MCP; the installer's start check relies on it.
 - **Behavior change:** invalid environment and config values refuse to start instead of being ignored. Gateway boolean variables accept `1/true/yes/on` and `0/false/no/off`; `BIMWRIGHT_NWD_READ_ONLY=garbage` used to mean false. Integer variables must be integers. A `--config` path that does not exist, an unknown or wrongly cased key (`readonly`), or a value of the wrong type is an error that names the key. `BIMWRIGHT_NWD_SPILL_RETENTION_HOURS` and `spillRetentionHours` still fall back to 36.
+- A zero or negative `timeoutMs` refuses to start; it used to start and fail every call with `INVALID_ARGUMENT`.
 
 ### Dependencies, CI, and documentation
 

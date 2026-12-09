@@ -49,6 +49,8 @@ public sealed class NwdMcpConfig
         ApplyEnv(config);          // middle
         ApplyCli(config, args);    // highest
         config.ValidateResponseLimits();
+        if (config.TimeoutMs < 1)
+            throw new ArgumentException($"timeoutMs must be a positive number of milliseconds (got {config.TimeoutMs}).");
         return config;
     }
 

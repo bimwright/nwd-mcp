@@ -21,7 +21,7 @@ Configuration precedence for every gateway setting is:
 | Adaptive bake (plug-in) | (host env only) | `BIMWRIGHT_NWD_PLUGIN_ENABLE_ADAPTIVE_BAKE` | (none) | `true` (unset = on) |
 | Toolset filter | `--toolsets <csv>` | `BIMWRIGHT_NWD_TOOLSETS` | `toolsets` | all 13 toolsets |
 | Initial target | `--target <selector>` | `BIMWRIGHT_NWD_TARGET` | `target` | auto |
-| Command timeout (ms) | `--timeout-ms <n>` | `BIMWRIGHT_NWD_TIMEOUT_MS` | `timeoutMs` | `30000` |
+| Command timeout (ms) | `--timeout-ms <n>` | `BIMWRIGHT_NWD_TIMEOUT_MS` | `timeoutMs` | `30000` (must be >= `1`) |
 | Transport cap (bytes) | `--max-response-bytes <n>` | `BIMWRIGHT_NWD_MAX_RESPONSE_BYTES` | `maxResponseBytes` | `10485760` (10 MiB) |
 | Response guard | `--enable-response-guard` / `--disable-response-guard` | `BIMWRIGHT_NWD_ENABLE_RESPONSE_GUARD` | `enableResponseGuard` | `true` |
 | Warn threshold (bytes) | `--response-warn-bytes <n>` | `BIMWRIGHT_NWD_RESPONSE_WARN_BYTES` | `responseWarnBytes` | `65536` (64 KiB) |
