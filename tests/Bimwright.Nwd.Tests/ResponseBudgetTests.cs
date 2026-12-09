@@ -334,6 +334,25 @@ public sealed class ResponseBudgetTests : IDisposable
         Assert.Contains("8192-byte", (string?)parsed["error"]?["message"]);
     }
 
+    // T-36: a receipt over the warning threshold was told to "use output=file", which had produced it.
+    [Fact]
+    public void Spill_receipt_warning_does_not_recommend_output_file()
+    {
+        var limits = ResponseSizePolicy.Limits.From(new NwdMcpConfig
+        {
+            ResponseWarnBytes = 1024, ResponseStrongWarnBytes = 2048, ResponseBudgetBytes = 1024 * 1024
+        });
+        var roots = new JArray(Enumerable.Range(0, 200).Select(i => new JObject { ["id"] = "0:" + i, ["name"] = "item-" + i }));
+        var result = Result(new JObject { ["roots"] = roots }.ToString(Newtonsoft.Json.Formatting.None));
+
+        Budget(limits).Apply("nwd_get_model_tree", Args("""{"output":"file"}"""), result);
+
+        var text = Text(result);
+        Assert.True(Encoding.UTF8.GetByteCount(text) > 2048, "the receipt must be over the warning thresholds");
+        Assert.True(File.Exists(JObject.Parse(text).Value<string>("path")));
+        Assert.DoesNotContain("output=file", text);
+    }
+
     [Fact]
     public void CustomWarningThresholdFromConfigWarns()
     {
