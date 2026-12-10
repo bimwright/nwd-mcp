@@ -23,6 +23,31 @@ public sealed class StartupErrorTests
         Assert.Contains("target selector", lines[0]);
     }
 
+    // T-35 / D5(b): refuse when the tool set is empty. Under --read-only, "code" and the *_write toolsets have no tools,
+    // and the server started with none (tools/list: "Method 'tools/list' is not available").
+    [Theory]
+    [InlineData("code")]
+    [InlineData("files_write,visibility")]
+    public void Toolsets_that_leave_no_tool_under_read_only_refuse_to_start(string toolsets)
+    {
+        var err = new StringWriter();
+
+        var code = Program.TryCreate(new[] { "--read-only", "--toolsets", toolsets }, TextWriter.Null, err, out var config, out _);
+
+        Assert.Equal(2, code);
+        Assert.Null(config);
+        Assert.Contains($"toolsets '{toolsets}' leave no tools in read-only mode. Toolsets with read-only tools: meta, files, query,", err.ToString());
+    }
+
+    [Fact]
+    public void Read_only_toolsets_with_a_read_only_tool_start()
+    {
+        var code = Program.TryCreate(new[] { "--read-only", "--toolsets", "code,query" }, TextWriter.Null, TextWriter.Null, out var config, out _);
+
+        Assert.Null(code);
+        Assert.NotNull(config);
+    }
+
     [Fact] // FC-TGT-06, T-15: `--target ""` is not auto
     public void Empty_target_selector_refuses_to_start()
     {

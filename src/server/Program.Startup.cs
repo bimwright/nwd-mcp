@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using Bimwright.Nwd.Server;
 
 internal static partial class Program
@@ -27,6 +28,11 @@ internal static partial class Program
         try
         {
             config = NwdMcpConfig.Load(args);
+            // T-35 / D5(b): a tool set left empty (for example --read-only --toolsets code) refuses to start.
+            if (config.ReadOnly && ResolveToolMethodsForRegistration(config).Count == 0)
+                throw new ArgumentException($"toolsets '{string.Join(",", config.Toolsets)}' leave no tools in read-only mode. " +
+                    "Toolsets with read-only tools: " + string.Join(", ", ToolsetRegistrations
+                        .Where(r => ToolMethods(r.ToolType).Any(IsReadOnlyTool)).Select(r => r.Name)) + ".");
             client = new PluginClient(config);
             return null;
         }
