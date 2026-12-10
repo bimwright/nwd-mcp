@@ -10,6 +10,9 @@ using Newtonsoft.Json.Linq;
 namespace Bimwright.Nwd.Tests;
 
 /// <summary>FC-TST-03: the gateway sends clientInfo.name with every command as client_name.</summary>
+// Starts the server with this process's environment: kept out of parallel runs with tests that set BIMWRIGHT_NWD_*
+// to invalid values, which now stop the server at start-up.
+[Collection("Process environment")]
 public sealed class ClientNameWireTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "nwd-clientname-" + Guid.NewGuid().ToString("N"));
