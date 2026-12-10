@@ -42,7 +42,7 @@ public static class LocalModelFile
     /// (discardChanges), not the wire key; the argument guard refuses discard_changes.</summary>
     public const string UnsavedChangesMessage = "the current file has unsaved changes. Save them in Navisworks, or call nwd_open_file with discardChanges=true to discard them.";
 
-    // D3 (owner decision pending; provisional): Navisworks native types, the "Supported CAD File Formats" table and
+    // Accepted: Navisworks native types, the "Supported CAD File Formats" table and
     // the laser-scan readers of the Navisworks 2025 help, minus .txt and .asc. Navisworks reads those two as ASCII
     // laser scans, and a plain text file left a dialog open with the call waiting 300 s.
     private const string NativeTypes = ".nwd, .nwf, .nwc";
