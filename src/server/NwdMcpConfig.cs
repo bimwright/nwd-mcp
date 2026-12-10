@@ -93,7 +93,7 @@ public sealed class NwdMcpConfig
         if (o["responseBudgetBytes"] is { } rb) c.ResponseBudgetBytes = JsonInt("responseBudgetBytes", rb);
         if (o["spillRetentionHours"] is { } sr) c.SpillRetentionHours = NormalizeSpillRetentionHours(sr.ToString());
         if (o["target"] is { } tg) c.TargetId = tg.Value<string>();
-        if (o["toolsets"] is { } ts) c.Toolsets = JsonStrings("toolsets", ts);
+        if (o["toolsets"] is { } ts) c.Toolsets = KnownToolsetList("config key 'toolsets'", JsonStrings("toolsets", ts));
     }
 
     private static readonly string[] JsonKeys =
@@ -154,7 +154,7 @@ public sealed class NwdMcpConfig
         var tg = Environment.GetEnvironmentVariable("BIMWRIGHT_NWD_TARGET");
         if (!string.IsNullOrWhiteSpace(tg)) c.TargetId = tg;
         var ts = Environment.GetEnvironmentVariable("BIMWRIGHT_NWD_TOOLSETS");
-        if (!string.IsNullOrWhiteSpace(ts)) c.Toolsets = SplitCsv(ts);
+        if (!string.IsNullOrWhiteSpace(ts)) c.Toolsets = KnownToolsetList("BIMWRIGHT_NWD_TOOLSETS", SplitCsv(ts));
     }
 
     // --- precedence layer 3: CLI flags (highest) ---
@@ -173,7 +173,7 @@ public sealed class NwdMcpConfig
                 case "--enable-adaptive-bake":  c.EnableAdaptiveBake = true; break;
                 case "--disable-adaptive-bake": c.EnableAdaptiveBake = false; break;
                 case "--config":               RequireValue(args, ref i); break;   // applied first, in ApplyJson
-                case "--toolsets":             c.Toolsets = SplitCsv(RequireValue(args, ref i)); break;
+                case "--toolsets":             c.Toolsets = KnownToolsetList("--toolsets", SplitCsv(RequireValue(args, ref i))); break;
                 case "--target":               c.TargetId = RequireValue(args, ref i); break;
                 case "--timeout-ms":           c.TimeoutMs = RequireInt(args, ref i); break;
                 case "--max-response-bytes":   c.MaxResponseBytes = RequireInt(args, ref i); break;
@@ -187,7 +187,9 @@ public sealed class NwdMcpConfig
                 default:
                     if (args[i].StartsWith("-", StringComparison.Ordinal))
                         throw new ArgumentException(UnknownOption(args[i]));
-                    break;
+                    // A token no option took, such as "false" after --enable-send-code, which takes no value.
+                    throw new ArgumentException(
+                        $"unexpected argument '{args[i]}'. Only --read-only takes true or false; run nwd-mcp --help for the list of options.");
             }
         }
     }
@@ -233,6 +235,17 @@ public sealed class NwdMcpConfig
             var name = flag.Split('=')[0].TrimStart('-');
             return name.Replace("-", "").Replace("_", "").ToLowerInvariant();
         }
+    }
+
+    // D5(b): a list with no known toolset started a gateway with no tools. Unknown names next to a known one are
+    // still dropped by ToolsetFilter, as in the other gateways.
+    private static List<string> KnownToolsetList(string source, List<string> names)
+    {
+        if (names.Any(n => string.Equals(n, "all", StringComparison.OrdinalIgnoreCase)
+                || ToolsetFilter.KnownToolsets.Contains(n, StringComparer.OrdinalIgnoreCase)))
+            return names;
+        throw new ArgumentException($"{source} '{string.Join(",", names)}' names no known toolset. " +
+            $"Known: all, {string.Join(", ", ToolsetFilter.KnownToolsets)}.");
     }
 
     private static List<string> SplitCsv(string s) =>

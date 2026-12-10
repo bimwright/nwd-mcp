@@ -296,6 +296,41 @@ public sealed class NwdMcpConfigTests
         finally { File.Delete(path); }
     }
 
+    // Review of 3a84ca1: a token no option takes was ignored, so `--enable-send-code false` turned send_code on
+    // and `--read-only no` stayed read-only without a word.
+    [Theory]
+    [InlineData("--enable-send-code false")]
+    [InlineData("--read-only no")]
+    [InlineData("--timeout-ms 5000 extra")]
+    public void Stray_argument_refuses_to_start(string commandLine)
+    {
+        using var scope = ClearResponseEnv();
+        var args = commandLine.Split(' ');
+        var ex = Assert.Throws<ArgumentException>(() => NwdMcpConfig.Load(args));
+        Assert.Contains($"unexpected argument '{args[^1]}'", ex.Message);
+    }
+
+    // D5(b), T-35: --toolsets naming no known toolset started a gateway with no tools at all.
+    [Theory]
+    [InlineData("querry")]
+    [InlineData("querry,selectoin")]
+    [InlineData(",")]
+    public void Toolsets_naming_no_known_toolset_refuse_to_start(string toolsets)
+    {
+        using var scope = ClearResponseEnv();
+        var ex = Assert.Throws<ArgumentException>(() => NwdMcpConfig.Load(new[] { "--toolsets", toolsets }));
+        Assert.Contains("names no known toolset", ex.Message);
+        Assert.Contains("query", ex.Message);
+    }
+
+    [Fact]
+    public void Toolsets_with_one_known_name_start_with_it() // D5(b): unknown names next to a known one are still dropped
+    {
+        using var scope = ClearResponseEnv();
+        var config = NwdMcpConfig.Load(new[] { "--toolsets", "query,querry" });
+        Assert.Equal(new[] { "query" }, ToolsetFilter.Resolve(config).ToArray());
+    }
+
     // T-31: an unknown or malformed flag used to be ignored, so `--read-only=true` started a writable gateway.
     [Theory]
     [InlineData("--read-only=true")]

@@ -36,7 +36,7 @@ The JSON config file accepts only the keys in the table (case-sensitive): an unk
 
 ### Start-up errors
 
-An invalid setting stops the server before it serves MCP: it writes one line, `nwd-mcp: cannot start: <reason>`, to stderr and exits with code `2`. Examples: an unknown or malformed option (`--read-only=true`, `--READ-ONLY`; the message names the option to use), an invalid `--target` selector, a config file that is not valid JSON, response limits out of order, a value flag with no value after it (the next flag is never taken as its value), or a value that is not an integer for `--timeout-ms` or a byte limit.
+An invalid setting stops the server before it serves MCP: it writes one line, `nwd-mcp: cannot start: <reason>`, to stderr and exits with code `2`. Examples: an unknown or malformed option (`--read-only=true`, `--READ-ONLY`; the message names the option to use), an invalid `--target` selector, a config file that is not valid JSON, response limits out of order, a value flag with no value after it (the next flag is never taken as its value), a value that is not an integer for `--timeout-ms` or a byte limit, an argument no option takes (`--enable-send-code false`: only `--read-only` takes `true`/`false`), or a toolset list that names no known toolset (`--toolsets querry`; unknown names next to a known one are dropped).
 
 Values go in the next argument: `--read-only true`, `--timeout-ms 60000`. `nwd-mcp --help` lists the options and exits `0` without starting MCP. MCP clients usually show this line in their server log.
 
