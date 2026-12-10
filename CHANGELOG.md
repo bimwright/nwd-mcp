@@ -38,6 +38,7 @@ Synchronized with the `rvt-mcp v2.5.3` hardening.
 - Cache `MetadataReference` instances by `(path, LastWriteTimeUtc, Length)` in `ScriptReferences` to avoid re-reading every loaded assembly on each `nwd_send_code` call, enforce both `100,000`-node and `64`-level nesting depth caps during `ScriptResultToken` serialization and `JToken` validation, and convert malformed or over-depth wire responses in `PluginClient` into structured `API_ERROR` failures.
 - Validate `nwd_find_items` and `nwd_select_items_by_search` filter JSON cleanly (`INVALID_ARGUMENT` on malformed JSON) and reject empty `value` on `contains`, `startsWith`, and `endsWith` while keeping empty `value` valid for `equals`.
 - Add `units` (`doc.Units`) to `nwd_get_document_info`.
+- `nwd_open_file` and `nwd_import_model` accept only `.nwd`, `.nwf`, `.nwc` and the CAD and scan types the Navisworks help lists, and refuse `.txt` and `.asc` (Navisworks reads them as ASCII laser scans; a plain text file left a dialog open and the call waiting 5 minutes). Other types return `INVALID_ARGUMENT` with the accepted list.
 - `nwd_open_file` and `nwd_import_model` refuse an empty (0-byte) file with `INVALID_ARGUMENT` before Navisworks reads it. Their descriptions say that a file Navisworks cannot read can leave a dialog open (seen with a text file: the call waited its full 5 minutes).
 - Add update-notice window with release notes, smooth scrollbar, and a 30-minute cooldown check when opening History or Status ([#20](https://github.com/bimwright/nwd-mcp/pull/20)).
 

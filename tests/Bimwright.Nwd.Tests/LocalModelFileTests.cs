@@ -40,6 +40,49 @@ public sealed class LocalModelFileHardeningTests : IDisposable
         Assert.Equal("file is empty (0 bytes), so it is not a model Navisworks can read.", check.Message);
     }
 
+    // T-01 / D3: Navisworks reads .txt and .asc as ASCII laser scans; a plain text file left a dialog and a
+    // 300 s wait. Other types are refused because Navisworks has no reader for them.
+    [Theory]
+    [InlineData("notes.txt", "'.txt' files are refused")]
+    [InlineData("scan.ASC", "'.asc' files are refused")]
+    [InlineData("setup.exe", "'.exe' is not a file type Navisworks opens")]
+    [InlineData("report.docx", "'.docx' is not a file type Navisworks opens")]
+    [InlineData("model", "'model' has no file extension")]
+    public void Unsupported_file_type_is_rejected(string name, string expected)
+    {
+        var path = Path.Combine(_dir, name);
+        File.WriteAllText(path, "synthetic");
+
+        var check = LocalModelFile.CheckModel(path);
+
+        Assert.False(check.Ok);
+        Assert.Equal("INVALID_ARGUMENT", check.Code);
+        Assert.Contains(expected, check.Message);
+        Assert.Contains(".nwd, .nwf, .nwc", check.Message);
+    }
+
+    [Theory]
+    [InlineData("site.NWD")]
+    [InlineData("site.nwf")]
+    [InlineData("site.nwc")]
+    [InlineData("site.ifc")]
+    [InlineData("site.rvt")]
+    [InlineData("site.dwg")]
+    [InlineData("part.CATPart")]
+    [InlineData("part.x_t")]
+    [InlineData("part.xmt_txt")]
+    [InlineData("scan.rcp")]
+    [InlineData("scan.pts")]
+    public void Supported_file_types_pass_case_insensitively(string name)
+    {
+        var path = Path.Combine(_dir, name);
+        File.WriteAllText(path, "synthetic");
+
+        var check = LocalModelFile.CheckModel(path);
+
+        Assert.True(check.Ok, check.Message);
+    }
+
     [Fact]
     public void Model_check_passes_a_valid_model_file()
     {

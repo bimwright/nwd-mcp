@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace Bimwright.Nwd.Shared.Files;
@@ -39,6 +41,23 @@ public static class LocalModelFile
     /// <summary>DOCUMENT_MODIFIED message of open_file. Agents call nwd_open_file, so it names the MCP parameter
     /// (discardChanges), not the wire key; the argument guard refuses discard_changes.</summary>
     public const string UnsavedChangesMessage = "the current file has unsaved changes. Save them in Navisworks, or call nwd_open_file with discardChanges=true to discard them.";
+
+    // D3 (owner decision pending; provisional): Navisworks native types, the "Supported CAD File Formats" table and
+    // the laser-scan readers of the Navisworks 2025 help, minus .txt and .asc. Navisworks reads those two as ASCII
+    // laser scans, and a plain text file left a dialog open with the call waiting 300 s.
+    private const string NativeTypes = ".nwd, .nwf, .nwc";
+    private static readonly string[] OtherModelTypes =
+    {
+        ".3dm", ".3ds", ".asm", ".catpart", ".catproduct", ".cgr", ".dgn", ".dlv3", ".dri", ".dwf", ".dwfx", ".dwg",
+        ".dxf", ".exp", ".fbx", ".g", ".iam", ".ifc", ".ige", ".iges", ".igs", ".ipj", ".ipt", ".jt", ".model", ".neu",
+        ".obj", ".pdf", ".prj", ".prp", ".prt", ".prw", ".pts", ".ptx", ".rcp", ".rcs", ".rfa", ".rte", ".rvm", ".rvt",
+        ".sab", ".sat", ".session", ".skp", ".sldasm", ".sldprt", ".smb", ".smt", ".ste", ".step", ".stl", ".stla",
+        ".stlb", ".stp", ".stpz", ".vue", ".w2d", ".x_b", ".x_t", ".xmt_txt"
+    };
+    private static readonly HashSet<string> ModelTypes = new HashSet<string>(
+        new[] { ".nwd", ".nwf", ".nwc" }.Concat(OtherModelTypes), StringComparer.OrdinalIgnoreCase);
+    private static readonly string AcceptedTypes =
+        "Accepted: " + NativeTypes + ", and the CAD and scan types Navisworks reads: " + string.Join(", ", OtherModelTypes) + ".";
 
     private static readonly char[] DisallowedPathChars = { '*', '?', '"', '<', '>', '|' };
     private static readonly IntPtr InvalidHandleValue = new IntPtr(-1);
@@ -112,6 +131,15 @@ public static class LocalModelFile
         var check = Check(path);
         if (!check.Ok)
             return check;
+
+        var extension = Path.GetExtension(check.FullPath);
+        if (extension.Length == 0)
+            return new LocalModelFileCheck(false, check.FullPath, "INVALID_ARGUMENT", $"'{Path.GetFileName(check.FullPath)}' has no file extension. {AcceptedTypes}");
+        if (extension.Equals(".txt", StringComparison.OrdinalIgnoreCase) || extension.Equals(".asc", StringComparison.OrdinalIgnoreCase))
+            return new LocalModelFileCheck(false, check.FullPath, "INVALID_ARGUMENT",
+                $"'{extension.ToLowerInvariant()}' files are refused: Navisworks reads .txt and .asc as ASCII laser scans and can leave a dialog open on other text. Open scan files in Navisworks itself. {AcceptedTypes}");
+        if (!ModelTypes.Contains(extension))
+            return new LocalModelFileCheck(false, check.FullPath, "INVALID_ARGUMENT", $"'{extension.ToLowerInvariant()}' is not a file type Navisworks opens. {AcceptedTypes}");
 
         long length;
         try
