@@ -122,7 +122,8 @@ internal sealed class ReportStore
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var reader = new StreamReader(stream, Encoding.UTF8);
-            return JObject.Parse(reader.ReadToEnd());
+            // Keep date-like strings as sent: the default parse turned them into dates and wrote them back reformatted.
+            return RawJson.Parse(reader.ReadToEnd()) as JObject;
         }
         catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException) { return null; }
     }

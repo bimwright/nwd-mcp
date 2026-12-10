@@ -163,6 +163,25 @@ public sealed class ReportToolsTests
         Assert.Empty(plugin.Received);
     }
 
+    // FC-RPT-03: history returns the report as the agent sent it. Read with Newtonsoft's default, a summary or
+    // body that is an ISO date string came back as a reformatted date (".000" dropped), and has_body read false.
+    [Fact]
+    public async Task History_returns_date_like_summary_and_body_unchanged()
+    {
+        const string summary = "2026-12-10T05:00:00.000Z";
+        const string body = "2026-12-10T05:00:00.000+02:00";
+        using var plugin = PluginAnsweringReports();
+        var meta = new MetaTools(plugin.Client);
+        var sent = RawJson.Parse(await meta.ReportTaskResult("job-date", "completed", summary, body, Ct));
+
+        var list = RawJson.Parse(meta.GetReportHistory());
+        Assert.Equal(summary, (string?)list["reports"]?[0]?["summary"]);
+        Assert.True((bool?)list["reports"]?[0]?["has_body"]);
+        var full = RawJson.Parse(meta.GetReportHistory((string?)sent["report_id"]));
+        Assert.Equal(summary, (string?)full["summary"]);
+        Assert.Equal(body, (string?)full["body"]);
+    }
+
     [Fact]
     public async Task Report_is_saved_when_Navisworks_is_not_reachable()
     {
