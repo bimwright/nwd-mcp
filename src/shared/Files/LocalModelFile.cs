@@ -103,6 +103,33 @@ public static class LocalModelFile
     }
 
     /// <summary>
+    /// <see cref="Check"/> plus what can be told about the content before Navisworks reads it. An empty file
+    /// cannot be a model, and a file Navisworks cannot read can leave a host dialog open while the call waits
+    /// out its timeout. Used by open_file and import_model.
+    /// </summary>
+    public static LocalModelFileCheck CheckModel(string? path)
+    {
+        var check = Check(path);
+        if (!check.Ok)
+            return check;
+
+        long length;
+        try
+        {
+            length = new FileInfo(check.FullPath).Length;
+        }
+        catch (Exception)
+        {
+            return new LocalModelFileCheck(false, check.FullPath, "INVALID_ARGUMENT", "file could not be read");
+        }
+
+        if (length == 0)
+            return new LocalModelFileCheck(false, check.FullPath, "INVALID_ARGUMENT", "file is empty (0 bytes), so it is not a model Navisworks can read.");
+
+        return check;
+    }
+
+    /// <summary>
     /// Returns true only for Windows Cloud Files placeholder tags (IO_REPARSE_TAG_CLOUD..CLOUD_F:
     /// 0x9000001A..0x9000F01A), excluding other 0x9000xxxx tags such as WCI or ProjFS.
     /// </summary>

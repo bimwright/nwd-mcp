@@ -16,7 +16,7 @@ public sealed class OpenFileHandler : INwdCommand
     public NwdCommandResult Execute(NwdCommandContext ctx, JObject p)
     {
         var meta = new NwdResponseMeta { TargetId = ctx.TargetId, NavisworksYear = ctx.NavisworksYear };
-        var check = LocalModelFile.Check(Text(p, "path"));
+        var check = LocalModelFile.CheckModel(Text(p, "path"));
         if (!check.Ok)
             return NwdCommandResult.Fail(Guid.Empty, check.Code, check.Message, meta);
 

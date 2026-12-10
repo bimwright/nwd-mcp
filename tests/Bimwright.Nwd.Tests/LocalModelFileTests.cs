@@ -26,6 +26,29 @@ public sealed class LocalModelFileHardeningTests : IDisposable
         File.WriteAllText(_file, "synthetic-model");
     }
 
+    // T-01: an empty file cannot be a model; one Navisworks cannot read can leave a dialog open for 5 minutes.
+    [Fact]
+    public void Empty_file_is_rejected_before_navisworks_sees_it()
+    {
+        var empty = Path.Combine(_dir, "empty.nwd");
+        File.WriteAllBytes(empty, Array.Empty<byte>());
+
+        var check = LocalModelFile.CheckModel(empty);
+
+        Assert.False(check.Ok);
+        Assert.Equal("INVALID_ARGUMENT", check.Code);
+        Assert.Equal("file is empty (0 bytes), so it is not a model Navisworks can read.", check.Message);
+    }
+
+    [Fact]
+    public void Model_check_passes_a_valid_model_file()
+    {
+        var check = LocalModelFile.CheckModel(_file);
+
+        Assert.True(check.Ok, check.Message);
+        Assert.Equal(Path.GetFullPath(_file), check.FullPath);
+    }
+
     // T-22: the old message said discard_changes, which the argument guard of nwd_open_file refuses.
     [Fact]
     public void Unsaved_changes_message_names_the_mcp_parameter()

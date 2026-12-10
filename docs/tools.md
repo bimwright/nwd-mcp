@@ -26,8 +26,10 @@ Four startup and reporting tools carry `alwaysLoad` metadata (`nwd_health_check`
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
-| `nwd_open_file` | No | Open a model file (destructive; refuses with unsaved changes unless `discardChanges=true`; 300s timeout) |
-| `nwd_import_model` | No | Append (default) or merge another model into the open document (300s timeout) |
+| `nwd_open_file` | No | Open a model file (destructive; refuses with unsaved changes unless `discardChanges=true`; refuses an empty file; 300s timeout) |
+| `nwd_import_model` | No | Append (default) or merge another model into the open document (refuses an empty file; 300s timeout) |
+
+A file Navisworks cannot read can leave a Navisworks dialog open. The call then waits for its timeout, and `nwd_health_check` reports `busy_reason: modal_dialog` until the user closes the dialog.
 
 ## 4. Query Toolset (8 tools, default-on, 8 read-only)
 

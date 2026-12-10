@@ -23,7 +23,7 @@ public sealed class ImportModelHandler : INwdCommand
         if (mode != "append" && mode != "merge")
             return NwdCommandResult.Fail(Guid.Empty, "INVALID_ARGUMENT", "mode must be append or merge", meta);
 
-        var check = LocalModelFile.Check(OpenFileHandler.Text(p, "path"));
+        var check = LocalModelFile.CheckModel(OpenFileHandler.Text(p, "path"));
         if (!check.Ok)
             return NwdCommandResult.Fail(Guid.Empty, check.Code, check.Message, meta);
 
