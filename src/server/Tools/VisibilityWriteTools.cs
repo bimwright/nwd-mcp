@@ -16,7 +16,7 @@ public sealed class VisibilityWriteTools
     private readonly PluginClient _client;
     public VisibilityWriteTools(PluginClient client) => _client = client;
 
-    [McpServerTool(Name = "nwd_hide_items", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false), Description("Hide the listed item ids in the model view, or show them when hide is false. Changes the document's hidden state; call again with the opposite hide value to revert.")]
+    [McpServerTool(Name = "nwd_hide_items", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false), Description("Hide the listed item ids in the model view, or show them when hide is false; not_found lists ids that match no item. Changes the document's hidden state; call again with the opposite hide value to revert.")]
     public Task<string> HideItems(string[] itemIds, bool hide = true, CancellationToken ct = default)
         => ModelItemId.FirstMalformed(itemIds) is { } malformed
             ? Task.FromResult(JsonConvert.SerializeObject(

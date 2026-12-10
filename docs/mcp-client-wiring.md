@@ -74,7 +74,7 @@ Important binding and error rules:
 
 - `nwd_list_available_targets` and `nwd_get_current_target` never select or change a binding.
 - `AMBIGUOUS_TARGET`, `NO_TARGET`, `TARGET_LOST`, `TARGET_CHANGED`, `TARGET_UNAVAILABLE`, `TARGET_REBIND_REQUIRED`, `TARGET_UNCONFIRMED`, `DOCUMENT_CHANGED`, and `PAIRING_REQUIRED` all mean the command was not sent or started.
-- A year or `auto` selector never moves an existing binding (`TARGET_REBIND_REQUIRED`). Leaving a live, explicitly selected instance requires `rebind=true`.
+- A year or `auto` selector never moves an existing binding (`TARGET_REBIND_REQUIRED`). Leaving a live instance confirmed with `nwd_switch_target` (with any selector) requires `rebind=true`.
 - Writes require `verify=true` on the active document. If another file is opened outside the gateway, writes return `DOCUMENT_CHANGED` until confirmed again. `nwd_open_file` and `nwd_import_model` move confirmation to the updated document when the confirmed file was still open at call start.
 - A server and plug-in from different releases return `PAIRING_REQUIRED` for writes while reads continue to work.
 - `HOST_BUSY` means a modal dialog waits for the user or the UI thread did not become free in time: the command was not started and will not run later, so check `nwd_health_check` (`host_busy`, `busy_reason`) and retry once free.
