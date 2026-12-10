@@ -269,6 +269,8 @@ public sealed class NwdMcpConfigTests
     [InlineData("""{ "timeoutMs": 1.5 }""", "config key 'timeoutMs' must be an integer")]
     [InlineData("""{ "timeoutMs": 99999999999 }""", "config key 'timeoutMs' must be an integer")]
     [InlineData("""{ "toolsets": "query" }""", "config key 'toolsets' must be an array of strings")]
+    [InlineData("""{ "target": {} }""", "config key 'target' must be a string")] // review nit 8: was an InvalidCastException without the key
+    [InlineData("""{ "target": ["pid:1"] }""", "config key 'target' must be a string")]
     public void Invalid_config_key_or_value_refuses_to_start(string json, string expected)
     {
         using var scope = ClearResponseEnv();

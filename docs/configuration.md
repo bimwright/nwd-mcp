@@ -30,7 +30,7 @@ Configuration precedence for every gateway setting is:
 | Spill retention (hours) | `--spill-retention-hours <n>` | `BIMWRIGHT_NWD_SPILL_RETENTION_HOURS` | `spillRetentionHours` | `36` (valid `1..8760`) |
 | Keep all logs (dev) | (env only) | `BIMWRIGHT_KEEP_ALL_LOGS` | (none) | `false` |
 
-Gateway boolean environment variables accept `1`, `true`, `yes`, `on` and `0`, `false`, `no`, `off` (case-insensitive); an empty variable counts as unset, and any other value refuses to start. Plug-in variables (`BIMWRIGHT_NWD_PLUGIN_*`) treat `1`, `true`, `yes`, `on` as true and any other value as false.
+Gateway boolean environment variables (`BIMWRIGHT_NWD_*`) accept `1`, `true`, `yes`, `on` and `0`, `false`, `no`, `off` (case-insensitive); an empty variable counts as unset, and any other value refuses to start. `BIMWRIGHT_KEEP_ALL_LOGS` is shared with the plug-in and keeps its own rule: the values above turn it on or off, and any other value means off. Plug-in variables (`BIMWRIGHT_NWD_PLUGIN_*`) treat `1`, `true`, `yes`, `on` as true and any other value as false.
 
 The JSON config file accepts only the keys in the table (case-sensitive): an unknown key, a boolean that is not `true`/`false`, a number that is not an integer, `toolsets` that is not an array of strings, or a `--config` path that does not exist refuses to start.
 

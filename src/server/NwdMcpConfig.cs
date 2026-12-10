@@ -92,7 +92,9 @@ public sealed class NwdMcpConfig
         if (o["responseStrongWarnBytes"] is { } rs) c.ResponseStrongWarnBytes = JsonInt("responseStrongWarnBytes", rs);
         if (o["responseBudgetBytes"] is { } rb) c.ResponseBudgetBytes = JsonInt("responseBudgetBytes", rb);
         if (o["spillRetentionHours"] is { } sr) c.SpillRetentionHours = NormalizeSpillRetentionHours(sr.ToString());
-        if (o["target"] is { } tg) c.TargetId = tg.Value<string>();
+        if (o["target"] is { } tg) c.TargetId = tg is JContainer
+            ? throw new ArgumentException($"config key 'target' must be a string (got {tg.ToString(Formatting.None)}).")
+            : tg.Value<string>();
         if (o["toolsets"] is { } ts) c.Toolsets = KnownToolsetList("config key 'toolsets'", JsonStrings("toolsets", ts));
     }
 
