@@ -42,7 +42,7 @@ Four startup and reporting tools carry `alwaysLoad` metadata (`nwd_health_check`
 | `nwd_find_items` | Yes | Query model items using structured category/property filters |
 | `nwd_find_items_by_name` | Yes | Search model items by display name; supports `output=file` (NDJSON) |
 
-`maxItems` must be at least `1` and `maxDepth` at least `0`. A result cut by `maxItems` carries `truncated: "max_items"`; one cut by the command deadline carries `truncated: "deadline"`. `nwd_batch_get_properties` lists requested ids that match no item in `not_found`.
+`maxItems` must be at least `1` and `maxDepth` at least `0`. A result cut by `maxItems` carries `truncated: "max_items"`; one cut by the command deadline carries `truncated: "deadline"`. `nwd_batch_get_properties` lists requested ids that match no item in `not_found`. With `output=file` the receipt repeats `truncated` and gives `not_found_count`; the `not_found` list is in the file. `nwd_find_items_by_name` reads on past `maxItems` until it finds one more match (or reaches the deadline), so `truncated: "max_items"` means more matches exist.
 
 Item ids come from these tools: `<model>:` is a model root (`0:`), `<model>:<child>[:<child>...]` an item below it (`0:6:3`). Each index is `0` or a number without a leading zero, sign or space. `nwd_get_item_properties`, `nwd_batch_get_properties` and `nwd_hide_items` refuse a malformed id with `INVALID_ARGUMENT` and send nothing to Navisworks.
 

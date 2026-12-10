@@ -351,6 +351,21 @@ public sealed class ResponseBudgetTests : IDisposable
         Assert.Contains(started, File.ReadAllText(JObject.Parse(Text(spilled)).Value<string>("path")!));
     }
 
+    // Review of b08f57a/57beb55: the receipt did not say the spilled result was cut or missed ids, and the preview
+    // may never reach those fields, while the receipt says not to call the tool again for the full data.
+    [Fact]
+    public void Spill_receipt_keeps_truncated_and_not_found_count()
+    {
+        var result = Result("""{"items":[{"item_id":"0:1","categories":[]}],"truncated":"max_items","not_found":["9:9","8:8"]}""");
+
+        Budget().Apply("nwd_batch_get_properties", Args("""{"output":"file"}"""), result);
+
+        var receipt = JObject.Parse(Text(result));
+        Assert.Equal("file", receipt.Value<string>("output_mode"));
+        Assert.Equal("max_items", receipt.Value<string>("truncated"));
+        Assert.Equal(2, receipt.Value<int>("not_found_count"));
+    }
+
     // T-36: a receipt over the warning threshold was told to "use output=file", which had produced it.
     [Fact]
     public void Spill_receipt_warning_does_not_recommend_output_file()

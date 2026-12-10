@@ -164,6 +164,13 @@ public sealed class ResponseBudget
             envelope["tool"] = toolName ?? string.Empty;
             envelope["automatic"] = automatic;
             envelope["original_response_byte_count"] = originalBytes;
+            // The preview may never reach these, and the receipt says not to call again for the full data,
+            // so it has to say itself that the data is cut or missed ids. The not_found list stays in the file.
+            if (data is JObject root)
+            {
+                if (root["truncated"] is JValue truncated) envelope["truncated"] = truncated.DeepClone();
+                if (root["not_found"] is JArray notFound) envelope["not_found_count"] = notFound.Count;
+            }
             if (automatic)
             {
                 envelope["note"] = "Oversized arbitrary output auto-spilled to a local same-machine file. " +
@@ -264,7 +271,7 @@ public sealed class ResponseBudget
     private static readonly string[] ReceiptFields =
     {
         "ok", "output_mode", "path", "format", "byte_count", "record_count", "tool", "automatic", "original_response_byte_count",
-        "mutation_applied",
+        "mutation_applied", "truncated", "not_found_count",
     };
 
     /// <summary>
