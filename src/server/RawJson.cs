@@ -15,12 +15,8 @@ internal static class RawJson
     {
         using var reader = new JsonTextReader(new StringReader(text)) { DateParseHandling = DateParseHandling.None };
         var token = JToken.ReadFrom(reader);
-        // Same rule as JToken.Parse: nothing but comments may follow the value.
-        while (reader.Read())
-        {
-            if (reader.TokenType != JsonToken.Comment)
-                throw new JsonReaderException("Additional text found in JSON string after finishing deserializing object.");
-        }
+        // As in JToken.Parse: reading on throws on anything after the value but comments.
+        while (reader.Read()) { }
         return token;
     }
 }
