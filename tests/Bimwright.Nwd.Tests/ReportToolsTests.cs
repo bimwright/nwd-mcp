@@ -191,4 +191,94 @@ public sealed class ReportToolsTests
         var text = new MetaTools(plugin.Client).GetReportHistory(reportId, offset, limit);
         Assert.Equal("INVALID_ARGUMENT", (string?)JObject.Parse(text)["error"]?["code"]);
     }
+
+    [Fact]
+    public void Report_save_retries_and_succeeds_when_report_file_is_briefly_held_open()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "nwd-report-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var store = new ReportStore(dir);
+            var first = store.Save(new JObject { ["task_id"] = "job-1", ["outcome"] = "failed", ["summary"] = "initial" });
+            Assert.False(first.Replaced);
+
+            using var held = new ManualResetEventSlim();
+            Exception? holdError = null;
+            var holder = new Thread(() =>
+            {
+                try
+                {
+                    using var stream = new FileStream(first.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    held.Set();
+                    Thread.Sleep(30);
+                }
+                catch (Exception ex)
+                {
+                    holdError = ex;
+                    held.Set();
+                }
+            }) { IsBackground = true };
+            holder.Start();
+
+            try
+            {
+                Assert.True(held.Wait(TimeSpan.FromSeconds(5)));
+                Assert.Null(holdError);
+
+                var updated = store.Save(new JObject { ["task_id"] = "job-1", ["outcome"] = "completed", ["summary"] = "updated" });
+                holder.Join();
+                Assert.Null(holdError);
+
+                Assert.True(updated.Replaced);
+                Assert.Equal(first.Id, updated.Id);
+                Assert.Equal(first.Path, updated.Path);
+
+                var onDisk = JObject.Parse(File.ReadAllText(updated.Path));
+                Assert.Equal("completed", (string?)onDisk["outcome"]);
+                Assert.Equal("updated", (string?)onDisk["summary"]);
+                Assert.Equal(first.Id, (string?)onDisk["report_id"]);
+                Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
+            }
+            finally
+            {
+                holder.Join(TimeSpan.FromSeconds(5));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void Report_save_throws_and_preserves_original_when_report_file_stays_held_open()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "nwd-report-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var store = new ReportStore(dir);
+            var first = store.Save(new JObject { ["task_id"] = "job-1", ["outcome"] = "failed", ["summary"] = "original" });
+            var originalContent = File.ReadAllText(first.Path);
+
+            using (new FileStream(first.Path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Assert.Throws<IOException>(() =>
+                    store.Save(new JObject { ["task_id"] = "job-1", ["outcome"] = "completed", ["summary"] = "updated" }));
+            }
+
+            Assert.Equal(originalContent, File.ReadAllText(first.Path));
+            var stored = store.Get(first.Id);
+            Assert.NotNull(stored);
+            Assert.Equal("failed", (string?)stored!["outcome"]);
+            Assert.Equal("original", (string?)stored["summary"]);
+            Assert.Single(Directory.GetFiles(dir, "*.json"));
+            Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
 }

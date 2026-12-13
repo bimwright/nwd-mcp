@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Task reports are no longer lost when the report file is briefly held open by another reader: replacing the report file now retries up to five times on a transient sharing or access error.
+
 ## v2.5.2 - 2026-11-26
 
 This release begins an ongoing MCP gateway upgrade focused on cleaner server instructions, tool discovery, and client compatibility.
