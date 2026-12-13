@@ -96,6 +96,7 @@ Synchronized with the `rvt-mcp v2.5.3` hardening.
 
 ### ToolBaker
 
+- `nwd_create_bake_issue_draft` redacts credentials (`sk-`, `Bearer`, `api_key`/`password`/`token`/`secret` assignments and JSON fields), URLs, Windows and UNC paths, and `.nwd`/`.nwf`/`.nwc` filenames from the suggestion title, description, and payload while keeping suggestion metadata (`id`, `source`, `score`, `tool`) intact.
 - `nwd_accept_bake_suggestion` on a suggestion that is already accepted or archived returns `invalid_state` and bakes nothing; it used to compile a second tool from it. Dismiss already had this rule.
 - **Behavior change:** `nwd_accept_bake_suggestion` and `nwd_import_model` now advertise `destructiveHint=true`. Besides adding the baked tool, `nwd_accept_bake_suggestion` overwrites the suggestion's state with accepted, which takes the suggestion off `nwd_list_bake_suggestions` for good; no tool undoes this. `nwd_import_model` changes the open document (`mode=merge` combines the file with the models already open), not the file on disk; reopening the saved file with `nwd_open_file(discardChanges=true)` undoes it, together with every other unsaved change. A tool that deletes or overwrites existing data is now marked destructive even when the change can be undone (BW-PERM-001); the other annotations are unchanged, and `nwd_send_code` still carries none, which MCP clients treat as destructive. MCP clients may ask for confirmation more often. Their descriptions, `docs/tools.md` and `docs/safety.md` say so.
 

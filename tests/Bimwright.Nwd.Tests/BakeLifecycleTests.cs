@@ -189,6 +189,88 @@ public sealed class BakeLifecycleTests : IDisposable
         Assert.Contains("paramsJson", (string?)result["error"]?["message"]);
     }
 
+    [Fact]
+    public void CreateBakeIssueDraft_redacts_secrets_urls_paths_and_model_files_while_keeping_metadata()
+    {
+        using (var db = new BakeDb(BakePaths.Db(Config)))
+        {
+            db.Migrate();
+            db.UpsertSuggestion(new BakeSuggestionRecord
+            {
+                Id = "sug-redact-01",
+                ClusterKey = "cluster-redact",
+                Source = "preset",
+                Score = 12,
+                State = BakeSuggestionStates.Open,
+                Title = @"Audit C:\Users\alice\My Models\Hospital_A.nwd via https://bim.corp.internal/api?k=1 sk-title1234567890 api_key=""title-secret"" for Tower_B.nwf",
+                Description = "Inspect \\\\fileserver\\BIM Share\\Site_Coord.nwf and D:/Projects/ClientX/Level1.nwc with Bearer eyJdescToken.abc.def\n"
+                    + "Also http://intranet.local:8080/hook password=descPass123 token=descTok456 secret='descSec789' and \"Master Model.nwd\" and Standalone_Cache.nwc",
+                PayloadJson = new JObject
+                {
+                    ["tool"] = "find_items_by_name",
+                    ["fixed_args"] = new JObject
+                    {
+                        ["model"] = "Hospital Tower.nwd",
+                        ["coord"] = "Site_Master.nwf",
+                        ["cache"] = "MEP_L01.nwc",
+                        ["file_path"] = @"C:\Users\bob\ClientY\Tower.nwd",
+                        ["unc_path"] = @"\\nas01\BIM Projects\Coord\Master.nwf",
+                        ["endpoint"] = "https://vault.corp.internal/v2/models/Hospital.nwd?token=urlTok999",
+                        ["api_key"] = "sk-jsonKey1234567890",
+                        ["password"] = "jsonPassSecret!",
+                        ["token"] = "jsonTokSecret!",
+                        ["secret"] = "jsonSecSecret!",
+                        ["auth"] = "Bearer eyJpayloadToken.xyz.123",
+                        ["snippet"] = "var api_key = \"codeSecretKey\"; var pwd = 'codePassVal';"
+                    }
+                }.ToString(Newtonsoft.Json.Formatting.None)
+            });
+        }
+
+        var response = JObject.Parse(new ToolBakerTools(Config).CreateBakeIssueDraft("sug-redact-01"));
+
+        Assert.True(response.Value<bool>("ok"));
+        var title = response["issue"]!.Value<string>("title")!;
+        var body = response["issue"]!.Value<string>("body")!;
+        var combined = title + "\n" + body;
+
+        var forbidden = new[]
+        {
+            "alice", "bob", "My Models", "ClientX", "ClientY", "fileserver", "BIM Share", "nas01", "BIM Projects",
+            "bim.corp.internal", "intranet.local", "vault.corp.internal", "http://", "https://",
+            "Hospital_A.nwd", "Tower_B.nwf", "Site_Coord.nwf", "Level1.nwc", "Master Model.nwd", "Standalone_Cache.nwc",
+            "Hospital Tower.nwd", "Site_Master.nwf", "MEP_L01.nwc", "Tower.nwd", "Master.nwf", "Hospital.nwd",
+            "sk-title1234567890", "title-secret", "eyJdescToken", "descPass123", "descTok456", "descSec789",
+            "urlTok999", "sk-jsonKey1234567890", "jsonPassSecret!", "jsonTokSecret!", "jsonSecSecret!",
+            "eyJpayloadToken", "codeSecretKey", "codePassVal"
+        };
+        foreach (var sensitive in forbidden)
+            Assert.DoesNotContain(sensitive, combined, StringComparison.OrdinalIgnoreCase);
+
+        Assert.StartsWith("[ToolBaker] ", title, StringComparison.Ordinal);
+        Assert.Contains("- id: `sug-redact-01`", body, StringComparison.Ordinal);
+        Assert.Contains("- source: `preset`", body, StringComparison.Ordinal);
+        Assert.Contains("- score: `12`", body, StringComparison.Ordinal);
+
+        const string fenceStart = "```json\n";
+        var payloadStart = body.IndexOf(fenceStart, StringComparison.Ordinal);
+        Assert.True(payloadStart >= 0);
+        var payloadEnd = body.IndexOf("\n```", payloadStart + fenceStart.Length, StringComparison.Ordinal);
+        Assert.True(payloadEnd > payloadStart);
+        var redactedPayload = JObject.Parse(body.Substring(payloadStart + fenceStart.Length, payloadEnd - (payloadStart + fenceStart.Length)));
+        Assert.Equal("find_items_by_name", redactedPayload.Value<string>("tool"));
+        Assert.Equal("***", redactedPayload["fixed_args"]!.Value<string>("api_key"));
+        Assert.Equal("***", redactedPayload["fixed_args"]!.Value<string>("password"));
+        Assert.Equal("***", redactedPayload["fixed_args"]!.Value<string>("token"));
+        Assert.Equal("***", redactedPayload["fixed_args"]!.Value<string>("secret"));
+        Assert.Equal("<url>", redactedPayload["fixed_args"]!.Value<string>("endpoint"));
+        Assert.Equal("<path>", redactedPayload["fixed_args"]!.Value<string>("file_path"));
+        Assert.Equal("<path>", redactedPayload["fixed_args"]!.Value<string>("unc_path"));
+        Assert.Equal("<model_file>", redactedPayload["fixed_args"]!.Value<string>("model"));
+        Assert.Equal("<model_file>", redactedPayload["fixed_args"]!.Value<string>("coord"));
+        Assert.Equal("<model_file>", redactedPayload["fixed_args"]!.Value<string>("cache"));
+    }
+
     public void Dispose()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();

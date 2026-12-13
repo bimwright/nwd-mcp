@@ -4,6 +4,7 @@ using System.Linq;
 using Bimwright.Nwd.Server;
 using Bimwright.Nwd.Server.Bake;
 using Bimwright.Nwd.Server.Handlers;
+using Bimwright.Nwd.Shared.Security;
 using ModelContextProtocol.Server;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -76,11 +77,17 @@ public sealed class ToolBakerTools
             return JsonConvert.SerializeObject(new { ok = false, error_code = "not_found", message = "Bake suggestion was not found." });
         }
 
-        var title = "[ToolBaker] " + (suggestion.Title ?? suggestion.Id);
+        var title = "[ToolBaker] " + (suggestion.Title != null
+            ? BakeRedactor.RedactIssueText(suggestion.Title)
+            : suggestion.Id);
+        var description = suggestion.Description != null
+            ? BakeRedactor.RedactIssueText(suggestion.Description)
+            : "Repeated Navisworks workflow detected.";
+        var payloadJson = BakeRedactor.RedactIssueText(suggestion.PayloadJson ?? "{}");
         var body = string.Join("\n", new[]
         {
             "## Summary",
-            suggestion.Description ?? "Repeated Navisworks workflow detected.",
+            description,
             "",
             "## Suggestion",
             "- id: `" + suggestion.Id + "`",
@@ -89,7 +96,7 @@ public sealed class ToolBakerTools
             "",
             "## Payload",
             "```json",
-            suggestion.PayloadJson ?? "{}",
+            payloadJson,
             "```"
         });
 
