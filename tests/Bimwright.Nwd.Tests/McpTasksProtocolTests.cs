@@ -122,6 +122,25 @@ public sealed class McpTasksProtocolTests : IDisposable
                 NwdTaskSupport.ModeFor(name));
     }
 
+    // BW-PERM-001 Q5 (owner decision #9): on the real surface with Tasks, tools/list shows nwd_import_model as
+    // destructive, with a description that says what it changes and how to undo it; it stays a task tool.
+    [Fact]
+    public async Task Q5_nwd_import_model_is_listed_destructive_and_says_how_to_undo_it()
+    {
+        using var plugin = new FakePlugin();
+        await WithServerAsync(plugin, new NwdTaskStore(pollIntervalMs: 25), null, async (client, ct) =>
+        {
+            var tool = Assert.Single(await client.ListToolsAsync(cancellationToken: ct), t => t.Name == "nwd_import_model").ProtocolTool;
+            Assert.False(tool.Annotations!.ReadOnlyHint);
+            Assert.True(tool.Annotations.DestructiveHint);
+            Assert.False(tool.Annotations.IdempotentHint);
+            Assert.False(tool.Annotations.OpenWorldHint);
+            Assert.Contains("Either mode changes the open document, not the file on disk; to undo, reopen the saved file with nwd_open_file(discardChanges=true), which also discards every other unsaved change.",
+                tool.Description);
+            Assert.Equal(McpTaskExecutionMode.Optional, NwdTaskSupport.ModeFor(tool.Name));
+        });
+    }
+
     // TASK-CANCEL-HONEST (before dispatch): a task cancelled before its command is written ends cancelled, and nothing
     // reaches Navisworks.
     [Theory]

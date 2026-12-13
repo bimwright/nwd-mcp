@@ -27,7 +27,7 @@ Four startup and reporting tools carry `alwaysLoad` metadata (`nwd_health_check`
 | Tool | Read-only | Purpose |
 |---|---:|---|
 | `nwd_open_file` | No | Open a model file (destructive; refuses with unsaved changes unless `discardChanges=true`; refuses an empty file; 300s timeout) |
-| `nwd_import_model` | No | Append (default) or merge another model into the open document (refuses an empty file; 300s timeout) |
+| `nwd_import_model` | No | Append (default) or merge another model into the open document (destructive; changes the open document, not the file on disk: undo by reopening the saved file with `nwd_open_file(discardChanges=true)`; refuses an empty file; 300s timeout) |
 
 Both tools accept `.nwd`, `.nwf`, `.nwc` and the CAD and scan types listed in the Navisworks help (for example `.ifc`, `.rvt`, `.dwg`, `.dgn`, `.rcp`); the refusal lists them all. `.txt` and `.asc` are refused: Navisworks reads them as ASCII laser scans, and other text left a dialog open. Open scan files of those types in Navisworks itself.
 

@@ -18,10 +18,11 @@ public sealed class ToolAnnotationTests
 
     // BW-PERM-001 Q5: a tool that deletes or overwrites existing data is destructive even when it can be undone.
     // nwd_accept_bake_suggestion overwrites the suggestion's state (open or dismissed -> accepted) for good.
+    // nwd_import_model changes the open document; merge folds the file into the models already open (owner decision #9).
     private static readonly string[] Destructive =
     {
         "nwd_open_file", "nwd_hide_items", "nwd_unhide_all", "nwd_run_baked_tool", "nwd_dismiss_bake_suggestion",
-        "nwd_accept_bake_suggestion"
+        "nwd_accept_bake_suggestion", "nwd_import_model"
     };
 
     internal static IReadOnlyList<Tool> ToolsFor(NwdMcpConfig config)
