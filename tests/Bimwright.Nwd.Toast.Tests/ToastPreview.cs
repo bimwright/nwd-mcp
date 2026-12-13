@@ -9,6 +9,10 @@ using System.Windows.Threading;
 using Bimwright.Nwd.Shared.Views.Toast;
 using Bimwright.Nwd.Shared.Config;
 
+/// <summary>
+/// Interactive preview with sample data, never Navisworks calls (--demo): the optical glass card, Light/Dark theme,
+/// 70-100 % glass opacity, drag (on by default, across monitors), report rows, Pause for today and the footer gear.
+/// </summary>
 internal static class ToastPreview
 {
     // Sample data only: neither this preview nor its captures connect to Autodesk or write a call log.
@@ -28,14 +32,35 @@ internal static class ToastPreview
         var branding = false;
         var animations = true; // preview only: exercise motion even when RDP disables Windows animations
         var position = new ToastPositionOptions();
+        var toastTheme = PreferenceValues.DefaultToastTheme;
+        var glassOpacity = PreferenceValues.DefaultToastOpacityPercent;
+        var paused = false;
+        var reportSeq = 0;
         var positionReadout = new TextBlock { Text = "Position: default corner (sample RAM only)", FontSize = 11, TextWrapping = TextWrapping.Wrap };
+        var lastAction = new TextBlock { Text = "Last card action: none", FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        Window controller = null;
         var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity,
+            onOpenReport: id => lastAction.Text = "Report row click: would open the Reports window at " + id + " (preview only).",
             showBranding: () => branding, instanceIdentity: () => "nwd-mcp · sample preview",
             motionEnabled: () => animations, positionOptions: () => position,
             positionChanged: options =>
             {
                 position = options;
                 positionReadout.Text = "Saved sample offset: " + options.OffsetX + ", " + options.OffsetY + " DIP (RAM only)";
+            },
+            isPaused: () => paused,
+            setPaused: next =>
+            {
+                paused = next;
+                lastAction.Text = "Pause for today: " + (paused ? "paused" : "active") + " (sample RAM only).";
+                return paused;
+            },
+            glassOpacity: () => glassOpacity,
+            darkTheme: () => PreferenceValues.ResolveToastDark(toastTheme),
+            onOpenSettings: () =>
+            {
+                controller?.Activate();
+                lastAction.Text = "Footer gear: would open Status (preview only).";
             });
         var controls = new StackPanel { Margin = new Thickness(18) };
         controls.Children.Add(new TextBlock
@@ -44,7 +69,7 @@ internal static class ToastPreview
         });
         controls.Children.Add(new TextBlock
         {
-            Text = "Sample data only. No Navisworks connection or call logs.\nHover the top-left card: latest 3 calls, local HH:mm:ss. New calls follow at the bottom; scrolling up keeps your reading position.",
+            Text = "Sample data only. No Navisworks connection or call logs.\nHover the card to expand it; leaving collapses it. New calls follow at the bottom; scrolling up keeps your reading position. Drag the card (on by default), also across monitors and during a burst.",
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 12)
         });
         var count = 0;
@@ -55,6 +80,12 @@ internal static class ToastPreview
         AddButton(controls, "Add a new result", () =>
         {
             activity.RecordResult("Find Items", "New result " + ++count + ": 12 matching items", true, false, true, durationMs: 180);
+            manager.Render();
+        });
+        AddButton(controls, "Add an agent report", () =>
+        {
+            var id = (++reportSeq).ToString("x32");
+            activity.RecordResult("Report Task Result", "Sample agent report " + reportSeq, true, false, true, reportId: id);
             manager.Render();
         });
         AddButton(controls, "Burst 20 calls", () =>
@@ -97,20 +128,44 @@ internal static class ToastPreview
         brand.Checked += (_, __) => { branding = true; manager.ApplyShowBranding(); };
         brand.Unchecked += (_, __) => { branding = false; manager.ApplyShowBranding(); };
         controls.Children.Add(brand);
+        var theme = new ComboBox { ItemsSource = new[] { "Light", "Dark" }, SelectedIndex = 0, Margin = new Thickness(0, 0, 0, 4) };
+        theme.SelectionChanged += (_, __) =>
+        {
+            toastTheme = theme.SelectedIndex == 1 ? PreferenceValues.ToastThemeDark : PreferenceValues.ToastThemeLight;
+            manager.ApplyDarkTheme();
+        };
+        controls.Children.Add(new TextBlock { Text = "Appearance", FontSize = 11 });
+        controls.Children.Add(theme);
+        var opacityLabel = new TextBlock { Text = "Glass opacity: " + glassOpacity + " %", FontSize = 11 };
+        var opacity = new Slider
+        {
+            Minimum = PreferenceValues.MinToastOpacityPercent, Maximum = PreferenceValues.MaxToastOpacityPercent,
+            TickFrequency = PreferenceValues.ToastOpacityStepPercent, IsSnapToTickEnabled = true,
+            Value = glassOpacity, Margin = new Thickness(0, 0, 0, 10)
+        };
+        opacity.ValueChanged += (_, __) =>
+        {
+            glassOpacity = PreferenceValues.ToastOpacityPercent((int)Math.Round(opacity.Value));
+            opacityLabel.Text = "Glass opacity: " + glassOpacity + " %";
+            manager.ApplyGlassOpacity();
+        };
+        controls.Children.Add(opacityLabel);
+        controls.Children.Add(opacity);
         var horizontal = new ComboBox { ItemsSource = new[] { "Left", "Right" }, SelectedIndex = 0, Margin = new Thickness(0, 4, 0, 4) };
         var vertical = new ComboBox { ItemsSource = new[] { "Top", "Bottom" }, SelectedIndex = 0, Margin = new Thickness(0, 4, 0, 4) };
         horizontal.SelectionChanged += (_, __) => { position = position.WithCorner(horizontal.SelectedIndex == 1, vertical.SelectedIndex == 1); manager.ApplyPosition(); positionReadout.Text = "Corner changed; saved drag offset cleared."; };
         vertical.SelectionChanged += (_, __) => { position = position.WithCorner(horizontal.SelectedIndex == 1, vertical.SelectedIndex == 1); manager.ApplyPosition(); positionReadout.Text = "Corner changed; saved drag offset cleared."; };
         controls.Children.Add(horizontal);
         controls.Children.Add(vertical);
-        var drag = new CheckBox { Content = "Allow dragging from title row", Margin = new Thickness(0, 4, 0, 4) };
+        var drag = new CheckBox { Content = "Allow dragging (on by default)", IsChecked = position.DragEnabled, Margin = new Thickness(0, 4, 0, 4) };
         drag.Checked += (_, __) => { position = position.WithDrag(true); manager.ApplyPosition(); };
         drag.Unchecked += (_, __) => { position = position.WithDrag(false); manager.ApplyPosition(); };
         controls.Children.Add(drag);
         AddButton(controls, "Reset position (sample RAM only)", () => { position = position.WithOffset(null, null); manager.ApplyPosition(); positionReadout.Text = "Position reset."; });
         controls.Children.Add(positionReadout);
+        controls.Children.Add(lastAction);
         AddButton(controls, "Clear toast", manager.DismissAllImmediate);
-        var controller = new Window
+        controller = new Window
         {
             Title = "NWD toast preview — sample data", Width = 390, SizeToContent = SizeToContent.Height,
             Left = 430, Top = 100, Content = controls, FontFamily = McpToastTheme.UiFont
