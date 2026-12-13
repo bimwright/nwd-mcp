@@ -334,7 +334,9 @@ internal sealed class TargetBinding
     // The rules of nwd_switch_target (FC-TGT-03); a refusal changes nothing.
     private (TargetSelector Selector, TargetDescriptor Candidate) Resolve(string? raw, bool rebind)
     {
-        if (!TargetSelector.TryParse(raw, out var selector, out var error))
+        // FC-TGT-06 (R2-03): null is "no selector configured" only at start-up. A null targetId sent to the tool is
+        // refused like "" and "   " (rvt, dwg, ipt parity), before any Navisworks is contacted.
+        if (!TargetSelector.TryParse(raw ?? "", out var selector, out var error))
             throw Refusal("INVALID_TARGET_SELECTOR", error! + " The binding was not changed.", Live(), recommended: "nwd_list_available_targets");
         var live = Live();
         var matches = live.Where(selector.Matches).ToList();

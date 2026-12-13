@@ -56,7 +56,7 @@ Synchronized with the `rvt-mcp v2.5.3` hardening.
 - **Behavior change:** an argument no option takes refuses to start. `--enable-send-code false` used to turn send_code on, because the flag takes no value and `false` was ignored; only `--read-only` takes `true` or `false`.
 - **Behavior change:** a toolset list (`--toolsets`, `BIMWRIGHT_NWD_TOOLSETS` or `toolsets`) that names no known toolset refuses to start and lists the known ones; `--toolsets querry` used to start a gateway with no tools. Unknown names next to a known one are still dropped, as in the other bimwright gateways. A list that leaves no tools in read-only mode (`--read-only --toolsets code`) also refuses to start and names the toolsets that have read-only tools.
 - A zero or negative `timeoutMs` refuses to start; it used to start and fail every call with `INVALID_ARGUMENT`.
-- An empty target selector is invalid (BW-TARGET-001 §6.1 has no empty form): `nwd_switch_target` with `""` returns `INVALID_TARGET_SELECTOR` instead of switching as `auto`, and `--target ""` or `"target": ""` refuses to start. An empty `BIMWRIGHT_NWD_TARGET` still counts as unset.
+- An empty target selector is invalid (BW-TARGET-001 §6.1 has no empty form): `nwd_switch_target` with `""`, a blank string or JSON `null` returns `INVALID_TARGET_SELECTOR` with MCP `isError=true` instead of switching as `auto`; nothing is sent to Navisworks and the binding is unchanged. `{"targetId": null}` used to select the instance as `auto` and, with `verify=true`, confirm its document. `--target ""` or `"target": ""` refuses to start. Start-up with no selector is still `auto`, and an empty `BIMWRIGHT_NWD_TARGET` still counts as unset.
 
 ### Targeting and tool errors
 

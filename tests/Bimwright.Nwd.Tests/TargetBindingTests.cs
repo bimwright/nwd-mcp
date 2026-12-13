@@ -311,6 +311,24 @@ public sealed class TargetBindingTests
         Assert.Equal("navis-2025-10", (string?)binding.Snapshot()["bound_target_id"]);
     }
 
+    [Fact] // FC-TGT-06, R2-03: null means "no selector configured" only at start-up; nwd_switch_target refuses it
+    public void NullSelectorIsAutoAtStartupButRefusedBySwitch()
+    {
+        Host(10);
+        Assert.True(TargetSelector.TryParse(null, out var startup, out _));
+        Assert.Equal(SelectorKind.Auto, startup.Kind);
+        var binding = Binding();
+
+        var ex = Refused(() => binding.Switch(null, rebind: false), "INVALID_TARGET_SELECTOR");
+        Refused(() => binding.PrepareSwitch(null, rebind: false), "INVALID_TARGET_SELECTOR");
+
+        Assert.Contains("an empty target selector is not valid", ex.Message);
+        Assert.Equal("none", (string?)binding.Snapshot()["binding_state"]);
+        Assert.Equal(0, binding.Generation);
+        Assert.Equal("navis-2025-10", Send(binding).Descriptor.TargetId);   // the start-up auto selector still applies
+        Assert.Equal("implicit", (string?)binding.Snapshot()["binding"]);
+    }
+
     [Theory] // FC-TGT-06
     [InlineData("R24")]
     [InlineData("2030")]

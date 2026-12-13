@@ -244,6 +244,92 @@ public sealed class SwitchVerificationTests : IDisposable
         Assert.Equal(DocB, hostA.Received.Last().DocumentTarget?.ExpectedDocumentId);
     }
 
+    // ---- null, empty or blank targetId (FC-TGT-06, R2-03) ----
+
+    // Only a missing start-up selector means auto. A null targetId sent to the tool used to switch as auto, contact
+    // Navisworks (verify=true) and confirm the instance; it is refused like "" and "   ", before anything is sent.
+    public static IEnumerable<object?[]> BlankSelectors()
+    {
+        foreach (var selector in new[] { "null", "\"\"", "\"   \"" })
+            foreach (var verify in new[] { false, true })
+                yield return new object?[] { selector, verify };
+    }
+
+    [Theory]
+    [MemberData(nameof(BlankSelectors))]
+    public async Task FC_TGT_06_blank_selector_is_refused_and_keeps_the_confirmed_binding(string selectorJson, bool verify)
+    {
+        var hostA = Host(PidA, DocA);
+        await using var rpc = await Start();
+        var before = await ConfirmA(rpc);
+        var receivedAtA = hostA.Received.Count;
+        var connectionsAtA = hostA.Connections;
+
+        var result = await SwitchRaw(rpc, selectorJson, verify);
+
+        AssertInvalidSelector(result);
+        AssertSameBinding(before, await Current(rpc), "nwd_get_current_target after the refusal");
+        AssertSameBinding(before, result.Data!["binding"], "binding in the refusal");
+        Assert.Equal(receivedAtA, hostA.Received.Count);       // nothing was sent to Navisworks
+        Assert.Equal(connectionsAtA, hostA.Connections);
+
+        // The confirmed binding still takes writes on A's document.
+        var write = await rpc.CallAsync("nwd_unhide_all", "{}");
+        Assert.False(write.IsError, write.Text);
+        Assert.Equal(DocA, hostA.Received.Last().DocumentTarget?.ExpectedDocumentId);
+        Assert.Contains("unhide_all", hostA.Handled);
+    }
+
+    [Theory]
+    [MemberData(nameof(BlankSelectors))]
+    public async Task FC_TGT_06_blank_selector_with_nothing_bound_selects_nothing(string selectorJson, bool verify)
+    {
+        var hostA = Host(PidA, DocA);
+        await using var rpc = await Start();
+        var before = await Current(rpc);
+        Assert.Equal("none", (string?)before["binding_state"]);
+
+        var result = await SwitchRaw(rpc, selectorJson, verify);
+
+        AssertInvalidSelector(result);
+        AssertSameBinding(before, await Current(rpc), "nwd_get_current_target after the refusal");
+        AssertSameBinding(before, result.Data!["binding"], "binding in the refusal");
+        Assert.Empty(hostA.Received);
+        Assert.Equal(0, hostA.Connections);
+    }
+
+    // Start-up without --target is still auto: the first command selects the only live instance, implicitly and
+    // unconfirmed, after a refused blank switch exactly as without one.
+    [Fact]
+    public async Task FC_TGT_06_startup_without_a_selector_still_selects_automatically_after_a_refused_null_switch()
+    {
+        var hostA = Host(PidA, DocA);
+        await using var rpc = await Start();
+        Assert.True((await SwitchRaw(rpc, "null", verify: true)).IsError);
+
+        var read = await rpc.CallAsync("nwd_get_document_info", "{}");
+
+        Assert.False(read.IsError, read.Text);
+        Assert.Equal(new[] { "get_document_info" }, hostA.Commands);
+        var current = await Current(rpc);
+        Assert.Equal("auto", (string?)current["selector"]);
+        Assert.Equal("implicit", (string?)current["binding"]);
+        Assert.Equal(PidA, (int?)current["bound_pid"]);
+        Assert.Equal(1L, (long?)current["generation"]);
+        Assert.False((bool?)current["selection_confirmed"]);
+        Assert.False((bool?)current["document_confirmed"]);
+    }
+
+    private static void AssertInvalidSelector(ToolArgumentGuardTests.CallResult result)
+    {
+        Assert.True(result.IsError, result.Text);
+        Assert.False(result.Data!.Value<bool>("ok"));
+        Assert.Equal("INVALID_TARGET_SELECTOR", (string?)result.Data["error"]?["code"]);
+        Assert.Equal("not_started", (string?)result.Data["error"]?["target"]?["outcome"]);
+        Assert.Contains("an empty target selector is not valid", (string?)result.Data["error"]?["message"]);
+        Assert.EndsWith("The binding was not changed.", (string?)result.Data["error"]?["message"]);
+    }
+
     // ---- helpers ----
 
     private async Task<ToolArgumentGuardTests.Harness> Start()
@@ -298,6 +384,10 @@ public sealed class SwitchVerificationTests : IDisposable
     private static Task<ToolArgumentGuardTests.CallResult> Switch(ToolArgumentGuardTests.Harness rpc, int pid, bool rebind = false)
         => rpc.CallAsync("nwd_switch_target",
             new JObject { ["targetId"] = "pid:" + pid, ["rebind"] = rebind, ["verify"] = true }.ToString(Formatting.None));
+
+    /// <param name="selectorJson">The targetId value as raw JSON, so JSON null reaches the tool as sent.</param>
+    private static Task<ToolArgumentGuardTests.CallResult> SwitchRaw(ToolArgumentGuardTests.Harness rpc, string selectorJson, bool verify)
+        => rpc.CallAsync("nwd_switch_target", "{\"targetId\":" + selectorJson + ",\"verify\":" + (verify ? "true" : "false") + "}");
 
     private static async Task<JObject> Current(ToolArgumentGuardTests.Harness rpc)
     {
