@@ -16,9 +16,12 @@ public sealed class ToolAnnotationTests
 {
     private const string SendCode = "nwd_send_code";
 
+    // BW-PERM-001 Q5: a tool that deletes or overwrites existing data is destructive even when it can be undone.
+    // nwd_accept_bake_suggestion overwrites the suggestion's state (open or dismissed -> accepted) for good.
     private static readonly string[] Destructive =
     {
-        "nwd_open_file", "nwd_hide_items", "nwd_unhide_all", "nwd_run_baked_tool", "nwd_dismiss_bake_suggestion"
+        "nwd_open_file", "nwd_hide_items", "nwd_unhide_all", "nwd_run_baked_tool", "nwd_dismiss_bake_suggestion",
+        "nwd_accept_bake_suggestion"
     };
 
     internal static IReadOnlyList<Tool> ToolsFor(NwdMcpConfig config)

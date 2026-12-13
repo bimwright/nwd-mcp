@@ -20,7 +20,7 @@ Strict read-only mode is enforced with `--read-only` or `BIMWRIGHT_NWD_READ_ONLY
 
 ## Permissions and Auto Mode
 
-Every tool except `nwd_send_code` declares explicit MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). `openWorldHint` is `false` for every annotated tool except `nwd_health_check`, whose optional `check_updates=true` contacts GitHub. Destructive tools (`nwd_open_file`, `nwd_hide_items`, `nwd_unhide_all`, `nwd_run_baked_tool`, `nwd_dismiss_bake_suggestion`) always require approval in clients that honor MCP hints.
+Every tool except `nwd_send_code` declares explicit MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). `openWorldHint` is `false` for every annotated tool except `nwd_health_check`, whose optional `check_updates=true` contacts GitHub. Destructive tools (`nwd_open_file`, `nwd_hide_items`, `nwd_unhide_all`, `nwd_run_baked_tool`, `nwd_accept_bake_suggestion`, `nwd_dismiss_bake_suggestion`) always require approval in clients that honor MCP hints. A tool that deletes or overwrites existing data is marked destructive even when the change can be undone.
 
 For Claude Code auto mode, add the exact 25 read-only tools below to `permissions.allow` in `.claude/settings.json` (replace `nwd-mcp` if your MCP entry uses another name):
 

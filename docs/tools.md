@@ -113,7 +113,7 @@ Both tools change transient UI selection state rather than the saved model, so t
 | Tool | Read-only | Purpose |
 |---|---:|---|
 | `nwd_run_baked_tool` | No | Run an accepted compiled baked tool by name with parameters (destructive; supports `output=file`) |
-| `nwd_accept_bake_suggestion` | No | Validate, compile, register, and deploy a suggested tool into ToolBaker |
+| `nwd_accept_bake_suggestion` | No | Validate, compile, register, and deploy a suggested tool into ToolBaker; the suggestion is marked accepted for good (destructive) |
 | `nwd_dismiss_bake_suggestion` | No | Snooze an active bake suggestion for 30 days (destructive) |
 
 For ToolBaker compiler policy and dispatch rules, see [docs/toolbaker.md](toolbaker.md). For response budgets and `output=file` spill formats, see [docs/configuration.md](configuration.md).

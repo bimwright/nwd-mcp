@@ -67,7 +67,7 @@ public sealed class ToolBakerWriteTools
         }
     }
 
-    [McpServerTool(Name = "nwd_accept_bake_suggestion", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), Description("Accept a suggested workflow to compile it into a verified baked tool.")]
+    [McpServerTool(Name = "nwd_accept_bake_suggestion", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), Description("Accept a suggested workflow to compile it into a verified baked tool. Marks the suggestion accepted, so it leaves nwd_list_bake_suggestions for good and cannot be accepted or dismissed again; no tool undoes this. A name an existing baked tool already uses is refused.")]
     public async Task<string> AcceptBakeSuggestion(string suggestionId, string desiredName, CancellationToken ct)
     {
         if (!_config.EnableToolBaker)
