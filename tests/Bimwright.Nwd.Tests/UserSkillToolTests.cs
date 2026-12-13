@@ -142,6 +142,49 @@ public sealed class UserSkillToolTests : IDisposable
         Assert.Contains("required_toolsets", Store().Save("my-skill", "Desc.", "---\nname: my-skill\nrequired_toolsets: [query]\n---\n# Body", true).Error);
     }
 
+    // R4-03#1: required_toolsets-only pasted frontmatter is refused without writing anything; on-disk SKILL.md
+    // declaring required_toolsets is not served; plain Markdown horizontal rules are preserved unchanged.
+    [Fact]
+    public void Q9_required_toolsets_only_frontmatter_is_refused_and_plain_horizontal_rule_is_preserved()
+    {
+        using var plugin = new FakePlugin();
+        var meta = new MetaTools(plugin.Client);
+
+        foreach (var pasted in new[] { "---\nrequired_toolsets: query\n---\n# Body", "---\nrequired_toolsets:\n  - query\n---\n# Body" })
+        {
+            var (saved, _, error) = Store().Save("rt-only", "Desc.", pasted, false);
+            Assert.Null(saved);
+            Assert.StartsWith("INVALID_ARGUMENT:", error);
+            Assert.Contains("required_toolsets", error);
+            Assert.False(File.Exists(SkillFile("rt-only")));
+
+            var toolReply = JObject.Parse(meta.SaveSkill("rt-only", "Desc.", pasted, false));
+            Assert.False((bool?)toolReply["ok"]);
+            Assert.Equal("INVALID_ARGUMENT", (string?)toolReply["error"]?["code"]);
+            Assert.False(Directory.Exists(plugin.Config.SkillDirectory));
+        }
+
+        // Manually placed SKILL.md with required_toolsets in frontmatter is skipped by ListAll / TryFindByUri.
+        Store().Save("valid-skill", "Valid.", "# Valid body", false);
+        var manualDir = Path.Combine(_dir, "manual-rt");
+        Directory.CreateDirectory(manualDir);
+        File.WriteAllText(Path.Combine(manualDir, "SKILL.md"),
+            "---\nname: manual-rt\ndescription: \"Manual skill.\"\nrequired_toolsets: query\n---\n\n# Body\n");
+        var listed = Store().ListAll();
+        Assert.Single(listed);
+        Assert.Equal("valid-skill", listed[0].Name);
+        Assert.False(Store().TryFindByUri("skill://manual-rt/SKILL.md", out _));
+
+        // Plain Markdown horizontal rule at the start of content is accepted unchanged.
+        var (hrSingle, _, hrSingleError) = Store().Save("hr-single", "Desc.", "---\n\n# Heading", false);
+        Assert.Null(hrSingleError);
+        Assert.Equal("---\n\n# Heading", hrSingle!.Body);
+
+        var (hrPair, _, hrPairError) = Store().Save("hr-pair", "Desc.", "---\n\n# First\n\n---\n\n# Second", false);
+        Assert.Null(hrPairError);
+        Assert.Equal("---\n\n# First\n\n---\n\n# Second", hrPair!.Body);
+    }
+
     // Q9 9.3: the served text starts with a notice that the skill is user-saved, not bimwright guidance.
     [Fact]
     public void Q9_served_user_skill_is_marked_and_listed_after_validation()

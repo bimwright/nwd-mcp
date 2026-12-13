@@ -225,8 +225,9 @@ internal sealed class UserSkillStore
             if (text.IndexOf('\0') >= 0 || !text.StartsWith("---\n", StringComparison.Ordinal)) return false;
             var close = text.IndexOf("\n---\n", 4, StringComparison.Ordinal);
             if (close < 0) return false;
-            ReadFrontmatter(text.Substring(4, close - 4), out var declaredName, out var declaredDescription);
+            ReadFrontmatter(text.Substring(4, close - 4), out var declaredName, out var declaredDescription, out var declaredToolsets);
             if (!string.IsNullOrEmpty(declaredName) && !string.Equals(declaredName, name, StringComparison.OrdinalIgnoreCase)) return false;
+            if (declaredToolsets != null) return false;
             var description = SingleLine(declaredDescription);
             var body = text.Substring(close + 5).Trim();
             if (description.Length == 0 || description.Length > MaxDescriptionLength || body.Length == 0) return false;
@@ -238,8 +239,9 @@ internal sealed class UserSkillStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return false; }
     }
 
-    // Content pasted from a SKILL.md may start with its own frontmatter: strip it when it sets name or description
-    // (rvt-mcp). A different name is refused; a key nwd-mcp does not store (such as required_toolsets) is refused, never dropped.
+    // Content pasted from a SKILL.md may start with its own frontmatter: strip it when it sets name, description
+    // or required_toolsets (rvt-mcp / ipt-mcp parity). A different name is refused; a key nwd-mcp does not store
+    // (such as required_toolsets) is refused, never dropped.
     private static bool TryStripPastedFrontmatter(string text, string name, out string body, out string? error)
     {
         body = text;
@@ -248,13 +250,13 @@ internal sealed class UserSkillStore
         var close = text.IndexOf("\n---\n", 4, StringComparison.Ordinal);
         if (close < 0) return true;
         var header = text.Substring(4, close - 4);
-        if (!ReadFrontmatter(header, out var declaredName, out _)) return true;
+        if (!ReadFrontmatter(header, out var declaredName, out _, out var declaredToolsets)) return true;
         if (!string.IsNullOrEmpty(declaredName) && !string.Equals(declaredName, name, StringComparison.OrdinalIgnoreCase))
         {
             error = "INVALID_ARGUMENT: the name in the content's frontmatter does not match name. Remove the frontmatter or use the same name.";
             return false;
         }
-        if (header.Split('\n').Any(line => Regex.IsMatch(line.Trim(), @"\Arequired_toolsets\s*:", RegexOptions.IgnoreCase)))
+        if (declaredToolsets != null)
         {
             error = "INVALID_ARGUMENT: nwd-mcp user skills do not store required_toolsets. Remove it from the content's frontmatter.";
             return false;
@@ -263,11 +265,12 @@ internal sealed class UserSkillStore
         return true;
     }
 
-    /// <summary>Reads name and description from a frontmatter block; true when either is present.</summary>
-    private static bool ReadFrontmatter(string header, out string? name, out string? description)
+    /// <summary>Reads name, description and required_toolsets from a frontmatter block; true when any of them is present.</summary>
+    private static bool ReadFrontmatter(string header, out string? name, out string? description, out string? requiredToolsets)
     {
         name = null;
         description = null;
+        requiredToolsets = null;
         var found = false;
         foreach (var raw in header.Split('\n'))
         {
@@ -278,6 +281,7 @@ internal sealed class UserSkillStore
             var value = Unquote(line.Substring(colon + 1).Trim());
             if (string.Equals(key, "name", StringComparison.OrdinalIgnoreCase)) { name = value; found = true; }
             else if (string.Equals(key, "description", StringComparison.OrdinalIgnoreCase)) { description = value; found = true; }
+            else if (string.Equals(key, "required_toolsets", StringComparison.OrdinalIgnoreCase)) { requiredToolsets = value; found = true; }
         }
         return found;
     }
