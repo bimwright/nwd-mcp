@@ -10,6 +10,7 @@ MCP SDK 2.4.1, the family installer contract (BW-INSTALL-001), and the security 
 
 - Update `ModelContextProtocol` from `1.1.0` to `2.4.1` and `Microsoft.Extensions.Hosting` from `8.0.1` to `10.0.14` (keeping `net8.0` so all `Microsoft.Extensions.*` packages align cleanly without mixing major versions). The server now negotiates MCP `2026-07-28` (`server/discover`) while still accepting older clients (`initialize`).
 - Server instructions and every README carry a static feedback link (`https://bimwright.dev/feedback`). No tool and no network code were added.
+- Bundled MCP Skills (`ModelContextProtocol.Extensions.Skills` 2.4.1): `nwd-getting-started`, `nwd-find-and-inspect`, `nwd-review` and `nwd-change`. Each `SKILL.md` is generated from the tools that register, so `--read-only` and `--toolsets` decide which skills are served and which tools they name (`--read-only` serves the first three). `initialize` and `server/discover` advertise `io.modelcontextprotocol/skills`; the safety rules stay in the server instructions for clients without Skills. With call logging on, `skills/list`, `skills/get` and skill reads are recorded in `nwd-mcp-calls.jsonl`. No tool was added.
 
 ### Installer (BW-INSTALL-001)
 

@@ -31,6 +31,8 @@ var mcp = builder.Services
     .WithStdioServerTransport();
 mcp = ToolArgumentGuard.AddCallFilter(mcp, pluginClient, responseBudget, callLog);
 mcp = Program.RegisterToolsets(mcp, config, pluginClient.GatewayIdentity);
+// SKILL-BUNDLED: generated from the tools registered above, so a skill names only those.
+mcp = NwdSkills.Register(mcp, config);
 
 await builder.Build().RunAsync();
 return 0;

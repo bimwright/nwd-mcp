@@ -34,7 +34,7 @@
 | Local transport | Loopback TCP NDJSON across all years (2022-2027), 32-byte token-authenticated |
 | Tool surface | 35 typed tools across 13 toolsets (all on by default), plus C# scripting and ToolBaker |
 | Safety controls | `--read-only` mode (25 read-only tools), PID/document pinning, `HOST_BUSY` protection |
-| MCP protocol | MCP stdio (ModelContextProtocol SDK 2.4.1, MCP 2026-07-28, explicit permission annotations, response budgets) |
+| MCP protocol | MCP stdio (ModelContextProtocol SDK 2.4.1, MCP 2026-07-28, bundled MCP Skills, explicit permission annotations, response budgets) |
 | License | Apache-2.0 |
 
 ## Capabilities

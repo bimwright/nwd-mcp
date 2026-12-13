@@ -61,6 +61,8 @@
 
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol" Version="2.4.1" />
+    <!-- SKILL-BUNDLED (BW-MCP-UPGRADE-001): bundled MCP Skills; the package pins ModelContextProtocol [2.4.1]. -->
+    <PackageReference Include="ModelContextProtocol.Extensions.Skills" Version="2.4.1" />
     <!-- SDK-NWD-PACKAGES: 10.0.14 matches the Microsoft.Extensions.* abstractions that ModelContextProtocol 2.4 pulls in on net8.0. -->
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.14" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.34" />
