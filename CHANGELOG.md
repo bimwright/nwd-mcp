@@ -43,6 +43,7 @@ Synchronized with the `rvt-mcp v2.5.3` hardening.
 - `nwd_open_file` and `nwd_import_model` accept only `.nwd`, `.nwf`, `.nwc` and the CAD and scan types the Navisworks help lists, and refuse `.txt` and `.asc` (Navisworks reads them as ASCII laser scans; a plain text file left a dialog open and the call waiting 5 minutes). Other types return `INVALID_ARGUMENT` with the accepted list.
 - `nwd_open_file` and `nwd_import_model` refuse an empty (0-byte) file with `INVALID_ARGUMENT` before Navisworks reads it. Their descriptions say that a file Navisworks cannot read can leave a dialog open (seen with a text file: the call waited its full 5 minutes).
 - Add update-notice window with release notes, smooth scrollbar, and a 30-minute cooldown check when opening History or Status ([#20](https://github.com/bimwright/nwd-mcp/pull/20)).
+- A toast card that slides to another corner now always stops in its place. When the last frames of the slide were not drawn (for example while Navisworks was busy), the card stayed where the last drawn frame left it until the next update moved it. Same fix as bimwright/rvt-mcp#136.
 
 ### Start-up settings
 
@@ -73,6 +74,7 @@ Synchronized with the `rvt-mcp v2.5.3` hardening.
 - Tool descriptions say what the tools do: `nwd_list_sets` and `nwd_list_viewpoints` include nested folders, `nwd_execute_search_set` also takes a selection set, `nwd_list_recent_files` clamps `limit` to 1-50, property values are text (`Boolean:False` for a typed value), and `nwd_list_bake_suggestions` does not create suggestions yet because this version records no tool usage. `docs/tools.md` and `docs/toolbaker.md` match.
 - `nwd_find_items` and `nwd_select_items_by_search` accept one filter object or a non-empty array of filter objects; anything else returns `INVALID_ARGUMENT` before anything is sent to Navisworks. A string, a list with non-objects or an empty list used to search with no condition: `find_items` returned nothing and `select_items_by_search` cleared the selection.
 - **Behavior change:** a filter key other than `category`, `property`, `operator` and `value` returns `INVALID_ARGUMENT` and names the right key when only the case differs (`Value`). Unknown keys used to be ignored, so `{"op":"equals",...}` searched with `contains`.
+- Task reports are no longer lost when the report file is briefly held open by another reader: replacing the report file now retries up to five times on a transient sharing or access error.
 
 ### Call log
 
