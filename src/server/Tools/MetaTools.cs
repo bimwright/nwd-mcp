@@ -117,8 +117,7 @@ public sealed class MetaTools
     {
         try
         {
-            var json = _client.SwitchTarget(targetId, rebind);
-            if (verify) await _client.ConfirmDocumentAsync(ct);
+            var json = verify ? await _client.SwitchTargetVerifiedAsync(targetId, rebind, ct) : _client.SwitchTarget(targetId, rebind);
             var state = _client.CurrentTargetState();
             json["binding"] = state; // read after verify, so it agrees with the fields below (FC-DOC-03)
             json["document_confirmed"] = state["document_confirmed"]?.DeepClone();
@@ -133,7 +132,8 @@ public sealed class MetaTools
             return new JObject
             {
                 ["ok"] = false,
-                ["error"] = new JObject { ["code"] = ex.Code, ["message"] = ex.Message, ["target"] = ex.Target }
+                ["error"] = new JObject { ["code"] = ex.Code, ["message"] = ex.Message, ["target"] = ex.Target },
+                ["binding"] = _client.CurrentTargetState()   // a refused switch changed nothing (FC-TGT-01)
             }.ToString(Formatting.None);
         }
     }

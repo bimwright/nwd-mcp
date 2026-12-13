@@ -393,9 +393,9 @@ public sealed class ToolArgumentGuardTests
             => _handler(request, cancellationToken);
     }
 
-    private sealed record CallResult(string Raw, bool IsError, string Text, JObject? Data);
+    internal sealed record CallResult(string Raw, bool IsError, string Text, JObject? Data);
 
-    private sealed class Harness : IAsyncDisposable
+    internal sealed class Harness : IAsyncDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "nwd-bw-args-" + Guid.NewGuid().ToString("N"));
         private readonly CancellationTokenSource _deadline = new(TimeSpan.FromSeconds(20));
@@ -404,18 +404,29 @@ public sealed class ToolArgumentGuardTests
         private StreamReader? _reader;
         private IHost? _host;
         private int _nextId = 10;
+        private FakePlugin? _plugin;
 
-        public FakePlugin Plugin { get; } = new();
+        /// <summary>The loopback plug-in behind the gateway, unless the caller started it with its own client.</summary>
+        public FakePlugin Plugin => _plugin ??= new FakePlugin();
 
-        public static async Task<Harness> StartAsync(bool enableCallLog = false, IEnumerable<McpServerTool>? extraTools = null)
+        /// <param name="client">A gateway client of the caller's own fake instances, with its <paramref name="config"/>; default: <see cref="Plugin"/>.</param>
+        public static async Task<Harness> StartAsync(bool enableCallLog = false, IEnumerable<McpServerTool>? extraTools = null,
+            PluginClient? client = null, NwdMcpConfig? config = null)
         {
             var h = new Harness();
-            await h.InitAsync(enableCallLog, extraTools);
+            await h.InitAsync(enableCallLog, extraTools, client, config);
             return h;
         }
 
-        private async Task InitAsync(bool enableCallLog, IEnumerable<McpServerTool>? extraTools)
+        private async Task InitAsync(bool enableCallLog, IEnumerable<McpServerTool>? extraTools, PluginClient? client, NwdMcpConfig? config)
         {
+            if (client is null)
+            {
+                client = Plugin.Client;
+                config = Plugin.Config;
+            }
+            else if (config is null)
+                throw new ArgumentNullException(nameof(config), "A caller's client needs its config.");
             Directory.CreateDirectory(_root);
             NwdCallLog.DirectoryOverride = _root;
 
@@ -426,23 +437,23 @@ public sealed class ToolArgumentGuardTests
 
             var builder = Host.CreateApplicationBuilder();
             builder.Logging.ClearProviders();
-            builder.Services.AddSingleton(Plugin.Config);
+            builder.Services.AddSingleton(config);
             builder.Services.AddSingleton<ServerState>();
-            builder.Services.AddSingleton(Plugin.Client);
+            builder.Services.AddSingleton(client);
 
             var responseBudget = ResponseBudget.CreateDefault(
                 new ResponseSpillWriter(Path.Combine(_root, "spill")),
-                ResponseSizePolicy.Limits.From(Plugin.Config));
+                ResponseSizePolicy.Limits.From(config));
             var callLog = new ToolCallLog(enableCallLog);
 
             var mcp = builder.Services
                 .AddMcpServer(Program.ConfigureMcpServerOptions)
                 .WithStreamServerTransport(_input, _input);
-            mcp = ToolArgumentGuard.AddCallFilter(mcp, Plugin.Client, responseBudget, callLog);
+            mcp = ToolArgumentGuard.AddCallFilter(mcp, client, responseBudget, callLog);
             mcp = Program.RegisterToolsets(
                 mcp,
                 Program.ResolveToolTypesForRegistration(new NwdMcpConfig { Toolsets = new() { "all" }, EnableSendCode = true }),
-                Plugin.Client.GatewayIdentity,
+                client.GatewayIdentity,
                 readOnly: false);
             if (extraTools != null)
                 mcp.WithTools(extraTools);
@@ -519,7 +530,7 @@ public sealed class ToolArgumentGuardTests
             {
                 _input?.Dispose();
                 _deadline.Dispose();
-                Plugin.Dispose();
+                _plugin?.Dispose();
                 NwdCallLog.DirectoryOverride = null;
                 if (Directory.Exists(_root))
                     try { Directory.Delete(_root, true); } catch { }

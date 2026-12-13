@@ -327,6 +327,60 @@ public sealed class TargetBindingTests
         Assert.Equal("navis-2025-10", (string?)binding.Snapshot()["bound_target_id"]);
     }
 
+    // ---- nwd_switch_target(verify=true): the binding moves only once the document is confirmed (FC-TGT-01) ----
+
+    private static void Verified(TargetBinding binding, string selector, string documentId, bool rebind = false)
+    {
+        var probe = binding.PrepareSwitch(selector, rebind);
+        binding.CompleteSwitch(selector, rebind, probe, documentId, documentId + ".nwd");
+    }
+
+    [Fact]
+    public void FC_TGT_01_PreparingAVerifiedSwitchChangesNothingAndItsProbeCarriesNoConfirmedDocument()
+    {
+        Host(10); Host(11);
+        var binding = Binding();
+        Verified(binding, "pid:10", "doc-a");
+        var before = binding.Snapshot();
+
+        var probe = binding.PrepareSwitch("pid:11", rebind: true);
+
+        Assert.True(probe.Probe);
+        Assert.Equal("navis-2025-11", probe.Descriptor.TargetId);
+        Assert.Null(binding.PinnedDocument(probe));
+        Assert.True(JToken.DeepEquals(before, binding.Snapshot()));
+        Assert.Equal("doc-a", binding.PinnedDocument(binding.Capture(1))?.Id);
+    }
+
+    [Fact]
+    public void FC_TGT_03_AVerifiedSwitchFollowsTheRebindRule()
+    {
+        Host(10); Host(11);
+        var binding = Binding();
+        Verified(binding, "pid:10", "doc-a");
+
+        Refused(() => binding.PrepareSwitch("pid:11", rebind: false), "TARGET_REBIND_REQUIRED");
+
+        Assert.Equal("navis-2025-10", (string?)binding.Snapshot()["bound_target_id"]);
+        Assert.Equal("doc-a", (string?)binding.Snapshot()["confirmed_document_id"]);
+    }
+
+    [Fact]
+    public void FC_TGT_01_ABindingThatMovedWhileVerifyingIsNotReplaced()
+    {
+        Host(10); Host(11); Host(12);
+        var binding = Binding();
+        Verified(binding, "pid:10", "doc-a");
+        var probe = binding.PrepareSwitch("pid:11", rebind: true);
+        binding.Switch("pid:12", rebind: true);   // the agent moved the binding meanwhile
+        var moved = binding.Snapshot();
+
+        var ex = Refused(() => binding.CompleteSwitch("pid:11", true, probe, "doc-b", "doc-b.nwd"), "TARGET_CHANGED");
+
+        Assert.Contains("The binding was not changed by this call", ex.Message);
+        Assert.True(JToken.DeepEquals(moved, binding.Snapshot()));
+    }
+
     [Fact]
     public void SwitchToUnknownInstanceIsNoTargetAndKeepsTheBinding()
     {

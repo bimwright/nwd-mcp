@@ -136,13 +136,26 @@ public sealed class PluginClient
         => target.Capabilities?.Contains(DocumentTargetPolicy.Protocol, StringComparer.Ordinal) == true;
 
     /// <summary>
-    /// nwd_switch_target(verify=true): reads the document open in the bound Navisworks now and confirms it for writes.
-    /// Runs right after the switch, so it pins the new binding generation rather than the tool call's.
+    /// nwd_switch_target(verify=true): reads the document open in the instance the selector names, then binds that
+    /// instance and confirms the document for writes in one step (FC-DOC-02). The binding moves only once the document
+    /// is confirmed: when the instance cannot be reached or its document cannot be read, the binding, its confirmed
+    /// document and its generation stay as they were (FC-TGT-01) and the refusal says so.
     /// </summary>
-    internal async Task<(string Id, string? Title)> ConfirmDocumentAsync(CancellationToken ct)
+    internal async Task<JObject> SwitchTargetVerifiedAsync(string? selector, bool rebind, CancellationToken ct)
     {
-        using var scope = TargetCallContext.Begin(_binding.Generation);
-        var (result, call) = await ExchangeAsync("health_check", new JObject(), _config.TimeoutMs, ct);
+        var probe = _binding.PrepareSwitch(selector, rebind);
+        (string Id, string? Title) document;
+        try { document = await ReadDocumentAsync(probe, ct); }
+        catch (NwdGatewayException ex) { throw _binding.NotSwitched(probe, ex); }
+        return _binding.CompleteSwitch(selector, rebind, probe, document.Id, document.Title);
+    }
+
+    /// <summary>The document open in <paramref name="probe"/>'s instance now, read with one health check.</summary>
+    private async Task<(string Id, string? Title)> ReadDocumentAsync(TargetCall probe, CancellationToken ct)
+    {
+        // Its own call state, so a refusal of this read is not recorded as the outcome of the tool call.
+        using var scope = TargetCallContext.Begin(probe.Generation);
+        var (result, call) = await ExchangeAsync("health_check", new JObject(), _config.TimeoutMs, ct, probe);
         if (!result.Ok) throw PluginFailure(result);
         // FC-BUSY-05: health answered without the UI thread carries no document id; nothing was confirmed.
         if (result.Data is JObject health && health["host_busy"] is JValue { Type: JTokenType.Boolean } busy && (bool)busy)
@@ -151,11 +164,7 @@ public sealed class PluginClient
                 "Ask the user to finish or close what is open in Navisworks, then call nwd_switch_target(\"pid:<n>\", verify=true) again.");
         if (!SupportsDocumentTarget(call.Descriptor) || string.IsNullOrEmpty(result.Meta?.DocumentId))
             throw PairingRequired(call.Descriptor, "verify");
-        var id = result.Meta!.DocumentId!;
-        if (!_binding.PinDocument(call, id, result.Meta.DocumentTitle))
-            throw new NwdGatewayException("TARGET_CHANGED",
-                $"The binding changed while {call.Descriptor.TargetId} was being verified; call nwd_switch_target again.");
-        return (id, result.Meta.DocumentTitle);
+        return (result.Meta!.DocumentId!, result.Meta.DocumentTitle);
     }
 
     /// <summary>
@@ -253,7 +262,9 @@ public sealed class PluginClient
         }
     }
 
-    private async Task<(NwdCommandResult Result, TargetCall Call)> ExchangeAsync(string command, object parameters, int timeoutMs, CancellationToken ct)
+    /// <param name="probe">The verification read of nwd_switch_target(verify=true): sent to that instance, not to the binding.</param>
+    private async Task<(NwdCommandResult Result, TargetCall Call)> ExchangeAsync(string command, object parameters, int timeoutMs, CancellationToken ct,
+        TargetCall? probe = null)
     {
         ct.ThrowIfCancellationRequested();
         if (_config.TimeoutMs <= 0 || timeoutMs <= 0)
@@ -263,7 +274,7 @@ public sealed class PluginClient
         EnforceLocalPolicy(command);
         var wait = Math.Max(timeoutMs, _config.TimeoutMs);
         var context = TargetCallContext.Value;
-        var call = Track(() => _binding.Capture(context?.PinnedGeneration));
+        var call = probe ?? Track(() => _binding.Capture(context?.PinnedGeneration));
         var target = call.Descriptor;
         var pinned = GateWrite(command, call);
         var clientName = ClientName;
@@ -309,14 +320,18 @@ public sealed class PluginClient
         using var stream = client.GetStream();
         using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         requestTimeout.CancelAfter(wait);
-        Track(() => { _binding.Validate(call); return call; });
+        if (probe is null) Track(() => { _binding.Validate(call); return call; });
         string response;
         try
         {
             await stream.WriteAsync(requestBytes, requestTimeout.Token);
             // Written: a first selection becomes the binding, and this tool call stays pinned to it (§6.4, §6.6).
-            _binding.Commit(call);
-            if (context is { PinnedGeneration: 0 }) context.PinnedGeneration = _binding.Generation;
+            // A verification read binds nothing; the switch completes only once it is answered.
+            if (probe is null)
+            {
+                _binding.Commit(call);
+                if (context is { PinnedGeneration: 0 }) context.PinnedGeneration = _binding.Generation;
+            }
             response = await ReadResponse(stream, _config.MaxResponseBytes, requestTimeout.Token);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }

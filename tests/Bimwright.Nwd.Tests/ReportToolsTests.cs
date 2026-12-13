@@ -115,8 +115,7 @@ public sealed class ReportToolsTests
         var config = plugin.Config;
         config.Toolsets = new() { "view", "view_write" };
         var client = new PluginClient(config);
-        client.SwitchTarget("pid:" + Environment.ProcessId);
-        await Task.Run(() => client.ConfirmDocumentAsync(Ct));
+        await Task.Run(() => client.SwitchTargetVerifiedAsync("pid:" + Environment.ProcessId, rebind: false, Ct));
         var text = await new ViewWriteTools(client).SaveViewpoint("v1", Ct);
         Assert.DoesNotContain("_report", text);
     }

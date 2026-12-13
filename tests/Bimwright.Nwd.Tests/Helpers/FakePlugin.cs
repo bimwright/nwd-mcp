@@ -56,9 +56,8 @@ internal sealed class FakePlugin : IDisposable
         _ = Task.Run(AcceptLoop);
         if (documentTarget && confirmed)
         {
-            Client.SwitchTarget("pid:" + pid);
             // Off the xUnit sync context: blocking on it from a constructor can starve its threads.
-            Task.Run(() => Client.ConfirmDocumentAsync(CancellationToken.None)).GetAwaiter().GetResult();
+            Task.Run(() => Client.SwitchTargetVerifiedAsync("pid:" + pid, rebind: false, CancellationToken.None)).GetAwaiter().GetResult();
             Received.Clear();
         }
     }

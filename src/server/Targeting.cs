@@ -89,8 +89,8 @@ internal sealed class TargetSelector
 /// <summary>The resolved instance one wire command is sent to, and the binding generation it belongs to.</summary>
 internal sealed class TargetCall
 {
-    public TargetCall(TargetDescriptor descriptor, long generation, bool tentative = false)
-    { Descriptor = descriptor; Generation = generation; Tentative = tentative; }
+    public TargetCall(TargetDescriptor descriptor, long generation, bool tentative = false, bool probe = false)
+    { Descriptor = descriptor; Generation = generation; Tentative = tentative; Probe = probe; }
     public TargetDescriptor Descriptor { get; }
     public long Generation { get; }
 
@@ -99,6 +99,13 @@ internal sealed class TargetCall
     /// the request bytes are written (<see cref="TargetBinding.Commit"/>). A failed connect keeps state <c>none</c>.
     /// </summary>
     public bool Tentative { get; }
+
+    /// <summary>
+    /// The verification read of nwd_switch_target(verify=true) (<see cref="TargetBinding.PrepareSwitch"/>): sent to the
+    /// instance the switch names before the binding moves, never committed, and it carries no confirmed document.
+    /// <see cref="Generation"/> is the binding generation it was prepared under.
+    /// </summary>
+    public bool Probe { get; }
 }
 
 /// <summary>
@@ -268,50 +275,115 @@ internal sealed class TargetBinding
     {
         lock (_gate)
         {
-            if (!TargetSelector.TryParse(raw, out var selector, out var error))
-                throw Refusal("INVALID_TARGET_SELECTOR", error! + " The binding was not changed.", Live(), recommended: "nwd_list_available_targets");
-            var live = Live();
-            var matches = live.Where(selector.Matches).ToList();
-            if (matches.Count == 0)
-                throw NoTarget($"No live Navisworks Manage instance matches '{selector.Text}'. The binding was not changed.", live,
-                    recommended: "nwd_list_available_targets");
-            if (matches.Count > 1)
-                throw Refusal("AMBIGUOUS_TARGET", $"{matches.Count} instances match '{selector.Text}'. Pin one explicitly with pid:<n> or id:<target_id>. The binding was not changed.", matches,
-                    recommended: SwitchTool);
+            var (selector, candidate) = Resolve(raw, rebind);
+            return Apply(selector, candidate);
+        }
+    }
 
-            var candidate = matches[0];
-            var previous = _bound is null ? null : Brief(_bound);
-            if (_bound != null && SameInstance(_bound, _observedStart, candidate))
+    /// <summary>
+    /// nwd_switch_target(verify=true), step 1 (FC-TGT-01): the instance the switch would bind, under the same rules as
+    /// <see cref="Switch"/>, without changing the binding. Only the verification read is sent to it.
+    /// </summary>
+    public TargetCall PrepareSwitch(string? raw, bool rebind)
+    {
+        lock (_gate)
+            return new TargetCall(Resolve(raw, rebind).Candidate, _generation, probe: true);
+    }
+
+    /// <summary>
+    /// Step 2, once the open document of <paramref name="probe"/>'s instance was read: binds that instance and confirms
+    /// the document in one step (FC-DOC-02). If the binding moved while it was being verified, nothing changes.
+    /// </summary>
+    public JObject CompleteSwitch(string? raw, bool rebind, TargetCall probe, string documentId, string? title)
+    {
+        lock (_gate)
+        {
+            var (selector, candidate) = Resolve(raw, rebind);
+            var probed = probe.Descriptor;
+            if (probe.Generation != _generation || !SameInstance(probed, probed.ObservedStartUtc ?? probed.ProcessStartUtc, candidate))
+                throw Refusal("TARGET_CHANGED", $"The binding moved while {probed.TargetId} was being verified. The binding was not changed by this call; call {SwitchTool} again.",
+                    Live(), recommended: SwitchTool);
+            var result = Apply(selector, candidate);
+            _documentId = documentId;
+            _documentTitle = title;
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// The refusal for a verification of <paramref name="probe"/> that failed: the binding did not move (FC-TGT-01), and the
+    /// message and target payload say so (<c>previous</c> is the binding kept, <c>current</c> the instance not bound).
+    /// </summary>
+    public NwdGatewayException NotSwitched(TargetCall probe, NwdGatewayException failure)
+    {
+        lock (_gate)
+        {
+            var text = failure.Message.TrimEnd();
+            var message = (text.EndsWith(".", StringComparison.Ordinal) ? text : text + ".") + " The binding was not changed.";
+            var target = (JObject?)failure.Target?.DeepClone();
+            if (target != null)
             {
-                _selector = selector;
-                _confirmed = true;
-                _bound = candidate;
-                _state = "bound";
-                return SwitchResult(previous);
+                target["previous"] = _bound is null ? null : Brief(_bound);
+                target["current"] = Brief(probe.Descriptor);
+                target["next_step"] = message;
             }
-            if (_bound != null && !selector.IsExplicit)
-                throw Refusal("TARGET_REBIND_REQUIRED", $"An automatic or year selector cannot move an existing binding ({Identity(_bound)}) to another instance ({Identity(candidate)}). Inspect that instance, then select it with {SwitchTool}(\"pid:{candidate.ProcessIdNormalized}\"). The binding was not changed.",
-                    matches, recommended: SwitchTool);
-            if (_state == "bound" && _confirmed && !rebind && !IsDead(_bound!))
-                throw Refusal("TARGET_REBIND_REQUIRED", $"The current Navisworks ({Identity(_bound!)}) is still live and was confirmed with {SwitchTool}. Only if you intend to leave it, call {SwitchTool}(\"{selector.Text}\", rebind=true). The binding was not changed.",
-                    matches, recommended: SwitchTool);
+            return new NwdGatewayException(failure.Code, message) { Target = target };
+        }
+    }
 
-            Bind(candidate, selector, confirmed: true);
-            _lastSwitch = new JObject
-            {
-                ["from"] = previous?["target_id"],
-                ["to"] = candidate.TargetId,
-                ["at_utc"] = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture)
-            };
+    // The rules of nwd_switch_target (FC-TGT-03); a refusal changes nothing.
+    private (TargetSelector Selector, TargetDescriptor Candidate) Resolve(string? raw, bool rebind)
+    {
+        if (!TargetSelector.TryParse(raw, out var selector, out var error))
+            throw Refusal("INVALID_TARGET_SELECTOR", error! + " The binding was not changed.", Live(), recommended: "nwd_list_available_targets");
+        var live = Live();
+        var matches = live.Where(selector.Matches).ToList();
+        if (matches.Count == 0)
+            throw NoTarget($"No live Navisworks Manage instance matches '{selector.Text}'. The binding was not changed.", live,
+                recommended: "nwd_list_available_targets");
+        if (matches.Count > 1)
+            throw Refusal("AMBIGUOUS_TARGET", $"{matches.Count} instances match '{selector.Text}'. Pin one explicitly with pid:<n> or id:<target_id>. The binding was not changed.", matches,
+                recommended: SwitchTool);
+
+        var candidate = matches[0];
+        if (_bound != null && SameInstance(_bound, _observedStart, candidate))
+            return (selector, candidate);
+        if (_bound != null && !selector.IsExplicit)
+            throw Refusal("TARGET_REBIND_REQUIRED", $"An automatic or year selector cannot move an existing binding ({Identity(_bound)}) to another instance ({Identity(candidate)}). Inspect that instance, then select it with {SwitchTool}(\"pid:{candidate.ProcessIdNormalized}\"). The binding was not changed.",
+                matches, recommended: SwitchTool);
+        if (_state == "bound" && _confirmed && !rebind && !IsDead(_bound!))
+            throw Refusal("TARGET_REBIND_REQUIRED", $"The current Navisworks ({Identity(_bound!)}) is still live and was confirmed with {SwitchTool}. Only if you intend to leave it, call {SwitchTool}(\"{selector.Text}\", rebind=true). The binding was not changed.",
+                matches, recommended: SwitchTool);
+        return (selector, candidate);
+    }
+
+    private JObject Apply(TargetSelector selector, TargetDescriptor candidate)
+    {
+        var previous = _bound is null ? null : Brief(_bound);
+        if (_bound != null && SameInstance(_bound, _observedStart, candidate))
+        {
+            _selector = selector;
+            _confirmed = true;
+            _bound = candidate;
+            _state = "bound";
             return SwitchResult(previous);
         }
+
+        Bind(candidate, selector, confirmed: true);
+        _lastSwitch = new JObject
+        {
+            ["from"] = previous?["target_id"],
+            ["to"] = candidate.TargetId,
+            ["at_utc"] = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture)
+        };
+        return SwitchResult(previous);
     }
 
     /// <summary>The confirmed document of the binding <paramref name="call"/> was captured under, or null.</summary>
     public (string Id, string? Title)? PinnedDocument(TargetCall call)
     {
         lock (_gate)
-            return call.Generation == _generation && _state == "bound" && _documentId is { } id ? (id, _documentTitle) : null;
+            return !call.Probe && call.Generation == _generation && _state == "bound" && _documentId is { } id ? (id, _documentTitle) : null;
     }
 
     /// <summary>Pins the document writes must run on; ignored when the binding moved since <paramref name="call"/>.</summary>
