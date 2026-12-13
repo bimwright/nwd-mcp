@@ -49,6 +49,7 @@ For Claude Code auto mode, add the exact 25 read-only tools below to `permission
       "mcp__nwd-mcp__nwd_list_available_targets",
       "mcp__nwd-mcp__nwd_list_bake_suggestions",
       "mcp__nwd-mcp__nwd_list_baked_tools",
+      "mcp__nwd-mcp__nwd_list_code_modules",
       "mcp__nwd-mcp__nwd_list_recent_files",
       "mcp__nwd-mcp__nwd_list_sets",
       "mcp__nwd-mcp__nwd_list_viewpoints",
@@ -68,6 +69,8 @@ Do **not** allow `mcp__nwd-mcp__*`: the wildcard also approves `nwd_send_code` a
 
 - **Server switches:** `--disable-send-code` (`BIMWRIGHT_NWD_ENABLE_SEND_CODE=0`), `--disable-toolbaker` (`BIMWRIGHT_NWD_ENABLE_TOOLBAKER=0`), `--disable-adaptive-bake` (`BIMWRIGHT_NWD_ENABLE_ADAPTIVE_BAKE=0`), and `--read-only` are enforced locally and forwarded to tighten (never relax) the plug-in session.
 - **Plug-in host switches:** `BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE=0`, `BIMWRIGHT_NWD_PLUGIN_READ_ONLY=1`, `BIMWRIGHT_NWD_PLUGIN_ENABLE_TOOLBAKER=0`, and `BIMWRIGHT_NWD_PLUGIN_ENABLE_ADAPTIVE_BAKE=0` in the Navisworks process environment lock down the plug-in independently.
+- **Compile-only and code modules:** `compile_only=true` compiles and never runs the script. Saved modules (`nwd_save_code_module`) are full-trust C# like the script that loads them; their save and delete tools are removed with `--disable-send-code` and `--read-only`, and the plug-in switch also blocks the compile check of a save. A plug-in that does not advertise `send_code_v2` never receives `compile_only` or modules (`SCRIPT_INPUTS_UNSUPPORTED`, nothing sent).
+- **User skills:** `nwd_save_skill` stores Markdown guidance only. It is served marked as user-saved and does not change these rules or any permission.
 
 Navisworks transactions require `Commit()` and cannot roll back edits made before an exception. Pass variable inputs via `data` (`JToken`) rather than string interpolation, and use `result_contract="task_v1"` (`McpTaskResult.Pass` / `McpTaskResult.Fail`) for structured pass/fail receipts. On `.NET Framework 4.8`, dynamic assemblies compiled by `nwd_send_code` remain loaded until Navisworks exits; metadata references are cached across compiles and serialized return graphs are capped at depth `64` and `100,000` nodes.
 

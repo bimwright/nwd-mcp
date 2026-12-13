@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Bimwright.Nwd.Server;
+using Bimwright.Nwd.Server.CodeModules;
 using Bimwright.Nwd.Shared.Infrastructure;
 using ModelContextProtocol.Server;
 using Newtonsoft.Json;
@@ -104,6 +105,59 @@ public sealed class MetaTools
 
     private static string Error(string code, string message)
         => new JObject { ["ok"] = false, ["error"] = new JObject { ["code"] = code, ["message"] = message } }.ToString(Formatting.None);
+
+    // Q9 9.2, rvt-mcp parity (revit_list_code_modules is in meta): a read of local storage, so it stays under --read-only and with send_code off.
+    [McpServerTool(Name = "nwd_list_code_modules", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false),
+     Description("List the C# helper modules saved for nwd_send_code, without Navisworks; use it before reusing, replacing or deleting a module. " +
+                 "name_filter matches part of a name; include_code adds the source (default false); start_index is the zero-based page offset; limit is 1-500 (default 100). " +
+                 "Each module has its hash (pass it as expected_hash), description, requires, signatures, compiled_host and dependency_status (current, changed, missing, cycle or limit_exceeded). " +
+                 "Example: {\"name_filter\":\"math\",\"include_code\":true,\"limit\":10}.")]
+    public string ListCodeModules(string name_filter = "", bool include_code = false, int start_index = 0, int limit = 100)
+        => CodeModuleCore.List(_client.Config, name_filter, include_code, start_index, limit);
+
+    // Q9 9.3, rvt-mcp revit_save_skill / revit_delete_skill parity: local storage only, hidden under --read-only.
+    [McpServerTool(Name = "nwd_save_skill", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
+     Description("Save a user-defined Markdown skill to local MCP storage (%LOCALAPPDATA%\\Bimwright\\nwd-mcp\\skills\\<name>\\SKILL.md) without Navisworks. " +
+                 "It is served at once through MCP Skills (skills/list, resources/list) after the bundled skills, marked as user-saved; it never changes the server's safety rules. " +
+                 "Bundled skills cannot be overwritten. overwrite=true replaces an existing user skill. Limits: 50 skills, 96 KiB each, description 500 characters. " +
+                 "Changes local storage; Navisworks undo cannot restore it. " +
+                 "Example: {\"name\":\"clash-review-checklist\",\"description\":\"Team clash review steps.\",\"content\":\"# Clash review\\n1. List the sets.\"}.")]
+    public string SaveSkill(
+        [Description("Lowercase kebab-case skill name (1-64 chars, e.g. clash-review-checklist). Cannot match a bundled skill.")] string name,
+        [Description("Short single-line description (at most 500 characters) shown in skills/list.")] string description,
+        [Description("Markdown procedure body (at most 96 KiB UTF-8). Guidance only; server safety rules still apply.")] string content,
+        [Description("Set true to replace an existing user skill; default false refuses to overwrite.")] bool overwrite = false)
+    {
+        if (_client.Config.ReadOnly) return Error("READ_ONLY", "nwd_save_skill is disabled in read-only mode.");
+        var (skill, action, error) = new UserSkillStore(_client.Config.SkillDirectory).Save(name, description, content, overwrite);
+        if (skill == null) return SkillError(error!);
+        return new JObject
+        {
+            ["ok"] = true, ["action"] = action, ["name"] = skill.Name, ["skill"] = skill.SkillUri, ["description"] = skill.Description,
+            ["path"] = skill.FilePath, ["bytes"] = skill.SizeBytes, ["sha256"] = skill.Sha256,
+            ["updated_utc"] = skill.UpdatedUtc.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture)
+        }.ToString(Formatting.None);
+    }
+
+    [McpServerTool(Name = "nwd_delete_skill", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
+     Description("Delete a user-defined skill from local MCP storage (%LOCALAPPDATA%\\Bimwright\\nwd-mcp\\skills\\<name>) without Navisworks. " +
+                 "Bundled skills cannot be deleted. It leaves MCP Skills and resources/list at once. Changes local storage; Navisworks undo cannot restore it. " +
+                 "Example: {\"name\":\"clash-review-checklist\"}.")]
+    public string DeleteSkill(
+        [Description("User skill name (e.g. clash-review-checklist) or its URI (skill://clash-review-checklist/SKILL.md).")] string name)
+    {
+        if (_client.Config.ReadOnly) return Error("READ_ONLY", "nwd_delete_skill is disabled in read-only mode.");
+        var (deleted, error) = new UserSkillStore(_client.Config.SkillDirectory).Delete(name);
+        if (deleted == null) return SkillError(error!);
+        return new JObject { ["ok"] = true, ["deleted"] = true, ["name"] = deleted, ["skill"] = UserSkillStore.BuildSkillUri(deleted) }.ToString(Formatting.None);
+    }
+
+    /// <summary>The store's "CODE: message" text as the nwd error shape.</summary>
+    private static string SkillError(string error)
+    {
+        var colon = error.IndexOf(": ", StringComparison.Ordinal);
+        return colon > 0 ? Error(error.Substring(0, colon), error.Substring(colon + 2)) : Error("INVALID_ARGUMENT", error);
+    }
 
     [McpServerTool(Name = "nwd_switch_target", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false),
      Description("Pin the Navisworks instance every later command goes to; the binding (PID + process start) never moves on its own. targetId is a selector: pid:<n> or id:<target_id> from nwd_list_available_targets (explicit), a 4-digit year 2022..2027, or auto. With several instances of one year, pin pid:<n> at session start. AMBIGUOUS_TARGET, TARGET_LOST, TARGET_CHANGED, TARGET_UNAVAILABLE and NO_TARGET from any tool mean the command was not sent: inspect error.target.candidates, confirm the instance here with pid:<n>, then call again. A year or auto selector never moves an existing binding to another instance (TARGET_REBIND_REQUIRED); leaving a live instance confirmed here also needs rebind=true. " +

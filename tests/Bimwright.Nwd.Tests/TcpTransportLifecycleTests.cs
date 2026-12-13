@@ -16,6 +16,19 @@ public sealed class TcpTransportLifecycleTests : IDisposable
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "nwd-tcp-" + Guid.NewGuid().ToString("N"));
     public TcpTransportLifecycleTests() => Directory.CreateDirectory(_dir);
 
+    // Q9: the descriptor tells the gateway this plug-in reads compile_only and resolved_modules (send_code_v2);
+    // without it the gateway refuses both before sending (SCRIPT_INPUTS_UNSUPPORTED).
+    [Fact]
+    public void Q9_descriptor_advertises_send_code_v2_beside_document_target_v1()
+    {
+        using var server = Server();
+        server.Start(Handlers());
+
+        var descriptor = JObject.Parse(File.ReadAllText(Assert.Single(Directory.GetFiles(_dir, "*.json"))));
+
+        Assert.Equal(new[] { "document_target_v1", "send_code_v2" }, ((JArray)descriptor["capabilities"]!).Values<string>());
+    }
+
     [Fact]
     public void Start_is_one_shot_and_publication_failure_releases_listener()
     {

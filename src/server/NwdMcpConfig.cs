@@ -41,6 +41,10 @@ public sealed class NwdMcpConfig
     public string BakeDirectory { get; set; } = Path.Combine(DataDirectory, "baked");
     /// <summary>Saved agent reports (nwd_report_task_result, family contract FC-RPT-04).</summary>
     public string ReportDirectory { get; set; } = Path.Combine(DataDirectory, "reports");
+    /// <summary>Saved send_code modules (owner decision Q9 9.2), one JSON file per module.</summary>
+    public string ModuleDirectory { get; set; } = Path.Combine(DataDirectory, "modules");
+    /// <summary>User-saved MCP skills (owner decision Q9 9.3): skills\&lt;name&gt;\SKILL.md.</summary>
+    public string SkillDirectory { get; set; } = Path.Combine(DataDirectory, "skills");
 
     public static NwdMcpConfig Load(string[] args)
     {

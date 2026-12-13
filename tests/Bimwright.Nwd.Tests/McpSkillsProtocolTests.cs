@@ -178,6 +178,51 @@ public sealed class McpSkillsProtocolTests : IDisposable
             row => AssertRow(row, "skills/get", false, "uri", "(unknown)"));
     }
 
+    // Q9 9.3: a skill saved with nwd_save_skill is served after the bundled ones in skills/list, skills/get,
+    // resources/list and resources/read (digest-checked by the client), and leaves all of them after nwd_delete_skill.
+    [Fact]
+    public async Task Q9_saved_user_skill_is_listed_and_read_with_the_bundled_skills_and_gone_after_delete()
+    {
+        const string uri = "skill://clash-review-checklist/SKILL.md";
+        await WithClientAsync(new[] { "--toolsets", "all" }, null, async (client, ct) =>
+        {
+            var save = await client.CallToolAsync("nwd_save_skill", new Dictionary<string, object?>
+            {
+                ["name"] = "clash-review-checklist",
+                ["description"] = "Team clash review steps.",
+                ["content"] = "# Clash review\n1. List the sets with nwd_list_sets."
+            }, cancellationToken: ct);
+            Assert.NotEqual(true, save.IsError);
+            Assert.True((bool?)JObject.Parse(((TextContentBlock)save.Content[0]).Text)["ok"]);
+
+            // The repo's error envelope, with isError set: an existing skill is not replaced without overwrite.
+            var again = await client.CallToolAsync("nwd_save_skill", new Dictionary<string, object?>
+            {
+                ["name"] = "clash-review-checklist", ["description"] = "Other.", ["content"] = "# Other"
+            }, cancellationToken: ct);
+            Assert.True(again.IsError);
+            Assert.Equal("CONFLICT", (string?)JObject.Parse(((TextContentBlock)again.Content[0]).Text)["error"]?["code"]);
+
+            var skills = await client.ListSkillsAsync(cancellationToken: ct);
+            Assert.Equal(NwdSkills.All.Select(d => d.Uri).Append(uri).ToArray(), skills.Select(s => s.Uri).ToArray());
+            var detail = await client.GetSkillAsync(uri, cancellationToken: ct);
+            Assert.Equal("Team clash review steps.", detail.Description);
+            var read = await client.ReadSkillResourceAsync(detail, detail.Uri, cancellationToken: ct);
+            var markdown = ((TextResourceContents)Assert.Single(read.Contents)).Text;
+            Assert.Contains(UserSkillStore.ServedNotice, markdown, StringComparison.Ordinal);
+            Assert.Contains("1. List the sets with nwd_list_sets.", markdown, StringComparison.Ordinal);
+            Assert.Contains(uri, (await client.ListResourcesAsync(cancellationToken: ct)).Select(r => r.Uri));
+
+            var delete = await client.CallToolAsync("nwd_delete_skill",
+                new Dictionary<string, object?> { ["name"] = "clash-review-checklist" }, cancellationToken: ct);
+            Assert.True((bool?)JObject.Parse(((TextContentBlock)delete.Content[0]).Text)["deleted"]);
+
+            Assert.Equal(NwdSkills.All.Select(d => d.Uri).ToArray(), (await client.ListSkillsAsync(cancellationToken: ct)).Select(s => s.Uri).ToArray());
+            Assert.DoesNotContain(uri, (await client.ListResourcesAsync(cancellationToken: ct)).Select(r => r.Uri));
+            await Assert.ThrowsAnyAsync<Exception>(() => client.GetSkillAsync(uri, cancellationToken: ct).AsTask());
+        });
+    }
+
     private static void AssertRow(JObject row, string method, bool ok, string field, string value)
     {
         Assert.Equal(method, (string?)row["tool"]);

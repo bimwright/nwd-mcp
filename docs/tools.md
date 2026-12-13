@@ -1,12 +1,12 @@
-# Tool Reference (35 Tools)
+# Tool Reference (40 Tools)
 
-`nwd-mcp` exposes **35 tools** across **13 toolsets**. A default launch enables all 13 toolsets (35 tools). Passing `--read-only` (or `BIMWRIGHT_NWD_READ_ONLY=1`) filters tools by their `ReadOnly` annotation and registers **25 tools**.
+`nwd-mcp` exposes **40 tools** across **13 toolsets**. A default launch enables all 13 toolsets (40 tools). Passing `--read-only` (or `BIMWRIGHT_NWD_READ_ONLY=1`) filters tools by their `ReadOnly` annotation and registers **26 tools**. With `nwd_send_code` off (`--disable-send-code`), the code toolset is removed: 37 tools.
 
 Every tool uses the `nwd_*` prefix. Lengths are reported in the model's display units.
 
 Four startup and reporting tools carry `alwaysLoad` metadata (`nwd_health_check`, `nwd_list_available_targets`, `nwd_switch_target`, `nwd_report_task_result`) so clients using deferred Tool Search keep them immediately callable.
 
-## 1. Meta Toolset (5 tools, default-on, 4 read-only)
+## 1. Meta Toolset (8 tools, default-on, 5 read-only)
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
@@ -15,6 +15,9 @@ Four startup and reporting tools carry `alwaysLoad` metadata (`nwd_health_check`
 | `nwd_report_task_result` | Yes | Record a finished task once (`completed`, `failed`, `cancelled`) to the toast card and local reports store |
 | `nwd_get_report_history` | Yes | List saved reports from `%LOCALAPPDATA%\Bimwright\nwd-mcp\reports` or read one by `report_id` |
 | `nwd_switch_target` | No | Pin the gateway to a Navisworks instance (`pid:<n>`, `id:<id>`, year, `auto`) and verify the open document |
+| `nwd_list_code_modules` | Yes | List saved `nwd_send_code` helper modules from local storage (hash, description, requires, signatures, `dependency_status`; `include_code` adds the source); no Navisworks needed |
+| `nwd_save_skill` | No | Save a user Markdown skill to `%LOCALAPPDATA%\Bimwright\nwd-mcp\skills\<name>\SKILL.md`; served after the bundled skills in MCP Skills and `resources/list`, marked as user-saved. Bundled skills cannot be overwritten (destructive) |
+| `nwd_delete_skill` | No | Delete a user skill from local storage; bundled skills cannot be deleted (destructive) |
 
 ## 2. Files Toolset (1 tool, default-on, 1 read-only)
 
@@ -94,11 +97,15 @@ Both tools change transient UI selection state rather than the saved model, so t
 | `nwd_hide_items` | No | Hide (or show when `hide=false`) specified item IDs in the model view (destructive); `hidden_count` counts each item once and `not_found` lists ids that match no item |
 | `nwd_unhide_all` | No | Show every hidden item in the model view without preserving the previous hidden set (destructive) |
 
-## 11. Code Toolset (1 tool, default-on, 0 read-only)
+## 11. Code Toolset (3 tools, default-on, 0 read-only)
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
-| `nwd_send_code` | No | Execute a synchronous Roslyn C# script on the Navisworks UI thread with `doc`, optional `data`, and `result_contract` (`legacy` or `task_v1`); auto-spills output over 1 MiB |
+| `nwd_send_code` | No | Execute a synchronous Roslyn C# script on the Navisworks UI thread with `doc`, optional `data`, `modules` (saved helper modules compiled with the script) and `result_contract` (`legacy` or `task_v1`); `compile_only=true` returns `compiled`, `executed=false` and `diagnostics` without running anything; `usage_context` (`project`, `test`, `unknown`) is a call-log label; auto-spills output over 1 MiB |
+| `nwd_save_code_module` | No | Save a reusable C# helper module (declarations only, 64 KiB, `requires` other modules) after a compile-only check on Navisworks; optional `expected_hash` refuses a stale replace with `MODULE_CONFLICT` (destructive) |
+| `nwd_delete_code_module` | No | Delete a saved module; refused with `MODULE_IN_USE` while another module requires it; optional `expected_hash` (destructive) |
+
+`compile_only` and `modules` need a plug-in of the same release (descriptor capability `send_code_v2`); an older plug-in gets `SCRIPT_INPUTS_UNSUPPORTED` and nothing is sent. Modules are stored in `%LOCALAPPDATA%\Bimwright\nwd-mcp\modules\<name>.json`; source that looks like a credential is refused (`SCRIPT_SOURCE_NOT_STORABLE`). The save and delete tools are hidden under `--read-only` and when `nwd_send_code` is off on the server; `nwd_list_code_modules` stays, because it only reads local storage. `BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE=0` in Navisworks still blocks every script, including the compile check of a module save.
 
 ## 12. ToolBaker Toolset (3 tools, default-on, 3 read-only)
 

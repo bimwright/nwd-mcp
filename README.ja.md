@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/nwd-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/nwd-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#対応バージョン"><img src="https://img.shields.io/badge/Navisworks%20Manage-2022--2027-2D9B9B" alt="Navisworks Manage 2022-2027" /></a>
-  <a href="#ツール"><img src="https://img.shields.io/badge/MCP-35%20tools-6C47FF" alt="MCP 35 tools" /></a>
+  <a href="#ツール"><img src="https://img.shields.io/badge/MCP-40%20tools-6C47FF" alt="MCP 40 tools" /></a>
   <a href="https://github.com/bimwright/nwd-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/nwd-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,8 +32,8 @@
 | ホストアプリ | Autodesk Navisworks Manage 2022-2027（Windows。Freedom と Simulate は非対応） |
 | アーキテクチャ | .NET 8 MCP stdio サーバー + 年別 `net48` インプロセスプラグイン |
 | ローカル通信 | 全バージョン（2022-2027）共通のループバック TCP NDJSON（32 バイトトークン認証） |
-| ツール構成 | 13 ツールセット計 35 ツール（既定で全有効）、C# スクリプトと ToolBaker 対応 |
-| 安全制御 | `--read-only`（読み取り専用 25 ツール）、PID/ドキュメント固定、`HOST_BUSY` 保護 |
+| ツール構成 | 13 ツールセット計 40 ツール（既定で全有効）、C# スクリプトと ToolBaker 対応 |
+| 安全制御 | `--read-only`（読み取り専用 26 ツール）、PID/ドキュメント固定、`HOST_BUSY` 保護 |
 | MCP プロトコル | MCP stdio（ModelContextProtocol SDK 2.4.1、MCP 2026-07-28、同梱 MCP Skills、`nwd_find_items` と `nwd_import_model` のオプトイン MCP Tasks、権限アノテーション、応答サイズ上限） |
 | ライセンス | Apache-2.0 |
 
@@ -127,7 +127,7 @@ Autodesk Navisworks Manage 専用です（Freedom および Simulate は非対�
 
 | ツールセット | 既定 | 読取専用 | 件数 | 主なツール |
 |---|---:|---:|---:|---|
-| `meta` | 有効 | 4 | 5 | `nwd_list_available_targets`, `nwd_switch_target`, `nwd_report_task_result` |
+| `meta` | 有効 | 5 | 8 | `nwd_list_available_targets`, `nwd_switch_target`, `nwd_report_task_result`, `nwd_save_skill` |
 | `files` | 有効 | 1 | 1 | `nwd_list_recent_files` |
 | `files_write` | 有効 | 0 | 2 | `nwd_open_file`, `nwd_import_model` |
 | `query` | 有効 | 8 | 8 | `nwd_health_check`, `nwd_get_document_info`, `nwd_get_model_tree`, `nwd_batch_get_properties` |
@@ -137,11 +137,11 @@ Autodesk Navisworks Manage 専用です（Freedom および Simulate は非対�
 | `view` | 有効 | 2 | 2 | `nwd_list_viewpoints`, `nwd_get_current_viewpoint` |
 | `view_write` | 有効 | 1 | 2 | `nwd_goto_viewpoint`, `nwd_save_viewpoint` |
 | `visibility` | 有効 | 0 | 2 | `nwd_hide_items`, `nwd_unhide_all` |
-| `code` | 有効 | 0 | 1 | `nwd_send_code` |
+| `code` | 有効 | 0 | 3 | `nwd_send_code`, `nwd_save_code_module`, `nwd_delete_code_module` |
 | `toolbaker` | 有効 | 3 | 3 | `nwd_list_baked_tools`, `nwd_list_bake_suggestions`, `nwd_create_bake_issue_draft` |
 | `toolbaker_write` | 有効 | 0 | 3 | `nwd_run_baked_tool`, `nwd_accept_bake_suggestion`, `nwd_dismiss_bake_suggestion` |
 
-既定起動では全 13 ツールセット（**35 ツール**）が有効です。`--read-only` を指定すると `ReadOnly` アノテーションに基づきフィルタされ（**25 ツール**）、一時的なカメラ/選択操作を残しつつ書き込み系と `nwd_send_code` を除外します。
+既定起動では全 13 ツールセット（**40 ツール**）が有効です。`--read-only` を指定すると `ReadOnly` アノテーションに基づきフィルタされ（**26 ツール**）、一時的なカメラ/選択操作を残しつつ書き込み系と `nwd_send_code` を除外します。
 全ツール一覧：[docs/tools.md](docs/tools.md)。ベンチマーク：[docs/benchmarks/2026-11-16-navisworks-manage-2025.md](docs/benchmarks/2026-11-16-navisworks-manage-2025.md)。
 
 ## 安全性と権限
@@ -150,7 +150,7 @@ Autodesk Navisworks Manage 専用です（Freedom および Simulate は非対�
 - 書き込み実行前には対象 PID と開いているドキュメントの明示確認（`nwd_switch_target(..., verify=true)`）が必要です。モーダルダイアログ等で UI がビジーな場合は実行せず `HOST_BUSY` を返します。
 - `--read-only` は登録時に全書き込みツール、ターゲット切替、および `nwd_send_code` を除外します。
 - `nwd_send_code` は既定で有効ですが、サーバー側（`--disable-send-code` / `BIMWRIGHT_NWD_ENABLE_SEND_CODE=0`）またはプラグイン側（`BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE=0`）のいずれかで無効化できます。
-- 広範なワイルドカード `mcp__nwd-mcp__*` は許可せず、[docs/safety.md](docs/safety.md) にあるテスト検証済み 25 ツールの読み取り専用許可リストを使用してください。
+- 広範なワイルドカード `mcp__nwd-mcp__*` は許可せず、[docs/safety.md](docs/safety.md) にあるテスト検証済み 26 ツールの読み取り専用許可リストを使用してください。
 - セキュリティ、応答上限、呼び出しログ、ヘルスチェックの詳細：[docs/safety.md](docs/safety.md) | [docs/configuration.md](docs/configuration.md)。
 
 ## ドキュメント
@@ -161,9 +161,9 @@ Autodesk Navisworks Manage 専用です（Freedom および Simulate は非対�
 | [AGENTS.md](AGENTS.md) | AI エージェント向けインストールおよび運用ガイド |
 | [docs/install.md](docs/install.md) | Setup ZIP、アップグレード、アンインストール、NuGet、Claude Desktop MCPB、ソースビルド |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Claude、Antigravity、Codex、Grok Build、Pi、OpenCode、Devin、Kilo、Hermes、OpenClaw 設定 |
-| [docs/tools.md](docs/tools.md) | 13 ツールセット全 35 MCP ツールの詳細リファレンス |
+| [docs/tools.md](docs/tools.md) | 13 ツールセット全 40 MCP ツールの詳細リファレンス |
 | [docs/configuration.md](docs/configuration.md) | CLI フラグ、環境変数、応答上限、スピル出力、呼び出しログ |
-| [docs/safety.md](docs/safety.md) | ターゲット固定、25 ツール許可リスト、権限、C# スクリプト、ヘルスチェック |
+| [docs/safety.md](docs/safety.md) | ターゲット固定、26 ツール許可リスト、権限、C# スクリプト、ヘルスチェック |
 | [docs/host-ui.md](docs/host-ui.md) | アクティビティトースト、当日ミュート、リボン操作、セッション履歴、レポート |
 | [docs/workflows.md](docs/workflows.md) | 推奨 BIM コーディネーション手順と手動スモークテスト |
 | [docs/toolbaker.md](docs/toolbaker.md) | ToolBaker コンパイラ安全ポリシーと実行認可 |

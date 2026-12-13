@@ -30,14 +30,14 @@ internal static class McpFeatureLogging
     internal static void LogSkillList(bool enabled, int count, long durationMs, McpServer? server, JsonRpcRequest? request)
         => Write(enabled, "skills/list", count >= 0, durationMs, server, request, new JObject { ["count"] = count });
 
-    internal static void LogSkillGet(bool enabled, string? uri, bool ok, long durationMs, McpServer? server, JsonRpcRequest? request)
-        => Write(enabled, "skills/get", ok, durationMs, server, request, new JObject { ["uri"] = SkillLabel(uri) });
+    internal static void LogSkillGet(bool enabled, string? uri, bool ok, long durationMs, McpServer? server, JsonRpcRequest? request, UserSkillStore? userSkills = null)
+        => Write(enabled, "skills/get", ok, durationMs, server, request, new JObject { ["uri"] = SkillLabel(uri, userSkills) });
 
-    internal static void LogSkillRead(bool enabled, string? uri, bool ok, long durationMs, McpServer? server, JsonRpcRequest? request)
+    internal static void LogSkillRead(bool enabled, string? uri, bool ok, long durationMs, McpServer? server, JsonRpcRequest? request, UserSkillStore? userSkills = null)
     {
         if (uri is null || !uri.StartsWith("skill://", StringComparison.OrdinalIgnoreCase))
             return;
-        Write(enabled, "skills/read", ok, durationMs, server, request, new JObject { ["uri"] = SkillLabel(uri) });
+        Write(enabled, "skills/read", ok, durationMs, server, request, new JObject { ["uri"] = SkillLabel(uri, userSkills) });
     }
 
     /// <summary>
@@ -91,8 +91,12 @@ internal static class McpFeatureLogging
         => Write(enabled, "tasks/fail", false, durationMs, null, null,
             new JObject { ["task"] = taskId, ["after_cancel"] = afterCancel }, caller: false);
 
-    /// <summary>A bundled skill's URI, or "(unknown)": a URI the client made up is never written.</summary>
-    internal static string SkillLabel(string? uri) => NwdSkills.TryFindByUri(uri, out var def) ? def.Uri : "(unknown)";
+    /// <summary>
+    /// A bundled skill's URI, "(user)" for a saved user skill (rvt-mcp label, Q9 9.3), or "(unknown)": a URI the
+    /// client made up is never written.
+    /// </summary>
+    internal static string SkillLabel(string? uri, UserSkillStore? userSkills = null)
+        => NwdSkills.TryFindByUri(uri, out var def) ? def.Uri : userSkills?.TryFindByUri(uri, out _) == true ? "(user)" : "(unknown)";
 
     internal static string FormatToken(string? value)
     {

@@ -67,6 +67,8 @@ public sealed class ToolShellTests
         "nwd_report_task_result", "nwd_get_report_history",   // ReportToolsTests
         "nwd_list_baked_tools", "nwd_list_bake_suggestions", "nwd_create_bake_issue_draft",
         "nwd_run_baked_tool", "nwd_accept_bake_suggestion", "nwd_dismiss_bake_suggestion",
+        "nwd_save_code_module", "nwd_list_code_modules", "nwd_delete_code_module",   // CodeModuleToolTests (Q9 9.2)
+        "nwd_save_skill", "nwd_delete_skill",   // UserSkillToolTests (Q9 9.3)
     };
 
     public static IEnumerable<object[]> PluginCaseNames() => PluginCases.Select(c => new object[] { c.Tool });

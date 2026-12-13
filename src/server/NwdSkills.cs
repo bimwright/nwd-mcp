@@ -4,8 +4,11 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol;
 using ModelContextProtocol.Extensions.Skills;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
 namespace Bimwright.Nwd.Server;
@@ -194,7 +197,9 @@ internal static class NwdSkills
 
     /// <summary>
     /// Serves the skills for <paramref name="config"/> and logs skills/list, skills/get and skill reads
-    /// (SKILL-PROMPT-LOG). A configuration that offers no skill registers nothing, so Skills is not advertised.
+    /// (SKILL-PROMPT-LOG). A configuration that offers no bundled skill registers nothing, so Skills is not advertised.
+    /// User-saved skills (Q9 9.3, <see cref="UserSkillStore"/>) are served after the bundled ones in skills/list,
+    /// skills/get, resources/list and resources/read, read from disk on every request, so a save or delete shows at once.
     /// </summary>
     internal static IMcpServerBuilder Register(IMcpServerBuilder mcp, NwdMcpConfig config)
     {
@@ -203,9 +208,17 @@ internal static class NwdSkills
             return mcp;
 
         var log = config.EnableCallLog;
+        var userSkills = new UserSkillStore(config.SkillDirectory);
         mcp.WithSkillPackages(packages);
         mcp.WithSkills(options =>
         {
+            options.ListSkillsHandler = (request, ct) => ValueTask.FromResult(new ListSkillsResult
+            {
+                Skills = userSkills.ListAll().Select(record => UserSkillStore.BuildPackage(record).Skill.ProtocolSkill!).ToList()
+            });
+            options.GetSkillHandler = (request, ct) => userSkills.TryFindByUri(request.Params?.Uri, out var record)
+                ? ValueTask.FromResult(new GetSkillResult { Skill = UserSkillStore.BuildPackage(record).Skill.ProtocolSkill! })
+                : throw new McpProtocolException($"Skill not found: {request.Params?.Uri}", McpErrorCode.ResourceNotFound);
             options.ListSkillsFilters.Add(next => async (request, ct) =>
             {
                 var clock = Stopwatch.StartNew();
@@ -213,6 +226,13 @@ internal static class NwdSkills
                 try
                 {
                     var result = await next(request, ct);
+                    // Bundled skills first, in their defined order, then user skills by URI.
+                    if (result?.Skills is { Count: > 1 } skills)
+                    {
+                        var ordered = skills.OrderBy(s => Order(s.Uri)).ThenBy(s => s.Uri, StringComparer.Ordinal).ToList();
+                        skills.Clear();
+                        foreach (var skill in ordered) skills.Add(skill);
+                    }
                     count = result?.Skills?.Count ?? 0;
                     return result!;
                 }
@@ -233,26 +253,54 @@ internal static class NwdSkills
                 }
                 finally
                 {
-                    McpFeatureLogging.LogSkillGet(log, request.Params?.Uri, ok, clock.ElapsedMilliseconds, request.Server, request.JsonRpcRequest);
+                    McpFeatureLogging.LogSkillGet(log, request.Params?.Uri, ok, clock.ElapsedMilliseconds, request.Server, request.JsonRpcRequest, userSkills);
                 }
             });
         });
-        mcp.WithRequestFilters(filters => filters.AddReadResourceFilter(next => async (request, ct) =>
+        mcp.WithRequestFilters(filters =>
         {
-            var clock = Stopwatch.StartNew();
-            var ok = false;
-            try
+            filters.AddReadResourceFilter(next => async (request, ct) =>
+            {
+                var clock = Stopwatch.StartNew();
+                var ok = false;
+                try
+                {
+                    var result = userSkills.TryFindByUri(request.Params?.Uri, out var record)
+                        ? new ReadResourceResult
+                        {
+                            Contents = new List<ResourceContents>
+                            {
+                                new TextResourceContents { Uri = record.SkillUri, MimeType = "text/markdown", Text = UserSkillStore.BuildServedMarkdown(record) }
+                            }
+                        }
+                        : await next(request, ct);
+                    ok = true;
+                    return result;
+                }
+                finally
+                {
+                    McpFeatureLogging.LogSkillRead(log, request.Params?.Uri, ok, clock.ElapsedMilliseconds, request.Server, request.JsonRpcRequest, userSkills);
+                }
+            });
+            filters.AddListResourcesFilter(next => async (request, ct) =>
             {
                 var result = await next(request, ct);
-                ok = true;
+                // User skills follow the bundled resources on the first page only (ipt-mcp parity).
+                if (request.Params?.Cursor is not null) return result;
+                foreach (var record in userSkills.ListAll())
+                    if (!result.Resources.Any(r => string.Equals(r.Uri, record.SkillUri, StringComparison.OrdinalIgnoreCase)))
+                        result.Resources.Add(new Resource { Uri = record.SkillUri, Name = record.Name, Description = record.Description, MimeType = "text/markdown" });
                 return result;
-            }
-            finally
-            {
-                McpFeatureLogging.LogSkillRead(log, request.Params?.Uri, ok, clock.ElapsedMilliseconds, request.Server, request.JsonRpcRequest);
-            }
-        }));
+            });
+        });
         return mcp;
+    }
+
+    private static int Order(string? uri)
+    {
+        for (var i = 0; i < All.Count; i++)
+            if (string.Equals(All[i].Uri, uri, StringComparison.OrdinalIgnoreCase)) return i;
+        return int.MaxValue;
     }
 }
 #pragma warning restore MCPEXP005

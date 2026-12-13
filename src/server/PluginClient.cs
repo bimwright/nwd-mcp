@@ -77,6 +77,9 @@ public sealed class PluginClient
 
     internal JObject GatewayIdentity => (JObject)_gatewayIdentity.DeepClone();
 
+    /// <summary>The gateway configuration (the code module store reads its folder from it).</summary>
+    internal NwdMcpConfig Config => _config;
+
     /// <summary>Test seam for FC-TGT-07: TokenIsAppContainer of this process (null = unknown). Defaults to the cached token probe.</summary>
     internal Func<bool?> AppContainerProbe { get; set; } = ClientSandbox.ProcessTokenIsAppContainer;
 
@@ -129,7 +132,9 @@ public sealed class PluginClient
         if (!result.Ok) throw PluginFailure(result);
         // FC-RPT-05: a write that changed the document carries _report until the agent reports. A script that
         // failed (ok:false inside a delivered result) changed nothing the agent will report on.
-        if (_reportsOn && result.Data is JObject data && !(data["ok"] is JValue { Type: JTokenType.Boolean } ok && !(bool)ok)
+        // A compile-only send_code (Q9) never runs the script, so it changes nothing to report.
+        if (_reportsOn && !IsDryCompile(command, parameters as JObject)
+            && result.Data is JObject data && !(data["ok"] is JValue { Type: JTokenType.Boolean } ok && !(bool)ok)
             && Reports.Record(command, result.Id.ToString("N"), result.Meta?.DocumentTitle) is { } reminder)
             data["_report"] = reminder;
         return result.Data ?? JValue.CreateNull();
@@ -137,6 +142,28 @@ public sealed class PluginClient
 
     internal static bool SupportsDocumentTarget(TargetDescriptor target)
         => target.Capabilities?.Contains(DocumentTargetPolicy.Protocol, StringComparer.Ordinal) == true;
+
+    /// <summary>Q9: the plug-in reads compile_only and resolved_modules on send_code (descriptor capability send_code_v2).</summary>
+    internal static bool SupportsScriptInputs(TargetDescriptor target)
+        => target.Capabilities?.Contains(Bimwright.Nwd.Shared.Scripting.ScriptProtocol.Capability, StringComparer.Ordinal) == true;
+
+    /// <summary>send_code with compile_only=true: compiles on the plug-in's transport thread and never runs the script (Q9 9.1).</summary>
+    internal static bool IsDryCompile(string command, JObject? parameters)
+        => command == "send_code" && parameters?[Bimwright.Nwd.Shared.Scripting.ScriptProtocol.CompileOnlyKey] is JValue { Type: JTokenType.Boolean } dry && (bool)dry;
+
+    /// <summary>
+    /// Q9: compile_only or modules go only to a plug-in that confirmed it reads them. An older plug-in would ignore
+    /// compile_only and run the script, or run it without its modules, so the request is refused before any byte is sent.
+    /// </summary>
+    private static void GateScriptInputs(string command, JObject parameters, TargetDescriptor target)
+    {
+        if (command != "send_code" || SupportsScriptInputs(target)) return;
+        if (!IsDryCompile(command, parameters) && parameters[Bimwright.Nwd.Shared.Scripting.ScriptProtocol.ResolvedModulesKey] is null) return;
+        throw NotSent(Bimwright.Nwd.Shared.Scripting.ScriptErrorCodes.InputsUnsupported,
+            $"send_code was not sent: the Navisworks plug-in of {target.TargetId} did not confirm compile_only/modules support ({Bimwright.Nwd.Shared.Scripting.ScriptProtocol.Capability}). " +
+            "No script was sent or executed. Update the nwd-mcp server and the Navisworks plug-in together from the same release, then restart Navisworks and the MCP client.",
+            target, "nwd_health_check");
+    }
 
     /// <summary>
     /// nwd_switch_target(verify=true): reads the document open in the instance the selector names, then binds that
@@ -174,11 +201,13 @@ public sealed class PluginClient
     /// Family contract FC-PAIR-01 / FC-DOC-03: a write is not sent to a plug-in without document_target_v1, nor
     /// before a document is confirmed. Returns the confirmed document for the envelope.
     /// </summary>
-    private (string Id, string? Title)? GateWrite(string command, TargetCall call)
+    private (string Id, string? Title)? GateWrite(string command, TargetCall call, JObject parameters)
     {
         var pinned = _binding.PinnedDocument(call);
-        // Internal or unknown commands are left to the plug-in's own check.
-        if (!NwdCommandCatalog.TryGet(command, out var info) || !DocumentTargetPolicy.NeedsConfirmedTarget(command, info.IsReadOnly))
+        // Internal or unknown commands are left to the plug-in's own check. A compile-only send_code changes nothing
+        // (ipt-mcp IsDryCompile parity), so it needs no confirmed document.
+        if (!NwdCommandCatalog.TryGet(command, out var info) || !DocumentTargetPolicy.NeedsConfirmedTarget(command, info.IsReadOnly)
+            || IsDryCompile(command, parameters))
             return pinned;
         var target = call.Descriptor;
         if (!SupportsDocumentTarget(target))
@@ -279,7 +308,9 @@ public sealed class PluginClient
         var context = TargetCallContext.Value;
         var call = probe ?? Track(() => _binding.Capture(context?.PinnedGeneration));
         var target = call.Descriptor;
-        var pinned = GateWrite(command, call);
+        var envParams = parameters as JObject ?? JObject.FromObject(parameters);
+        GateScriptInputs(command, envParams, target);
+        var pinned = GateWrite(command, call, envParams);
         var clientName = ClientName;
         // MCP Tasks (NwdTaskSupport): the command of a task carries the task id as its envelope id.
         var task = probe is null ? NwdTaskContext.Current : null;
@@ -287,7 +318,7 @@ public sealed class PluginClient
         {
             Id = task is null ? Guid.NewGuid() : Guid.ParseExact(task.TaskId, "N"),
             Command = command,
-            Params = parameters as JObject ?? JObject.FromObject(parameters),
+            Params = envParams,
             TimeoutMs = wait,
             AuthToken = target.AuthToken,
             RecordCalls = _config.EnableCallLog,

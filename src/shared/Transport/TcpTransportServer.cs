@@ -496,7 +496,7 @@ public sealed class TcpTransportServer : IDisposable
             Pid = _processId,
             ProcessStartUtc = _processStartUtc,
             Transport = "tcp",
-            Capabilities = new[] { DocumentTargetPolicy.Protocol },
+            Capabilities = new[] { DocumentTargetPolicy.Protocol, Bimwright.Nwd.Shared.Scripting.ScriptProtocol.Capability },
             TargetId = _targetId,
             NavisworksYear = _options.NavisworksYear,
             ProcessId = _processId,

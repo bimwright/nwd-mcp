@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/nwd-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/nwd-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#phiên-bản-hỗ-trợ"><img src="https://img.shields.io/badge/Navisworks%20Manage-2022--2027-2D9B9B" alt="Navisworks Manage 2022-2027" /></a>
-  <a href="#công-cụ"><img src="https://img.shields.io/badge/MCP-35%20tools-6C47FF" alt="MCP 35 tools" /></a>
+  <a href="#công-cụ"><img src="https://img.shields.io/badge/MCP-40%20tools-6C47FF" alt="MCP 40 tools" /></a>
   <a href="https://github.com/bimwright/nwd-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/nwd-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,8 +32,8 @@
 | Ứng dụng host | Autodesk Navisworks Manage 2022-2027 (Windows; không hỗ trợ Freedom và Simulate) |
 | Kiến trúc | MCP stdio server .NET 8 + plug-in in-process `net48` cho từng năm Navisworks |
 | Kênh cục bộ | Loopback TCP NDJSON cho mọi năm (2022-2027), xác thực bằng token 32 byte |
-| Bề mặt công cụ | 35 công cụ trên 13 toolset (bật hết mặc định), kèm C# scripting và ToolBaker |
-| Kiểm soát an toàn | Chế độ `--read-only` (25 công cụ chỉ đọc), ghim PID/tài liệu, bảo vệ `HOST_BUSY` |
+| Bề mặt công cụ | 40 công cụ trên 13 toolset (bật hết mặc định), kèm C# scripting và ToolBaker |
+| Kiểm soát an toàn | Chế độ `--read-only` (26 công cụ chỉ đọc), ghim PID/tài liệu, bảo vệ `HOST_BUSY` |
 | Giao thức MCP | MCP stdio (ModelContextProtocol SDK 2.4.1, MCP 2026-07-28, MCP Skills đóng gói sẵn, MCP Tasks tùy chọn cho `nwd_find_items` và `nwd_import_model`, annotation phân quyền rõ ràng, ngân sách phản hồi) |
 | Giấy phép | Apache-2.0 |
 
@@ -127,7 +127,7 @@ Chỉ hỗ trợ Autodesk Navisworks Manage (không hỗ trợ Freedom và Simul
 
 | Toolset | Mặc định | Chỉ đọc | Tổng | Ví dụ |
 |---|---:|---:|---:|---|
-| `meta` | Có | 4 | 5 | `nwd_list_available_targets`, `nwd_switch_target`, `nwd_report_task_result` |
+| `meta` | Có | 5 | 8 | `nwd_list_available_targets`, `nwd_switch_target`, `nwd_report_task_result`, `nwd_save_skill` |
 | `files` | Có | 1 | 1 | `nwd_list_recent_files` |
 | `files_write` | Có | 0 | 2 | `nwd_open_file`, `nwd_import_model` |
 | `query` | Có | 8 | 8 | `nwd_health_check`, `nwd_get_document_info`, `nwd_get_model_tree`, `nwd_batch_get_properties` |
@@ -137,11 +137,11 @@ Chỉ hỗ trợ Autodesk Navisworks Manage (không hỗ trợ Freedom và Simul
 | `view` | Có | 2 | 2 | `nwd_list_viewpoints`, `nwd_get_current_viewpoint` |
 | `view_write` | Có | 1 | 2 | `nwd_goto_viewpoint`, `nwd_save_viewpoint` |
 | `visibility` | Có | 0 | 2 | `nwd_hide_items`, `nwd_unhide_all` |
-| `code` | Có | 0 | 1 | `nwd_send_code` |
+| `code` | Có | 0 | 3 | `nwd_send_code`, `nwd_save_code_module`, `nwd_delete_code_module` |
 | `toolbaker` | Có | 3 | 3 | `nwd_list_baked_tools`, `nwd_list_bake_suggestions`, `nwd_create_bake_issue_draft` |
 | `toolbaker_write` | Có | 0 | 3 | `nwd_run_baked_tool`, `nwd_accept_bake_suggestion`, `nwd_dismiss_bake_suggestion` |
 
-Khởi chạy mặc định bật cả 13 toolset (**35 công cụ**). Truyền `--read-only` để lọc theo annotation `ReadOnly` (**25 công cụ**, giữ điều hướng camera/chọn tạm thời và gỡ toàn bộ lệnh ghi cùng `nwd_send_code`).
+Khởi chạy mặc định bật cả 13 toolset (**40 công cụ**). Truyền `--read-only` để lọc theo annotation `ReadOnly` (**26 công cụ**, giữ điều hướng camera/chọn tạm thời và gỡ toàn bộ lệnh ghi cùng `nwd_send_code`).
 Danh mục công cụ đầy đủ: [docs/tools.md](docs/tools.md). Benchmark: [docs/benchmarks/2026-11-16-navisworks-manage-2025.md](docs/benchmarks/2026-11-16-navisworks-manage-2025.md).
 
 ## An toàn và Phân quyền
@@ -150,7 +150,7 @@ Danh mục công cụ đầy đủ: [docs/tools.md](docs/tools.md). Benchmark: [
 - Yêu cầu xác nhận rõ PID và tệp đang mở trước khi ghi (`nwd_switch_target(..., verify=true)`); `HOST_BUSY` đảm bảo lệnh chưa chạy khi có hộp thoại modal hoặc UI thread bận.
 - `--read-only` gỡ bỏ toàn bộ công cụ ghi, chuyển target và `nwd_send_code` ngay lúc đăng ký.
 - `nwd_send_code` bật mặc định và có thể tắt từ một trong hai phía (`--disable-send-code` / `BIMWRIGHT_NWD_ENABLE_SEND_CODE=0` hoặc `BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE=0`).
-- Không bao giờ cấp quyền wildcard `mcp__nwd-mcp__*`; hãy dùng danh sách 25 công cụ chỉ đọc đã được kiểm thử tự động trong [docs/safety.md](docs/safety.md).
+- Không bao giờ cấp quyền wildcard `mcp__nwd-mcp__*`; hãy dùng danh sách 26 công cụ chỉ đọc đã được kiểm thử tự động trong [docs/safety.md](docs/safety.md).
 - Chi tiết bảo mật, ngân sách phản hồi, ghi nhật ký lệnh và kiểm tra health: [docs/safety.md](docs/safety.md) | [docs/configuration.md](docs/configuration.md).
 
 ## Tài liệu
@@ -161,9 +161,9 @@ Danh mục công cụ đầy đủ: [docs/tools.md](docs/tools.md). Benchmark: [
 | [AGENTS.md](AGENTS.md) | Hướng dẫn cài đặt và vận hành cho AI agent |
 | [docs/install.md](docs/install.md) | Setup ZIP, nâng cấp, gỡ cài đặt, NuGet, Claude Desktop MCPB, build từ mã nguồn |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Cấu hình cho Claude, Antigravity, Codex, Grok Build, Pi, OpenCode, Devin, Kilo, Hermes, OpenClaw |
-| [docs/tools.md](docs/tools.md) | Tài liệu chi tiết cả 35 công cụ MCP trên 13 toolset |
+| [docs/tools.md](docs/tools.md) | Tài liệu chi tiết cả 40 công cụ MCP trên 13 toolset |
 | [docs/configuration.md](docs/configuration.md) | Cờ CLI, biến môi trường, ngân sách phản hồi, tệp spill, ghi log lệnh |
-| [docs/safety.md](docs/safety.md) | Ghim phiên, danh sách 25 công cụ chỉ đọc, phân quyền, C# scripting, health check |
+| [docs/safety.md](docs/safety.md) | Ghim phiên, danh sách 26 công cụ chỉ đọc, phân quyền, C# scripting, health check |
 | [docs/host-ui.md](docs/host-ui.md) | Thẻ toast hoạt động, Pause for today, tab ribbon, lịch sử phiên, báo cáo agent |
 | [docs/workflows.md](docs/workflows.md) | Quy trình phối hợp khuyến nghị và danh mục kiểm tra smoke thủ công |
 | [docs/toolbaker.md](docs/toolbaker.md) | Chính sách biên dịch an toàn và phân quyền thực thi ToolBaker |
