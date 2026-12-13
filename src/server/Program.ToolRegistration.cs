@@ -46,6 +46,21 @@ internal static partial class Program
         "nwd_dismiss_bake_suggestion",
     };
 
+    /// <summary>
+    /// The MCP surface the gateway serves, shared by Program.cs and the protocol tests: the call filter, the toolsets,
+    /// the bundled Skills and the opt-in Tasks. <paramref name="taskStore"/> is a test seam; null uses the default store.
+    /// </summary>
+    internal static IMcpServerBuilder RegisterMcpSurface(IMcpServerBuilder mcp, NwdMcpConfig config, PluginClient pluginClient,
+        ResponseBudget responseBudget, ToolCallLog callLog, NwdTaskStore? taskStore = null)
+    {
+        mcp = ToolArgumentGuard.AddCallFilter(mcp, pluginClient, responseBudget, callLog);
+        mcp = RegisterToolsets(mcp, config, pluginClient.GatewayIdentity);
+        // SKILL-BUNDLED: generated from the tools registered above, so a skill names only those.
+        mcp = NwdSkills.Register(mcp, config);
+        // TASK-OPT-IN: only the task tools accept a task, and only when a client opts in; every other call stays synchronous.
+        return NwdTaskSupport.Register(mcp, config, taskStore);
+    }
+
     internal static IMcpServerBuilder RegisterToolsets(IMcpServerBuilder mcp, NwdMcpConfig config,
         Newtonsoft.Json.Linq.JObject? gatewayIdentity = null)
         => RegisterToolsets(mcp, ResolveToolTypesForRegistration(config), gatewayIdentity, config.ReadOnly, config.EnableAdaptiveBake);

@@ -29,10 +29,7 @@ var callLog = new ToolCallLog(config.EnableCallLog);
 var mcp = builder.Services
     .AddMcpServer(Program.ConfigureMcpServerOptions)
     .WithStdioServerTransport();
-mcp = ToolArgumentGuard.AddCallFilter(mcp, pluginClient, responseBudget, callLog);
-mcp = Program.RegisterToolsets(mcp, config, pluginClient.GatewayIdentity);
-// SKILL-BUNDLED: generated from the tools registered above, so a skill names only those.
-mcp = NwdSkills.Register(mcp, config);
+mcp = Program.RegisterMcpSurface(mcp, config, pluginClient, responseBudget, callLog);
 
 await builder.Build().RunAsync();
 return 0;

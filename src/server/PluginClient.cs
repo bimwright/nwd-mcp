@@ -83,6 +83,9 @@ public sealed class PluginClient
     /// <summary>Test seam: replaces <see cref="TargetRegistry.List"/> when set (e.g. to simulate AppContainer access denial).</summary>
     internal Func<IReadOnlyList<TargetDescriptor>>? ListTargetsOverride { get; set; }
 
+    /// <summary>Test seam: runs after the target is validated and right before a command is marked sent and written.</summary>
+    internal Action? BeforeWriteForTests { get; set; }
+
     /// <summary>FC-TGT-07: whether this gateway runs inside a client AppContainer.</summary>
     internal ClientSandboxResult Sandbox() => ClientSandbox.Detect(AppContainerProbe(), _config.DescriptorDirectory);
 
@@ -278,9 +281,11 @@ public sealed class PluginClient
         var target = call.Descriptor;
         var pinned = GateWrite(command, call);
         var clientName = ClientName;
+        // MCP Tasks (NwdTaskSupport): the command of a task carries the task id as its envelope id.
+        var task = probe is null ? NwdTaskContext.Current : null;
         var env = new NwdCommandEnvelope
         {
-            Id = Guid.NewGuid(),
+            Id = task is null ? Guid.NewGuid() : Guid.ParseExact(task.TaskId, "N"),
             Command = command,
             Params = parameters as JObject ?? JObject.FromObject(parameters),
             TimeoutMs = wait,
@@ -318,9 +323,15 @@ public sealed class PluginClient
         }
 
         using var stream = client.GetStream();
-        using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // TASK-CANCEL-HONEST (FC-BUSY-04): once a task's command is sent, tasks/cancel cannot stop Navisworks, so the
+        // command is not tied to the task's cancellation: the connection stays open for the plug-in's real reply.
+        using var requestTimeout = task is null ? CancellationTokenSource.CreateLinkedTokenSource(ct) : new CancellationTokenSource();
         requestTimeout.CancelAfter(wait);
         if (probe is null) Track(() => { _binding.Validate(call); return call; });
+        BeforeWriteForTests?.Invoke();
+        // A task cancelled before this point ends cancelled and nothing is written; after it, the cancel is only noted.
+        if (task is not null && !task.TryMarkDispatched(command, ct))
+            throw new OperationCanceledException("The task was cancelled before its command was sent to Navisworks; nothing was sent.", ct);
         string response;
         try
         {
@@ -334,7 +345,7 @@ public sealed class PluginClient
             }
             response = await ReadResponse(stream, _config.MaxResponseBytes, requestTimeout.Token);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested && task is null) { throw; }
         catch (OperationCanceledException)
         {
             throw new NwdGatewayException("TIMEOUT", $"request {command} timed out after {wait} ms; it may already have run, so do not blindly retry writes");

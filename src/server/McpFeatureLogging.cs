@@ -1,5 +1,6 @@
 using System;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Bimwright.Nwd.Shared.Logging;
 using ModelContextProtocol.Protocol;
@@ -10,14 +11,17 @@ using Newtonsoft.Json.Linq;
 namespace Bimwright.Nwd.Server;
 
 /// <summary>
-/// SKILL-PROMPT-LOG (BW-MCP-UPGRADE-001): records skills/list, skills/get and skill resource reads, the events
-/// ipt-mcp logs, as lines of the gateway call log (<see cref="ToolCallLog.FileName"/>, "tool" holds the MCP method).
+/// SKILL-PROMPT-LOG (BW-MCP-UPGRADE-001): records skills/list, skills/get and skill resource reads, and the MCP Tasks
+/// opt-in and lifecycle (eligible, create, dispatch, get, cancel, complete, fail), the events ipt-mcp logs, as lines
+/// of the gateway call log (<see cref="ToolCallLog.FileName"/>, "tool" holds the MCP method or task event).
 /// Like the rest of that log it is written only while call logging is on (off by default), so --disable-call-log
-/// still writes nothing. A line holds a count or an allowlisted skill URI, the session and a sanitized client name,
-/// never request text. Logging never changes the response.
+/// still writes nothing. A line holds a count, an allowlisted skill URI or a task id this gateway created, a status,
+/// the session and a sanitized client name, never request text. Logging never changes the response.
 /// </summary>
 internal static class McpFeatureLogging
 {
+    internal const string TasksExtensionId = "io.modelcontextprotocol/tasks";
+    private const string UnknownTask = "(unknown)";
     private const int MaxTokenLength = 64;
     private static readonly Regex CredentialTokenPattern = new(
         @"(?i)\b(?:bearer\s+\S+|(?:auth[_-]?token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|password|passwd|client[_-]?secret|authorization)\s*[:=]\s*\S+)",
@@ -35,6 +39,57 @@ internal static class McpFeatureLogging
             return;
         Write(enabled, "skills/read", ok, durationMs, server, request, new JObject { ["uri"] = SkillLabel(uri) });
     }
+
+    /// <summary>
+    /// The SDK's own opt-in test (SEP-2663): a 2026-07-28 or later request that declares the Tasks extension in its
+    /// client capabilities. Only such a request gets a task.
+    /// </summary>
+    internal static bool HasTaskOptIn(JsonRpcRequest? request)
+    {
+        if (!IsJuly2026OrLater(request?.Context?.ProtocolVersion))
+            return false;
+        if (request?.Context?.ClientCapabilities?.Extensions?.ContainsKey(TasksExtensionId) == true)
+            return true;
+        return request?.Params?["_meta"]?["io.modelcontextprotocol/clientCapabilities"]?["extensions"] is JsonObject extensions
+            && extensions.ContainsKey(TasksExtensionId);
+    }
+
+    internal static bool IsJuly2026OrLater(string? protocolVersion)
+        => protocolVersion is { Length: 10 } && protocolVersion[4] == '-' && protocolVersion[7] == '-'
+            && string.CompareOrdinal(protocolVersion, "2026-07-28") >= 0;
+
+    internal static void LogTaskEligible(bool enabled, string tool, bool asTask, McpServer? server, JsonRpcRequest? request)
+        => Write(enabled, "tasks/eligible", true, 0, server, request, new JObject
+        {
+            ["tool"] = FormatToken(tool),
+            ["mode"] = asTask ? "task" : "sync",
+            ["protocol"] = FormatToken(request?.Context?.ProtocolVersion ?? server?.NegotiatedProtocolVersion),
+        });
+
+    // The lifecycle lines below come from the task store, which has no request: they carry the task id (one this
+    // gateway created; an id it does not hold is written as "(unknown)") and no session or client.
+    internal static void LogTaskCreate(bool enabled, string taskId)
+        => Write(enabled, "tasks/create", true, 0, null, null, new JObject { ["task"] = taskId }, caller: false);
+
+    internal static void LogTaskDispatch(bool enabled, string taskId, string command, bool readOnly)
+        => Write(enabled, "tasks/dispatch", true, 0, null, null,
+            new JObject { ["task"] = taskId, ["command"] = FormatToken(command), ["read_only"] = readOnly }, caller: false);
+
+    internal static void LogTaskGet(bool enabled, string? taskId, string status)
+        => Write(enabled, "tasks/get", status is not ("missing" or "expired"), 0, null, null,
+            new JObject { ["task"] = taskId ?? UnknownTask, ["status"] = status }, caller: false);
+
+    internal static void LogTaskCancel(bool enabled, string? taskId, string stage)
+        => Write(enabled, "tasks/cancel", stage == "pre_dispatch", 0, null, null,
+            new JObject { ["task"] = taskId ?? UnknownTask, ["stage"] = stage }, caller: false);
+
+    internal static void LogTaskComplete(bool enabled, string taskId, bool isError, bool afterCancel, long durationMs)
+        => Write(enabled, "tasks/complete", !isError, durationMs, null, null,
+            new JObject { ["task"] = taskId, ["is_error"] = isError, ["after_cancel"] = afterCancel }, caller: false);
+
+    internal static void LogTaskFail(bool enabled, string taskId, bool afterCancel, long durationMs)
+        => Write(enabled, "tasks/fail", false, durationMs, null, null,
+            new JObject { ["task"] = taskId, ["after_cancel"] = afterCancel }, caller: false);
 
     /// <summary>A bundled skill's URI, or "(unknown)": a URI the client made up is never written.</summary>
     internal static string SkillLabel(string? uri) => NwdSkills.TryFindByUri(uri, out var def) ? def.Uri : "(unknown)";
@@ -55,14 +110,17 @@ internal static class McpFeatureLogging
     }
 
     private static void Write(bool enabled, string method, bool ok, long durationMs,
-        McpServer? server, JsonRpcRequest? request, JObject fields)
+        McpServer? server, JsonRpcRequest? request, JObject fields, bool caller = true)
     {
         if (!enabled)
             return;
         try
         {
-            fields["session"] = FormatToken(server?.SessionId ?? "stdio");
-            fields["client"] = FormatToken(server?.ClientInfo?.Name ?? request?.Context?.ClientInfo?.Name);
+            if (caller)
+            {
+                fields["session"] = FormatToken(server?.SessionId ?? "stdio");
+                fields["client"] = FormatToken(server?.ClientInfo?.Name ?? request?.Context?.ClientInfo?.Name);
+            }
             NwdCallLog.Record(method, fields.ToString(Formatting.None), ok, durationMs, error: null, resultJson: null,
                 enabled: true, fileName: ToolCallLog.FileName);
         }
