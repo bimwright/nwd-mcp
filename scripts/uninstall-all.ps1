@@ -70,7 +70,7 @@ $script:failed  = @()
 # A running server's exe cannot be deleted. Probe it first so a copy that an
 # MCP client still runs is kept whole instead of half-deleted.
 function Remove-ServerCopy([string]$Dir) {
-    foreach ($name in 'nwd-mcp.exe') {
+    foreach ($name in 'nwd-mcp.exe', 'Bimwright.Nwd.Server.exe') {
         $exe = Join-Path $Dir $name
         if (Test-Path -LiteralPath $exe) {
             try { Remove-Item -LiteralPath $exe -Force -ErrorAction Stop } catch { return $false }
