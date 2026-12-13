@@ -33,6 +33,7 @@ public sealed class ReportToolsTests
     [InlineData("open_file", false)]          // replaces the document, does not change it
     [InlineData("goto_viewpoint", false)]     // transient UI state (D11)
     [InlineData("select_items_by_search", false)]
+    [InlineData("clear_selection", false)]
     [InlineData("apply_bake", false)]         // installs a baked tool, no document change
     [InlineData("get_document_info", false)]
     [InlineData("report_task_result", false)]

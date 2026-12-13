@@ -21,14 +21,15 @@ public static class NwdCommandCatalog
         new NwdCommandInfo("find_items", true),
         new NwdCommandInfo("find_items_by_name", true),
         new NwdCommandInfo("get_current_selection", true),
-        new NwdCommandInfo("clear_selection", false),
-        new NwdCommandInfo("select_items_by_search", false),
+        // Transient UI state (D11, Q4): read-only like the tools' ReadOnly annotation (FC-TST-01); the document is unchanged.
+        new NwdCommandInfo("clear_selection", true),
+        new NwdCommandInfo("select_items_by_search", true),
         new NwdCommandInfo("list_sets", true),
         new NwdCommandInfo("get_selection_set_items", true),
         new NwdCommandInfo("execute_search_set", true),   // read; select handled in wrapper/handler
         new NwdCommandInfo("list_viewpoints", true),
         new NwdCommandInfo("get_current_viewpoint", true),
-        new NwdCommandInfo("goto_viewpoint", false),
+        new NwdCommandInfo("goto_viewpoint", true),       // D11, Q4: transient UI state
         new NwdCommandInfo("save_viewpoint", false),
         new NwdCommandInfo("hide_items", false),
         new NwdCommandInfo("unhide_all", false),
