@@ -4,8 +4,12 @@
 
 Navisworks Manage displays a single non-activating activity card for MCP commands.
 
-- **Default visibility and duration:** On by default; stays visible for `20` seconds after the latest result (configurable to `10`, `20`, `30`, or `60` seconds).
+- **Glass card and counters:** An optical-glass card (the `rvt-mcp` look) rests as one row and expands on a deliberate hover. Its dock counts **Success / Failed / Capture / Report**; clicking a counter on the expanded card shows only those calls, and clicking it again shows all. Clicking the card body does nothing; clicking `x` dismisses it.
+- **Default visibility and duration:** On by default; stays visible for `20` seconds after the latest result (configurable to `10`, `20`, `30`, or `60` seconds). A card that holds an agent report uses the same duration.
 - **Hover timeline:** Hovering pauses dismissal and smoothly expands a compact three-row view of the card's individually bordered outcomes (tool name, sanitized result, success/failure, and 24-hour `HH:mm:ss` completion time). Every outcome in the active card is kept oldest-above-newest with a thin scrollbar; scrolling back holds position while returning to the bottom resumes live following.
+- **Footer:** The expanded card ends with **Pause for today** on the left and a gear on the right that opens **Status**; the card stays open. Leaving the expanded card collapses it.
+- **Thumbnails:** Image captures show in a 156 px slot with a thin rounded frame, without cropping or dark side bars.
+- **Appearance:** **Appearance** in Status is **Light** (default) or **Dark** and also themes the Reports window; **Glass opacity** sets the card's glass from 70 % to 100 % in 2 % steps (default 80 %). Both preview live and are saved as `toastTheme` and `toastOpacity`; a legacy `auto` reads as Light.
 - **Title and PID reveal:** The card title shows the Navisworks year and the latest calling agent name (for example `nwd-mcp 2025` plus the client name from `clientInfo.name`). The Navisworks process ID fades in on deliberate hover, with or without branding.
 - **Branding and reduced motion:** The BIMwright wordmark stays off unless **Show branding** (**Toast Brand**) is enabled. Animations respect the Windows reduced-motion setting.
 - **Privacy and memory scope:** Hover summaries live in memory only and are discarded when the card closes or resets. They do not enable call recording or retain raw requests, response JSON, or script source. `nwd_health_check` does not appear on the card.
@@ -25,29 +29,30 @@ The **Bimwright** ribbon tab in Navisworks Manage provides four controls:
 - **Toasts:** Toggle the activity toast on or off.
 - **Toast Brand:** Toggle the BIMwright wordmark on the card.
 - **Record:** Host fallback toggle for legacy gateways that do not send a per-request call-log flag (current gateways override this per request via `--enable-call-log` / `--disable-call-log`).
-- **Status:** Opens the Status window for connection state, History, and toast settings.
+- **Status:** Opens the Status window for connection state, History, Reports, and toast settings.
 
 ### Toast Position and Dragging
 
 Inside **Status**, configure horizontal (`Left` / `Right`) and vertical (`Top` / `Bottom`) placement independently (default: top-left).
 
 - Changes apply and save immediately; changing the corner clears any saved drag offset.
-- Enable **Allow dragging the toast** to drag by the title row (a normal click still dismisses the card). Disabling drag snaps back to the corner without deleting the saved offset; re-enabling restores it. **Reset position** clears the offset.
-- Positions are stored relative to the Navisworks window in DIP and clamped to the monitor work area. Bottom anchors expand upward (or flip to the opposite side when space is tight).
+- **Allow dragging the card** is on by default. Turning it off snaps back to the corner without deleting the saved offset; turning it on restores it. **Reset position** clears the offset. A drop is kept even when the mouse capture is lost after the drag started.
+- The card can be dragged to any monitor, including mixed DPI and monitors left of or above the main one. Positions are stored relative to the Navisworks window in DIP and clamped to the monitors' work areas; a card left on a monitor that was unplugged comes back inside the nearest work area. Bottom anchors expand upward (or flip to the opposite side when space is tight).
 - Settings persist to `%LOCALAPPDATA%\Bimwright\nwd-mcp\nwdmcp.config.json`. Environment variables `BIMWRIGHT_NWD_ENABLE_TOAST` and `BIMWRIGHT_NWD_RECORD_CALLS` override those switches at next launch.
 
 ## In-Memory Session History
 
-Clicking the activity card or clicking **History** in the Status window opens a searchable in-memory call history with an outcome filter.
+Clicking **History** in the Status window opens a searchable in-memory call history with an outcome filter.
 
 - Retains the latest `1,000` completed calls, including calls executed while toasts are turned off.
 - Clears when the Navisworks add-in exits.
-- Automated WPF UI checks for toast placement, hover timeline, Pause/Resume, and History are documented in [docs/testing/toast-parity.md](testing/toast-parity.md).
+- Automated WPF UI checks for toast placement, hover timeline, Pause/Resume, appearance, History, and the Reports window are documented in [docs/testing/toast-parity.md](testing/toast-parity.md).
 
 ## Agent Task Reports
 
 When an agent completes a task that modified a document or surfaced items for review, it calls `nwd_report_task_result` once with a unique `task_id`, `outcome` (`completed`, `failed`, or `cancelled`), one-line `summary` (1-120 chars), and optional Markdown `body` (up to 32 KiB UTF-8).
 
-- Displays a summary card on the Navisworks toast (when reachable and not paused) and saves the report under `%LOCALAPPDATA%\Bimwright\nwd-mcp\reports\`.
+- Saves the report under `%LOCALAPPDATA%\Bimwright\nwd-mcp\reports\`, then shows it as a row on the Navisworks toast (when reachable and not paused). The row counts under **Success** and the violet **Report** counter; clicking it opens that report in the **Reports** window and keeps the card open.
+- The read-only **Reports** window (also **Reports** in Status) lists the saved reports by day, filters by the open document or shows all documents, and shows each report's Markdown body with the write tools recorded for it. **Copy text** copies a report; **Delete** asks to confirm. It follows the toast's Light/Dark appearance, and its size, place, view mode and text size are saved as `reportsWindow`.
 - Saved reports retain up to `500` entries by default (unless `BIMWRIGHT_KEEP_ALL_LOGS=1` is set) and can be read back with `nwd_get_report_history`.
 - Document write responses carry `_report` reminders until `nwd_report_task_result` is called for that job.

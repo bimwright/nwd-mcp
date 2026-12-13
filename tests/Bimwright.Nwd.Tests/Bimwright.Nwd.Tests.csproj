@@ -70,4 +70,16 @@
     <Compile Include="..\..\src\shared\Update\UpdateCheck.cs" Link="Update\UpdateCheck.cs" />
   </ItemGroup>
 
+  <!-- Toast appearance and report routing (Q11-Toast), and the host-free half of the Reports window: models,
+       view models (ICommand/INotifyPropertyChanged only), report files and the folder watcher. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\shared\Config\PreferenceValues.cs" Link="Config\PreferenceValues.cs" />
+    <Compile Include="..\..\src\shared\Views\Toast\ToastReportRoute.cs" Link="ToastReportRoute.cs" />
+    <Compile Include="..\..\src\shared\Views\Toast\ObservableObject.cs" Link="ObservableObject.cs" />
+    <Compile Include="..\..\src\shared\Reports\*.cs" LinkBase="Shared\Reports" />
+    <Compile Include="..\..\src\shared\Reports\Model\*.cs" LinkBase="Shared\Reports\Model" />
+    <Compile Include="..\..\src\shared\Reports\Presentation\*.cs" LinkBase="Shared\Reports\Presentation" />
+    <Compile Include="..\..\src\shared\Reports\Storage\*.cs" LinkBase="Shared\Reports\Storage" />
+  </ItemGroup>
+
 </Project>

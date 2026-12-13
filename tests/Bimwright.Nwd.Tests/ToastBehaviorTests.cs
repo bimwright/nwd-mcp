@@ -175,6 +175,8 @@ public sealed class ToastContentBuilderTests
     }
 }
 
+// Shares the static settings-file override with the other settings tests, so it must not run beside them.
+[Collection("Toast snooze settings")]
 public sealed class PluginSettingsToastTests : IDisposable
 {
     private readonly string _dir;
@@ -295,7 +297,8 @@ public sealed class PluginSettingsToastTests : IDisposable
     {
         File.WriteAllText(PluginSettings.FilePathOverride!, json);
         var loaded = PluginSettings.LoadToastPosition();
-        Assert.False(loaded.Right || loaded.Bottom || loaded.DragEnabled || loaded.HasOffset);
+        Assert.False(loaded.Right || loaded.Bottom || loaded.HasOffset);
+        Assert.True(loaded.DragEnabled);   // Q11-Toast: dragging is on unless the file turns it off
     }
 
     [Fact]

@@ -82,6 +82,79 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
         public void SetShowBranding(bool show) => _host.SetShowBranding(show);
 
+        /// <summary>A report row of the expanded card opens that report (the host opens the Reports window).</summary>
+        public void SetReportOpenHandler(Action<string> handler) => _host.SetReportOpenHandler(handler);
+
+        /// <summary>The expanded card's footer gear opens the toast settings; the card stays open.</summary>
+        public void SetSettingsOpenHandler(Action handler) => _host.SetSettingsOpenHandler(handler);
+
+        /// <summary>Current frosted glass background opacity percentage (70-100, step 2).</summary>
+        public int GlassOpacity => _host.GlassOpacity;
+
+        /// <summary>
+        /// Applies <paramref name="opacityPercent"/> immediately. When <paramref name="showPreview"/> is true,
+        /// either updates an already-visible card in place (re-arming its timer) or opens a short preview toast
+        /// so the user can judge the translucency live over Navisworks while adjusting the Status slider.
+        /// </summary>
+        public void SetGlassOpacity(int opacityPercent, bool showPreview = false)
+        {
+            var normalized = PreferenceValues.ToastOpacityPercent(opacityPercent);
+            _host.SetGlassOpacity(normalized);
+            if (!showPreview)
+                return;
+
+            Func<ActivityStatusText> localize = () => new ActivityStatusText(
+                StatusText("settings.toast.opacity", "Glass opacity"),
+                _host.GlassOpacity + "%");
+            ShowPreview(localize);
+        }
+
+        /// <summary>Current toast glass theme preference ("light" or "dark").</summary>
+        public string ToastTheme => _host.ToastTheme;
+
+        /// <summary>
+        /// Applies <paramref name="theme"/> immediately. When <paramref name="showPreview"/> is true,
+        /// updates an open card in place or opens a short preview capsule so the user sees Dark Smoked vs
+        /// Sculpted Light directly over Navisworks.
+        /// </summary>
+        public void SetToastTheme(string theme, bool showPreview = false)
+        {
+            var normalized = PreferenceValues.ToastTheme(theme);
+            _host.SetToastTheme(normalized);
+            if (!showPreview)
+                return;
+
+            Func<ActivityStatusText> localize = () => new ActivityStatusText(
+                StatusText("settings.toast.theme", "Appearance"),
+                ToastThemeLabel(_host.ToastTheme));
+            ShowPreview(localize);
+        }
+
+        private void ShowPreview(Func<ActivityStatusText> localize)
+        {
+            if (_activity.IsShowingStatus)
+            {
+                var copy = localize();
+                if (_activity.UpdateVisibleStatus(copy.Title, copy.Body, 4, localize))
+                    _host.Post(manager => manager.Render());
+                return;
+            }
+            if (_activity.HasVisibleCard)
+            {
+                _activity.RearmVisible();
+                return;
+            }
+            var initial = localize();
+            ShowStatus(initial.Title, initial.Body, 4, allowWhenDisabled: true, statusTextProvider: localize);
+        }
+
+        private static string ToastThemeLabel(string theme)
+        {
+            return PreferenceValues.ResolveToastDark(theme)
+                ? StatusText("settings.toast.theme.dark", "Dark")
+                : StatusText("settings.toast.theme.light", "Light");
+        }
+
         public void SetIdleSeconds(int seconds) => _host.SetIdleSeconds(seconds);
 
         /// <summary>Card title, for example "nwd-mcp 2024". Applies to the next card.</summary>
@@ -108,7 +181,9 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             if (!_isEnabled()) return;
 
             var imagePath = ToastContentBuilder.IsSafeImagePath(vm.ThumbnailPath) ? vm.ThumbnailPath : null;
-            Record(vm.Title, vm.Body, vm.Success, vm.Success && imagePath != null, imagePath, vm.DurationMs);
+            // A saved agent report keeps its id on its row, which opens it in the Reports window.
+            Record(vm.Title, vm.Body, vm.Success, vm.Success && imagePath != null, imagePath, vm.DurationMs,
+                ToastReportRoute.ReportIdFrom(toolName, vm.Success, resultJson));
         }
 
         /// <summary>One-shot connection confirmation. Does not cover an open activity card.</summary>
@@ -177,9 +252,10 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _host.Shutdown();
         }
 
-        private void Record(string title, string body, bool success, bool hasImage, string imagePath, long? durationMs)
+        private void Record(string title, string body, bool success, bool hasImage, string imagePath, long? durationMs,
+            string reportId = null)
         {
-            if (_activity.RecordResult(title, body, success, hasImage, IsOwnerFrameUsable(), imagePath, durationMs))
+            if (_activity.RecordResult(title, body, success, hasImage, IsOwnerFrameUsable(), imagePath, durationMs, reportId))
                 _host.Post(manager => manager.Render());
         }
 

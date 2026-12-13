@@ -46,6 +46,20 @@ Synchronized with the `rvt-mcp v2.5.3` hardening.
 - Visibility: `nwd_list_code_modules` is in `meta` and stays under `--read-only` and with send_code off (it reads local storage only). `nwd_save_code_module` and `nwd_delete_code_module` are in `code`, so `--disable-send-code` and `--read-only` remove them; `nwd_save_skill` and `nwd_delete_skill` are removed by `--read-only`. `BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE=0` in Navisworks still blocks every script, including the compile check of a module save. Save and delete tools are annotated destructive (rvt-mcp values).
 - Call log: module source, the source of modules sent with `nwd_send_code` and skill content are recorded as length and SHA-256; a listed module's source is left out of the logged result.
 
+### Toast & Appearance
+
+Brings the Navisworks toast to the rvt-mcp glass card. Update the server and plug-in together.
+
+- The card is optical glass that rests as one row and expands on a deliberate hover. Its dock counts Success, Failed, Capture and Report; a click on a counter filters the recent results. Agent reports appear as rows, and a click on a report row opens the Reports window at that report. The expanded footer has **Pause for today** on the left and a gear on the right that opens Status and keeps the card open.
+- **Behavior change:** a card that holds an agent report keeps the normal idle time; the extra 30 s hold is gone. A click on the card no longer opens History; use History in Status.
+- Appearance: `toastTheme` is `light` (default) or `dark`; a legacy `auto` or any other value reads as light. The same setting themes the toast and the Reports window, and both follow a change at once. `toastOpacity` sets the glass opacity, 70-100 % in 2 % steps (default 80 %). Status has an Appearance choice and a Glass opacity slider that previews while it moves and saves when released. A failed save shows an error and keeps the file unchanged.
+- New read-only **Reports** window over the reports the server saves in `%LOCALAPPDATA%\Bimwright\nwd-mcp\reports`: list by day, Open document or All documents filter, detail with the Markdown body and the recorded writes, Copy text, and Delete with a confirm step. It has no item or 3D links. Open it from **Reports** in Status or from a report row. Its size, place, view mode and text size are saved as `reportsWindow`. `nwd_report_task_result` now saves the report before it shows the card and sends its `report_id` to the plug-in; an older plug-in ignores it.
+- **Behavior change:** dragging is on by default (`toastDragEnabled` is `true` unless the file sets `false`). A drag that loses the mouse capture or misses the mouse-up keeps the new place. While dragging, the card is not replaced, parked or resized, does not animate and stops its hover timers; a bottom-anchored card no longer jumps when its rows collapse.
+- The card can be dragged to any monitor, including mixed DPI and monitors left of or above the main one. A card on a monitor that was unplugged comes back inside the nearest work area.
+- Leaving the expanded card always collapses it, also when Windows misses the mouse-leave; the shadow margin no longer takes the hover.
+- Captures sit in a 156 px slot with a thin rounded frame and no side bars; the card stays 324 px wide.
+- CI runs the WPF toast harness (`tests/Bimwright.Nwd.Toast.Tests`) in a new `toast-wpf` job, required by `ci-ok`.
+
 ### Argument validation, queries, scripting, and UI
 
 - Add `ToolArgumentGuard` (`BW-ARGS-001` + `rvt-mcp v2.5.3` strict mode): reject missing required fields and unknown arguments on every non-read-only tool (including `nwd_send_code`) and on safety/scope keys (`discardChanges`, `maxDepth`, `maxItems`, `limit`, `hide`, `mode`, `rebind`, `verify`, `select`, `exact`, `output`, `result_contract`, `check_updates`) with `INVALID_ARGUMENT`, `did_you_mean` hints, and key-only call-log redaction (`A9`); attach `_ignored_arguments` for ordinary extra keys on read-only tools.

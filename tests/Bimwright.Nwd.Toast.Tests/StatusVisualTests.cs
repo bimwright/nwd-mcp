@@ -4,6 +4,8 @@ using System.Linq;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using Bimwright.Nwd.Shared.Config;
 using Bimwright.Nwd.Shared.Plugin;
 using Bimwright.Nwd.Shared.Views.Toast;
@@ -117,6 +119,78 @@ internal static class StatusVisualTests
         Console.WriteLine("PASS: Status Pause for today saves at once, follows the card and ends when toasts turn on");
     }
 
+    /// <summary>
+    /// Q11-Toast: Appearance (Light/Dark) saves at once and previews live; Glass opacity runs 70-100 % in 2 % steps from
+    /// 80 %, previews while the slider moves and saves on release. A legacy "auto" reads as Light, other preferences
+    /// stay, and a failed save shows the error without touching the file.
+    /// </summary>
+    internal static void RunAppearance()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "nwd-toast-appearance-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var previousPath = PluginSettings.FilePathOverride;
+        NwdToastStatusWindow window = null;
+        try
+        {
+            var path = Path.Combine(directory, "settings.json");
+            PluginSettings.FilePathOverride = path;
+            File.WriteAllText(path, "{\"unrelated\":7,\"toastTheme\":\"auto\"}");
+            // The plug-in loads both preferences like this when it starts.
+            NwdActivityToast.ToastTheme = PluginSettings.LoadToastTheme();
+            NwdActivityToast.GlassOpacity = PluginSettings.LoadToastOpacity();
+            window = new NwdToastStatusWindow();
+            var theme = Field<ComboBox>(window, "_theme");
+            var opacity = Field<Slider>(window, "_opacity");
+            var value = Field<TextBlock>(window, "_opacityValue");
+            var error = Field<TextBlock>(window, "_appearanceError");
+            if (theme.SelectedIndex != 0 || opacity.Value != 80 || value.Text != "80%" || opacity.Minimum != 70
+                || opacity.Maximum != 100 || opacity.TickFrequency != 2 || !opacity.IsSnapToTickEnabled
+                || error.Visibility == Visibility.Visible)
+                throw new Exception("A legacy auto theme must read as Light, and Glass opacity must start at 80 % on a 70-100 % slider in 2 % steps.");
+
+            theme.SelectedIndex = 1;
+            var saved = JObject.Parse(File.ReadAllText(path));
+            if (saved.Value<string>("toastTheme") != "dark" || saved.Value<int>("unrelated") != 7
+                || NwdActivityToast.ToastTheme != "dark")
+                throw new Exception("Dark must save at once, preview live and keep the other preferences.");
+
+            opacity.Value = 90;
+            if (NwdActivityToast.GlassOpacity != 90 || value.Text != "90%"
+                || JObject.Parse(File.ReadAllText(path))["toastOpacity"] != null)
+                throw new Exception("Moving the opacity slider must preview live without saving.");
+            opacity.RaiseEvent(new DragCompletedEventArgs(0, 0, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            if (PluginSettings.LoadToastOpacity() != 90 || JObject.Parse(File.ReadAllText(path)).Value<int>("unrelated") != 7)
+                throw new Exception("Releasing the opacity thumb must save the value and keep the other preferences.");
+
+            opacity.Value = 75;                                              // between steps: the 2 % step wins
+            if (NwdActivityToast.GlassOpacity != 76 || value.Text != "76%")
+                throw new Exception("Glass opacity must snap to the 2 % step: " + value.Text);
+            opacity.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent });
+            if (PluginSettings.LoadToastOpacity() != 76)
+                throw new Exception("A click on the opacity track must save the value on release.");
+
+            File.WriteAllText(path, "{ invalid JSON");
+            theme.SelectedIndex = 0;
+            if (error.Visibility != Visibility.Visible || File.ReadAllText(path) != "{ invalid JSON")
+                throw new Exception("A failed theme save must show the error and leave the file alone.");
+            File.WriteAllText(path, "{\"unrelated\":7}");
+            opacity.Value = 84;
+            opacity.RaiseEvent(new DragCompletedEventArgs(0, 0, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            if (error.Visibility == Visibility.Visible || PluginSettings.LoadToastOpacity() != 84)
+                throw new Exception("A later successful save must clear the error.");
+        }
+        finally
+        {
+            window?.Close();
+            PluginSettings.FilePathOverride = previousPath;
+            NwdActivityToast.ToastTheme = PreferenceValues.DefaultToastTheme;
+            NwdActivityToast.GlassOpacity = PreferenceValues.DefaultToastOpacityPercent;
+            Directory.Delete(directory, true);
+        }
+        Console.WriteLine("PASS: Status Appearance saves Light/Dark at once; Glass opacity previews live, snaps to 2 % and saves on release");
+    }
+
     private static T Field<T>(object target, string name) =>
         (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(target);
 }
@@ -144,6 +218,12 @@ namespace Bimwright.Nwd.Shared.Plugin
         internal static void ApplyBranding(bool value) { }
         internal static void ApplyRecord(bool value) { }
         internal static void ShowHistoryWindow() { }
+        internal static int ReportsOpened;
+        internal static void ShowReportsWindow(string reportId = null) => ReportsOpened++;
+        internal static int GlassOpacity = PreferenceValues.DefaultToastOpacityPercent;
+        internal static void SetGlassOpacity(int percent) => GlassOpacity = percent;
+        internal static string ToastTheme = PreferenceValues.DefaultToastTheme;
+        internal static void SetToastTheme(string theme) => ToastTheme = PreferenceValues.ToastTheme(theme);
         internal static void SetIdleSeconds(int seconds) => IdleSeconds = seconds;
     }
 }

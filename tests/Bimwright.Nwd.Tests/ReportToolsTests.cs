@@ -300,4 +300,50 @@ public sealed class ReportToolsTests
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
     }
+
+    // Q11-Toast: the report is saved before the card is sent, so the card names a report that already exists and
+    // its toast row can open it in the Reports window.
+    [Fact]
+    public async Task Card_command_names_a_report_that_is_already_saved()
+    {
+        using var plugin = new FakePlugin();
+        string? sentId = null;
+        JObject? savedWhenSent = null;
+        plugin.Reply = env =>
+        {
+            if (env.Command == "report_task_result")
+            {
+                sentId = (string?)env.Params["report_id"];
+                savedWhenSent = sentId == null ? null : plugin.Client.ReportStore.Get(sentId);
+            }
+            return NwdCommandResult.Success(env.Id, new JObject { ["toast_shown"] = true },
+                new NwdResponseMeta { DocumentId = FakePlugin.DocumentId, DocumentTitle = "fake.nwd" });
+        };
+
+        var result = JObject.Parse(await new MetaTools(plugin.Client).ReportTaskResult("job-7", "completed", "Checked 3 clashes", null, Ct));
+        Assert.True((bool?)result["report_saved"]);
+        Assert.NotNull(sentId);
+        Assert.Equal((string?)result["report_id"], sentId);
+        Assert.NotNull(savedWhenSent);
+        Assert.Equal("job-7", (string?)savedWhenSent!["task_id"]);
+    }
+
+    [Theory]
+    [InlineData("0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef")]
+    [InlineData("0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef0123456789abcdef")]
+    [InlineData("0123456789abcdef", null)]
+    [InlineData("0123456789abcdef0123456789abcdeg", null)]
+    [InlineData("01234567-89ab-cdef-0123-456789abcdef", null)]
+    [InlineData("..\\..\\0123456789abcdef0123456789", null)]   // 32 characters, not all hex
+    [InlineData("", null)]
+    public void Card_report_id_is_32_hex_digits_in_lower_case_or_nothing(string value, string? expected)
+        => Assert.Equal(expected, ReportLimits.ReportId(value));
+
+    [Fact]
+    public void Card_report_id_that_is_not_a_string_is_ignored()
+    {
+        Assert.Null(ReportLimits.ReportId(null));
+        Assert.Null(ReportLimits.ReportId(new JValue(42)));
+        Assert.Null(ReportLimits.ReportId(new JObject { ["id"] = "0123456789abcdef0123456789abcdef" }));
+    }
 }

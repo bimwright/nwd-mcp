@@ -24,14 +24,18 @@ public sealed class ReportTaskResultHandler : INwdCommand
         if (taskId == null || summary == null || (outcome != "completed" && outcome != "failed" && outcome != "cancelled"))
             return NwdCommandResult.Fail(System.Guid.Empty, "INVALID_ARGUMENT",
                 "task_id (1-80 chars) and summary (1-120 chars) must be nonempty single-line strings; outcome must be completed, failed or cancelled.", meta);
-        return NwdCommandResult.Success(System.Guid.Empty, new JObject
+        var data = new JObject
         {
             ["task_id"] = taskId, ["outcome"] = outcome, ["summary"] = summary,
             ["agent_reported"] = true,
             // The card is queued when the toast is on and not paused for today; otherwise the report is only saved and
             // listed in History.
             ["toast_shown"] = NwdActivityToast.Enabled && !NwdActivityToast.Paused,
-        }, meta);
+        };
+        // The gateway saved the report first and names it, so the card row can open it in the Reports window.
+        // Anything but a well-formed id is dropped; an older gateway sends none.
+        if (ReportLimits.ReportId(p["report_id"]) is { } reportId) data["report_id"] = reportId;
+        return NwdCommandResult.Success(System.Guid.Empty, data, meta);
     }
 }
 #endif

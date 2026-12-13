@@ -46,11 +46,7 @@ public sealed class MetaTools
         var invalid = ReportLimits.Validate(task_id, outcome, summary, body);
         if (invalid != null) return Error("INVALID_ARGUMENT", invalid);
 
-        JObject? card = null;
-        NwdGatewayException? cardError = null;
-        try { card = await _client.SendAsync("report_task_result", new JObject { ["task_id"] = task_id, ["outcome"] = outcome, ["summary"] = summary }, ct) as JObject; }
-        catch (NwdGatewayException ex) { cardError = ex; }
-
+        // Save first, so the card can name the saved report and its row opens it in the Reports window.
         var (calls, truncated) = _client.Reports.TakeCalls();
         var report = new JObject
         {
@@ -64,6 +60,13 @@ public sealed class MetaTools
         (string Id, bool Replaced, string Path) saved = default;
         try { saved = _client.ReportStore.Save(report); }
         catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException) { saveError = ex.Message; }
+
+        JObject? card = null;
+        NwdGatewayException? cardError = null;
+        var cardParams = new JObject { ["task_id"] = task_id, ["outcome"] = outcome, ["summary"] = summary };
+        if (saveError == null) cardParams["report_id"] = saved.Id;
+        try { card = await _client.SendAsync("report_task_result", cardParams, ct) as JObject; }
+        catch (NwdGatewayException ex) { cardError = ex; }
 
         if (saveError != null && cardError != null)
             return Error(cardError.Code, cardError.Message + " The report was not saved either: " + saveError);

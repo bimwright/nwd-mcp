@@ -1,7 +1,12 @@
 using System;
+using System.Globalization;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Bimwright.Nwd.Shared.Config;
 using Bimwright.Nwd.Shared.Logging;
+using Bimwright.Nwd.Shared.Reports;
+using Bimwright.Nwd.Shared.Reports.Host;
+using Bimwright.Nwd.Shared.Reports.Presentation;
 using Bimwright.Nwd.Shared.Transport;
 using Bimwright.Nwd.Shared.Update;
 using Bimwright.Nwd.Shared.Views;
@@ -11,7 +16,8 @@ using NW = Autodesk.Navisworks.Api;
 namespace Bimwright.Nwd.Shared.Plugin;
 
 /// <summary>
-/// One activity card for the Navisworks session; clicks open session History.
+/// One activity card for the Navisworks session. A report row opens the Reports window; the footer gear opens
+/// Status, where History and Reports are too.
 /// </summary>
 internal static class NwdActivityToast
 {
@@ -22,6 +28,11 @@ internal static class NwdActivityToast
     private static int _year;
     private static bool _enabled = true;
     private static IntPtr _owner;
+    private static Dispatcher? _uiDispatcher;
+    private static string? _reportsDirectory;
+    private static NwdReportsModule? _reports;
+    private static ReportsHost? _reportsHost;
+    private static readonly int OwnPid = ReadOwnPid();
 
     public static bool Enabled => _enabled;
 
@@ -42,6 +53,51 @@ internal static class NwdActivityToast
         _notifier?.ShowHistory();
     }
 
+    /// <summary>
+    /// Status window or a toast report row (that report): show the read-only Reports window over the reports the
+    /// server saved. Made on first use, on the UI thread the History window uses.
+    /// </summary>
+    public static void ShowReportsWindow(string? reportId = null)
+    {
+        var dispatcher = _uiDispatcher;
+        var directory = _reportsDirectory;
+        if (dispatcher == null || directory == null || dispatcher.HasShutdownStarted)
+            return;
+        if (!dispatcher.CheckAccess())
+        {
+            try { dispatcher.BeginInvoke(new Action(() => ShowReportsWindow(reportId))); } catch { }
+            return;
+        }
+        UpdateNoticeCoordinator.TriggerFromUi();
+        if (_reports == null)
+        {
+            _reportsHost = new ReportsHost(dispatcher);
+            _reports = new NwdReportsModule(_reportsHost, directory, () => _owner, ReportsHostStatus);
+        }
+        PushReportsDocument();
+        _reports.ShowOrFocus(reportId);
+    }
+
+    /// <summary>Glass opacity of the toast (70-100 %, step 2; default 80).</summary>
+    public static int GlassOpacity => _notifier?.GlassOpacity ?? PluginSettings.LoadToastOpacity();
+
+    /// <summary>Status window slider: previews on the card while it moves (the window saves on release).</summary>
+    public static void SetGlassOpacity(int percent)
+    {
+        _notifier?.SetGlassOpacity(percent, showPreview: true);
+    }
+
+    /// <summary>"light" (default) or "dark", for the toast and the Reports window (Q11-Toast).</summary>
+    public static string ToastTheme => _notifier?.ToastTheme ?? PluginSettings.LoadToastTheme();
+
+    /// <summary>Status window Appearance: re-themes the card (with a preview) and an open Reports window.</summary>
+    public static void SetToastTheme(string theme)
+    {
+        var normalized = PreferenceValues.ToastTheme(theme);
+        _notifier?.SetToastTheme(normalized, showPreview: true);
+        _reports?.SetTheme(normalized);
+    }
+
     public static bool ShowBranding => _notifier?.ShowBranding ?? PluginSettings.LoadShowBranding();
 
     public static bool RecordCalls => NwdCallLog.Enabled;
@@ -49,8 +105,9 @@ internal static class NwdActivityToast
 
     public static bool ApplyPosition(ToastPositionOptions options)
     {
-        var saved = PluginSettings.SaveToastPosition(options);
+        // Apply first: that cancels a pending drag-release save, which must not overwrite this choice.
         _notifier?.SetPositionOptions(options);
+        var saved = PluginSettings.SaveToastPosition(options);
         ReportPositionSaved(saved);
         return saved;
     }
@@ -62,20 +119,26 @@ internal static class NwdActivityToast
             status.Dispatcher.BeginInvoke(new Action(() => status.SyncPosition(saved)));
     }
 
-    public static void Attach(TcpTransportServer server, int year)
+    /// <param name="dataDirectory">The gateway's data folder; the server saves reports in its <c>reports</c> folder.</param>
+    public static void Attach(TcpTransportServer server, int year, string dataDirectory)
     {
         _server = server;
         _year = year;
         _enabled = PluginSettings.LoadToastEnabled();
         _presence = default;
+        _reportsDirectory = ReportFiles.DirectoryFor(dataDirectory);
         var host = new McpToastHost();
         _notifier = new McpToastNotifier(host, () => _enabled);
         _notifier.PositionSaved += ReportPositionSaved;
         _notifier.SetInstanceInfo(Identity);
+        _notifier.SetReportOpenHandler(reportId => ShowReportsWindow(reportId));
+        // The footer gear opens Status on Navisworks' thread; the card stays open.
+        _notifier.SetSettingsOpenHandler(() => OnUiThread(ShowStatusWindow));
         try
         {
             var dispatcher = System.Windows.Application.Current?.Dispatcher
-                ?? System.Windows.Threading.Dispatcher.CurrentDispatcher;
+                ?? Dispatcher.CurrentDispatcher;
+            _uiDispatcher = dispatcher;
             _notifier.SetHostDispatcher(dispatcher);
         }
         catch
@@ -95,6 +158,8 @@ internal static class NwdActivityToast
         notifier.SetInstanceInfo(Identity);
         TryAttachOwner();
         notifier.FlushPendingIfUsable();
+        if (_reports?.IsOpen == true)
+            PushReportsDocument();
 
         var server = _server;
         var now = DateTime.UtcNow;
@@ -112,6 +177,9 @@ internal static class NwdActivityToast
         }
         try { _status?.Close(); } catch { }
         _status = null;
+        _reports = null;
+        try { _reportsHost?.Shutdown(); } catch { }
+        _reportsHost = null;
         if (_notifier != null) _notifier.PositionSaved -= ReportPositionSaved;
         _notifier?.Shutdown();
         _notifier = null;
@@ -197,6 +265,53 @@ internal static class NwdActivityToast
     }
 
     private static string Identity => BrandAssets.ProductName + " " + _year;
+
+    private static void OnUiThread(Action action)
+    {
+        var dispatcher = _uiDispatcher;
+        if (dispatcher == null || dispatcher.CheckAccess())
+        {
+            action();
+            return;
+        }
+        if (!dispatcher.HasShutdownStarted)
+            try { dispatcher.BeginInvoke(action); } catch { }
+    }
+
+    /// <summary>UI thread: the open document's title (what recorded writes name), so "Open document" filters by it.</summary>
+    private static void PushReportsDocument()
+    {
+        try
+        {
+            var doc = NW.Application.ActiveDocument;
+            if (doc == null || doc.IsClear)
+            {
+                _reports?.SetActiveDocument(null, null);
+                return;
+            }
+            var path = doc.FileName;
+            var title = doc.Title;
+            _reports?.SetActiveDocument(string.IsNullOrEmpty(title) ? path : title, path);
+        }
+        catch
+        {
+        }
+    }
+
+    private static int ReadOwnPid()
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        return process.Id;
+    }
+
+    /// <summary>Any thread: process id and listener endpoint for the Reports window caption.</summary>
+    private static ReportHostStatus ReportsHostStatus()
+    {
+        var server = _server;
+        var port = server?.Port ?? 0;
+        return new ReportHostStatus(OwnPid, server != null && port > 0,
+            port > 0 ? "TCP:127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture) : null);
+    }
 
     private static void OnCommandCompleted(string command, string json, bool ok, string? error)
     {

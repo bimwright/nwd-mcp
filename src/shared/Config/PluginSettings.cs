@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Bimwright.Nwd.Shared.Reports;
 using Newtonsoft.Json.Linq;
 
 namespace Bimwright.Nwd.Shared.Config;
@@ -67,6 +68,35 @@ public static class PluginSettings
         return ReadShowBranding(FilePath) ?? DefaultShowBranding;
     }
 
+    /// <summary>toastOpacity: glass opacity 70-100 % in 2 % steps; missing or not a number means 80 (Q11-Toast).</summary>
+    public static int LoadToastOpacity()
+    {
+        return ReadInt(ReadKey(FilePath, "toastOpacity")) is { } percent
+            ? PreferenceValues.ToastOpacityPercent(percent) : PreferenceValues.DefaultToastOpacityPercent;
+    }
+
+    public static bool SaveToastOpacity(int percent)
+    {
+        var normalized = PreferenceValues.ToastOpacityPercent(percent);
+        return TryUpdate(root => root["toastOpacity"] = normalized);
+    }
+
+    /// <summary>
+    /// toastTheme: "light" (default) or "dark", for the toast and the Reports window. A legacy "auto", an empty or
+    /// unknown value reads as "light" without an error (Q11-Toast).
+    /// </summary>
+    public static string LoadToastTheme()
+    {
+        var value = ReadKey(FilePath, "toastTheme");
+        return PreferenceValues.ToastTheme(value?.Type == JTokenType.String ? (string?)value : null);
+    }
+
+    public static bool SaveToastTheme(string theme)
+    {
+        var normalized = PreferenceValues.ToastTheme(theme);
+        return TryUpdate(root => root["toastTheme"] = normalized);
+    }
+
     public static bool LoadRecordCalls()
     {
         var env = ParseBool(Environment.GetEnvironmentVariable(EnvRecordCalls));
@@ -109,7 +139,8 @@ public static class PluginSettings
             return new ToastPositionOptions(
                 root["toastHorizontalAlign"]?.Type == JTokenType.String && (string?)root["toastHorizontalAlign"] == "right",
                 root["toastVerticalAlign"]?.Type == JTokenType.String && (string?)root["toastVerticalAlign"] == "bottom",
-                root["toastDragEnabled"]?.Type == JTokenType.Boolean && (bool)root["toastDragEnabled"]!, x, y);
+                // Drag is on unless the file turns it off (Q11-Toast, rvt-mcp parity).
+                root["toastDragEnabled"]?.Type == JTokenType.Boolean ? (bool)root["toastDragEnabled"]! : true, x, y);
         }
         catch { return new ToastPositionOptions(); }
     }
@@ -137,6 +168,47 @@ public static class PluginSettings
             else
                 root.Remove("toastDragOffset");
         });
+    }
+
+    /// <summary>
+    /// reportsWindow, read leniently: a mode other than "compact" means wide, invalid bounds are dropped and a
+    /// textScale that is not one of the steps means 100.
+    /// </summary>
+    public static ReportsWindowState LoadReportsWindow()
+    {
+        var box = ReadKey(FilePath, "reportsWindow") as JObject;
+        var mode = box?["mode"];
+        var scale = box?["textScale"];
+        return new ReportsWindowState(
+            mode?.Type == JTokenType.String && (string?)mode == "compact" ? ReportsWindowMode.Compact : ReportsWindowMode.Wide,
+            ReadBounds(box?["wide"]), ReadBounds(box?["compact"]),
+            ReadInt(scale) ?? ReportsTextScale.Default);
+    }
+
+    /// <summary>Writes only reportsWindow; every other key is kept.</summary>
+    public static bool SaveReportsWindow(ReportsWindowState? state)
+    {
+        var value = state ?? new ReportsWindowState();
+        static JObject Bounds(ReportsWindowBounds b) =>
+            new JObject { ["left"] = b.Left, ["top"] = b.Top, ["width"] = b.Width, ["height"] = b.Height };
+        return TryUpdate(root =>
+        {
+            var box = new JObject { ["mode"] = value.Mode == ReportsWindowMode.Compact ? "compact" : "wide" };
+            if (value.Wide != null) box["wide"] = Bounds(value.Wide);
+            if (value.Compact != null) box["compact"] = Bounds(value.Compact);
+            box["textScale"] = value.TextScale;
+            root["reportsWindow"] = box;
+        });
+    }
+
+    private static ReportsWindowBounds? ReadBounds(JToken? token)
+    {
+        var box = token as JObject;
+        double? Number(string key) => ReadFiniteNumber(box?[key]);
+        if (Number("left") is not { } left || Number("top") is not { } top
+            || Number("width") is not { } width || Number("height") is not { } height) return null;
+        var bounds = new ReportsWindowBounds(left, top, width, height);
+        return bounds.IsValid ? bounds : null;
     }
 
     /// <summary>The "Pause for today" date ("yyyy-MM-dd"), read from disk on every call so a pause set in another
@@ -246,6 +318,32 @@ public static class PluginSettings
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
                 return null;
             return JObject.Parse(File.ReadAllText(path))["enableToast"]?.Value<bool?>();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A JSON integer that fits an int; anything else (text, fraction, out of range) is null.</summary>
+    private static int? ReadInt(JToken? token)
+    {
+        if (token?.Type != JTokenType.Integer) return null;
+        try
+        {
+            var value = token.Value<long>();
+            return value >= int.MinValue && value <= int.MaxValue ? (int)value : (int?)null;
+        }
+        catch (OverflowException) { return null; }
+    }
+
+    private static JToken? ReadKey(string path, string name)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                return null;
+            return JObject.Parse(File.ReadAllText(path))[name];
         }
         catch
         {
