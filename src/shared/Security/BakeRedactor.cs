@@ -25,12 +25,17 @@ public static class BakeRedactor
         RegexTimeout);
 
     private static readonly Regex IssueSkToken = new Regex(
-        @"(?i)\bsk-[A-Za-z0-9_\-]{8,}",
+        @"\bsk-[A-Za-z0-9_\-]{10,}",
         RegexOptions.Compiled,
         RegexTimeout);
 
-    private static readonly Regex IssueBearerOrBasic = new Regex(
-        @"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9_\-\.=+/]+",
+    private static readonly Regex IssueBearer = new Regex(
+        @"(?i)\bBearer\s+(?:[A-Za-z0-9._~+/=-]{8,}|(?=[A-Za-z0-9._~+/=-]*[0-9._~+/=-])[A-Za-z0-9._~+/=-]{4,})",
+        RegexOptions.Compiled,
+        RegexTimeout);
+
+    private static readonly Regex IssueAuthBasic = new Regex(
+        @"(?i)\b(authorization)\s*[:=]\s*Basic\s+[A-Za-z0-9+/=_-]+",
         RegexOptions.Compiled,
         RegexTimeout);
 
@@ -49,15 +54,15 @@ public static class BakeRedactor
         RegexOptions.Compiled,
         RegexTimeout);
 
-    private static readonly Regex IssueForwardSlashWindowsPath = new Regex(
-        @"(?i)\b[A-Z]:/(?:[^\\/:*?""<>|\r\n]+/)*[^\\/:*?""<>|\r\n]+",
-        RegexOptions.Compiled,
-        RegexTimeout);
-
-    private static readonly Regex IssueUnixPath = new Regex(
-        @"/(?:home|Users|tmp|var|etc|opt|mnt)/[^\s""'<>|\\]+",
-        RegexOptions.Compiled,
-        RegexTimeout);
+    private static readonly Regex[] IssueWindowsPaths =
+    {
+        new(@"(?i)\\\\\\\\[^\\/:*?""<>|\r\n]+(?:\\\\[^\\/:*?""<>|\r\n]+)+", RegexOptions.Compiled, RegexTimeout),
+        new(@"(?i)\b[A-Z]:(?:\\\\[^\\/:*?""<>|\r\n]+)+", RegexOptions.Compiled, RegexTimeout),
+        new(@"(?i)\\\\[^\\/:*?""<>|\r\n]+(?:\\[^\\/:*?""<>|\r\n]+)+", RegexOptions.Compiled, RegexTimeout),
+        new(@"(?i)\b[A-Z]:\\(?:[^\\/:*?""<>|\r\n]+\\)*[^\\/:*?""<>|\r\n]+", RegexOptions.Compiled, RegexTimeout),
+        new(@"(?i)\b[A-Z]:/(?:[^\\/:*?""<>|\r\n]+/)*[^\\/:*?""<>|\r\n]+", RegexOptions.Compiled, RegexTimeout),
+        new(@"/(?:home|Users|tmp|var|etc|opt|mnt)/[^\s""'<>|\\]+", RegexOptions.Compiled, RegexTimeout),
+    };
 
     private static readonly Regex IssueJsonEscapedQuotedModelFile = new Regex(
         @"(?i)\\""[^""\\:*?<>|\r\n]+\.(?:nwd|nwf|nwc)\\""",
@@ -101,13 +106,15 @@ public static class BakeRedactor
         var result = IssueUrl.Replace(input, "<url>");
         result = IssueJsonSecret.Replace(result, "\"$1\":\"***\"");
         result = IssueSkToken.Replace(result, "***");
-        result = IssueBearerOrBasic.Replace(result, "***");
+        result = IssueBearer.Replace(result, "***");
+        result = IssueAuthBasic.Replace(result, "$1=***");
         result = IssueJsonEscapedQuotedSecret.Replace(result, "$1=\\\"***\\\"");
         result = IssueQuotedSecret.Replace(result, "$1=***");
         result = IssueUnquotedSecret.Replace(result, "$1=***");
-        result = TextRedactor.Redact(result) ?? string.Empty;
-        result = IssueForwardSlashWindowsPath.Replace(result, "<path>");
-        result = IssueUnixPath.Replace(result, "<path>");
+        foreach (var pathPattern in IssueWindowsPaths)
+        {
+            result = pathPattern.Replace(result, "<path>");
+        }
         result = IssueJsonEscapedQuotedModelFile.Replace(result, "\\\"<model_file>\\\"");
         result = IssueQuotedModelFile.Replace(result, "${q}<model_file>${q}");
         result = IssueStandaloneModelFile.Replace(result, "<model_file>");

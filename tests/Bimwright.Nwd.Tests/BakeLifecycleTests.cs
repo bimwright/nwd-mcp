@@ -271,6 +271,54 @@ public sealed class BakeLifecycleTests : IDisposable
         Assert.Equal("<model_file>", redactedPayload["fixed_args"]!.Value<string>("cache"));
     }
 
+    [Fact]
+    public void CreateBakeIssueDraft_preserves_prose_and_uppercase_sketch_ids_while_redacting_real_credentials()
+    {
+        using (var db = new BakeDb(BakePaths.Db(Config)))
+        {
+            db.Migrate();
+            db.UpsertSuggestion(new BakeSuggestionRecord
+            {
+                Id = "sug-fp-01",
+                ClusterKey = "cluster-fp",
+                Source = "preset",
+                Score = 5,
+                State = BakeSuggestionStates.Open,
+                Title = "Basic clash review for SK-001-REV2 with Bearer tokens",
+                Description = "Basic clash review notes for SK-001-REV2.\n"
+                    + "Header Authorization: Basic dXNlcjpwYXNz\n"
+                    + "Token Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig and sk-live1234567890",
+                PayloadJson = new JObject
+                {
+                    ["tool"] = "find_items_by_name",
+                    ["fixed_args"] = new JObject
+                    {
+                        ["label"] = "Basic clash review",
+                        ["sheet"] = "SK-001-REV2",
+                        ["note"] = "Document Bearer tokens usage"
+                    }
+                }.ToString(Newtonsoft.Json.Formatting.None)
+            });
+        }
+
+        var response = JObject.Parse(new ToolBakerTools(Config).CreateBakeIssueDraft("sug-fp-01"));
+
+        Assert.True(response.Value<bool>("ok"));
+        var title = response["issue"]!.Value<string>("title")!;
+        var body = response["issue"]!.Value<string>("body")!;
+        var combined = title + "\n" + body;
+
+        Assert.Contains("Basic clash review", title, StringComparison.Ordinal);
+        Assert.Contains("SK-001-REV2", title, StringComparison.Ordinal);
+        Assert.Contains("Bearer tokens", title, StringComparison.Ordinal);
+        Assert.Contains("Basic clash review notes for SK-001-REV2.", body, StringComparison.Ordinal);
+        Assert.Contains("Document Bearer tokens usage", body, StringComparison.Ordinal);
+
+        Assert.DoesNotContain("dXNlcjpwYXNz", combined, StringComparison.Ordinal);
+        Assert.DoesNotContain("eyJhbGciOi", combined, StringComparison.Ordinal);
+        Assert.DoesNotContain("sk-live1234567890", combined, StringComparison.Ordinal);
+    }
+
     public void Dispose()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
