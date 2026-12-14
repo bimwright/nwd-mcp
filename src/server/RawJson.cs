@@ -11,12 +11,14 @@ namespace Bimwright.Nwd.Server;
 /// </summary>
 internal static class RawJson
 {
-    public static JToken Parse(string text)
+    public static JToken Parse(string text, int? maxDepth = null)
     {
-        using var reader = new JsonTextReader(new StringReader(text)) { DateParseHandling = DateParseHandling.None };
+        using var reader = new JsonTextReader(new StringReader(text)) { DateParseHandling = DateParseHandling.None, MaxDepth = maxDepth };
         var token = JToken.ReadFrom(reader);
         // As in JToken.Parse: reading on throws on anything after the value but comments.
-        while (reader.Read()) { }
+        while (reader.Read())
+            if (reader.TokenType != JsonToken.Comment)
+                throw new JsonReaderException("Unexpected content after JSON value.");
         return token;
     }
 }
