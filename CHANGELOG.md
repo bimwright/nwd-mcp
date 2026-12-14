@@ -60,6 +60,7 @@ Brings the Navisworks toast to the rvt-mcp glass card. Update the server and plu
 - Leaving the expanded card always collapses it, also when Windows misses the mouse-leave; the shadow margin no longer takes the hover.
 - Captures sit in a 156 px slot with a thin rounded frame and no side bars; the card stays 324 px wide.
 - CI runs the WPF toast harness (`tests/Bimwright.Nwd.Toast.Tests`) in a new `toast-wpf` job, required by `ci-ok`.
+- Harden `ToastContentBuilder` with type-checked JSON field reads and defensive fallback so tools returning structured objects in fields such as `summary` or `message` never throw `InvalidCastException` during toast rendering, and reject/mask raw prefixed provider tokens (`AKIA`/`ASIA` AWS keys, `gh[pousr]_`/`github_pat_` GitHub tokens, and PEM private key headers) in code-module persistence checks and `SecretMasker`.
 
 ### Argument validation, queries, scripting, and UI
 

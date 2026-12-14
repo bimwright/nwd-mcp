@@ -158,6 +158,12 @@ public sealed class CodeModuleStoreTests : IDisposable
     [InlineData("public static class K { const string Key = \"sk-abcdefghijklmnop\"; }", null)]
     [InlineData("public static class K { static string password = \"hunter2\"; }", null)]
     [InlineData("public static class K { }", "Bearer abcdefghij123")]
+    [InlineData("public static class K { const string Id = \"AKIAIOSFODNN7EXAMPLE\"; }", null)]
+    [InlineData("public static class K { const string Id = \"ASIAIOSFODNN7EXAMPLE\"; }", null)]
+    [InlineData("public static class K { const string Pat = \"ghp_1234567890abcdefghij1234567890abcd\"; }", null)]
+    [InlineData("public static class K { const string Pat = \"github_pat_11AAAAAA0123456789abcdef_XYZ\"; }", null)]
+    [InlineData("public static class K { const string Pem = \"-----BEGIN RSA PRIVATE KEY-----\"; }", null)]
+    [InlineData("public static class K { }", "Uses AKIAIOSFODNN7EXAMPLE")]
     public async Task Q9_credential_like_source_or_description_is_not_storable(string code, string? description)
     {
         var ex = await Assert.ThrowsAsync<ScriptContractException>(() => Save("keys", code, description: description));

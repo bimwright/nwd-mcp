@@ -173,6 +173,27 @@ public sealed class ToastContentBuilderTests
         Assert.Contains("compile error: boom", vm.Summary);
         Assert.False(vm.Success); // A visible script error must also increment Failed, not Success.
     }
+
+    [Theory]
+    [InlineData("get_model_statistics", "{\"ok\":true,\"data\":{\"summary\":{\"items\":12,\"clashes\":3}}}")]
+    [InlineData("find_items", "{\"ok\":true,\"data\":{\"total\":{\"all\":5},\"count\":[\"a\"]}}")]
+    [InlineData("get_document_info", "{\"ok\":true,\"data\":{\"title\":{\"raw\":\"Plant\"},\"model_count\":\"two\"}}")]
+    [InlineData("hide_items", "{\"ok\":true,\"data\":{\"hidden_count\":{\"n\":4},\"hide\":\"yes\"}}")]
+    public void Unexpected_json_field_types_do_not_throw(string command, string json)
+    {
+        var vm = ToastContentBuilder.BuildCompleted(command, json, true, null, null);
+        Assert.True(vm.Success);
+        Assert.False(string.IsNullOrWhiteSpace(vm.Summary));
+    }
+
+    [Fact]
+    public void Non_string_message_still_reads_valid_string_summary()
+    {
+        var json = "{\"ok\":true,\"data\":{\"message\":{\"nested\":true},\"summary\":\"Model stats ready\"}}";
+        var vm = ToastContentBuilder.BuildCompleted("get_model_statistics", json, true, null, null);
+        Assert.True(vm.Success);
+        Assert.Equal("Model stats ready", vm.Summary);
+    }
 }
 
 // Shares the static settings-file override with the other settings tests, so it must not run beside them.

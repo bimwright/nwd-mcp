@@ -65,7 +65,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
             var err = obj["error"] as JObject;
             if (err != null && string.IsNullOrWhiteSpace(errorMessage))
-                errorMessage = err.Value<string>("message");
+                errorMessage = ReadString(err, "message");
 
             if (obj.Property("data") != null)
                 return obj["data"];
@@ -75,34 +75,43 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private static ToastContent BuildSuccessContent(string toolName, JToken result)
         {
             var resultObj = result as JObject;
-            switch (toolName)
+            try
             {
-                case "get_document_info":
-                    return BuildDocumentInfo(resultObj);
-                case "send_code":
-                    return BuildSendCodeSuccess(resultObj);
-                case "report_task_result":
-                    // Agent-reported outcome (FC-RPT-01): the summary, with the outcome as detail.
-                    return new ToastContent(Truncate(resultObj?.Value<string>("summary") ?? "", 120), resultObj?.Value<string>("outcome"));
-                case "hide_items":
-                    var hidden = resultObj?.Value<int?>("hidden_count");
-                    if (hidden.HasValue)
-                        return new ToastContent(L.T(resultObj.Value<bool?>("hide") == false
-                            ? "toast.items.shown" : "toast.items.hidden", ("count", hidden.Value)), null);
-                    return BuildGenericSuccess(toolName, result);
-                case "select_items_by_search":
-                    var selected = resultObj?.Value<int?>("selected_count");
-                    return selected.HasValue
-                        ? new ToastContent(L.T("toast.items.selected", ("count", selected.Value)), null)
-                        : BuildGenericSuccess(toolName, result);
-                case "execute_search_set":
-                    var matched = resultObj?.Value<int?>("matched_count");
-                    return matched.HasValue
-                        ? new ToastContent(L.T(resultObj.Value<bool?>("selected") == true
-                            ? "toast.items.selected" : "toast.items.matched", ("count", matched.Value)), null)
-                        : BuildGenericSuccess(toolName, result);
-                default:
-                    return BuildGenericSuccess(toolName, result);
+                switch (toolName)
+                {
+                    case "get_document_info":
+                        return BuildDocumentInfo(resultObj);
+                    case "send_code":
+                        return BuildSendCodeSuccess(resultObj);
+                    case "report_task_result":
+                        // Agent-reported outcome (FC-RPT-01): the summary, with the outcome as detail.
+                        return new ToastContent(Truncate(ReadString(resultObj, "summary") ?? "", 120), ReadString(resultObj, "outcome"));
+                    case "hide_items":
+                        var hidden = ReadInt(resultObj, "hidden_count");
+                        if (hidden.HasValue)
+                            return new ToastContent(L.T(ReadBool(resultObj, "hide") == false
+                                ? "toast.items.shown" : "toast.items.hidden", ("count", hidden.Value)), null);
+                        return BuildGenericSuccess(toolName, result);
+                    case "select_items_by_search":
+                        var selected = ReadInt(resultObj, "selected_count");
+                        return selected.HasValue
+                            ? new ToastContent(L.T("toast.items.selected", ("count", selected.Value)), null)
+                            : BuildGenericSuccess(toolName, result);
+                    case "execute_search_set":
+                        var matched = ReadInt(resultObj, "matched_count");
+                        return matched.HasValue
+                            ? new ToastContent(L.T(ReadBool(resultObj, "selected") == true
+                                ? "toast.items.selected" : "toast.items.matched", ("count", matched.Value)), null)
+                            : BuildGenericSuccess(toolName, result);
+                    default:
+                        return BuildGenericSuccess(toolName, result);
+                }
+            }
+            catch (Exception ex) when (ex is InvalidCastException || ex is FormatException || ex is OverflowException)
+            {
+                // Result fields are untyped tool/script JSON. A field of an unexpected
+                // type must not keep the call out of the toast and History.
+                return new ToastContent(L.T("toast.generic.completed"), ToolNameFormatter.Format(toolName));
             }
         }
 
@@ -117,12 +126,12 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
         private static ToastContent BuildDocumentInfo(JObject data)
         {
-            var title = data?.Value<string>("title");
-            var file = data?.Value<string>("file_name");
+            var title = ReadString(data, "title");
+            var file = ReadString(data, "file_name");
             var name = !string.IsNullOrWhiteSpace(title)
                 ? title
                 : GetFileNameSafe(file, L.T("toast.document.untitled"));
-            var models = data?.Value<int?>("model_count");
+            var models = ReadInt(data, "model_count");
             var detail = models.HasValue
                 ? L.T("toast.document.models", ("count", models.Value))
                 : string.Empty;
@@ -154,11 +163,11 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             if (obj == null)
                 return new ToastContent(L.T("toast.generic.completed"), ToolNameFormatter.Format(toolName));
 
-            var total = obj.Value<int?>("total");
-            var returned = obj.Value<int?>("returned");
-            var count = obj.Value<int?>("count");
-            var rowCount = obj.Value<int?>("rowCount");
-            var savedPath = obj.Value<string>("saved_path") ?? obj.Value<string>("output_path") ?? obj.Value<string>("path");
+            var total = ReadInt(obj, "total");
+            var returned = ReadInt(obj, "returned");
+            var count = ReadInt(obj, "count");
+            var rowCount = ReadInt(obj, "rowCount");
+            var savedPath = ReadString(obj, "saved_path") ?? ReadString(obj, "output_path") ?? ReadString(obj, "path");
 
             if (total.HasValue || returned.HasValue)
             {
@@ -181,12 +190,28 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                     return new ToastContent(L.T("toast.generic.items", ("count", propArray.Count)), ToolNameFormatter.Format(toolName));
             }
 
-            var message = obj.Value<string>("message") ?? obj.Value<string>("summary");
+            var message = ReadString(obj, "message") ?? ReadString(obj, "summary");
             if (!string.IsNullOrWhiteSpace(message))
                 return new ToastContent(Truncate(message, 100), ToolNameFormatter.Format(toolName));
 
             return new ToastContent(L.T("toast.generic.completed"), ToolNameFormatter.Format(toolName));
         }
+
+        private static string ReadString(JObject obj, string key)
+            => obj?[key] is JValue v && v.Type == JTokenType.String ? (string)v.Value : null;
+
+        private static int? ReadInt(JObject obj, string key)
+        {
+            if (obj?[key] is JValue v && v.Type == JTokenType.Integer)
+            {
+                try { return Convert.ToInt32(v.Value, System.Globalization.CultureInfo.InvariantCulture); }
+                catch (OverflowException) { return null; }
+            }
+            return null;
+        }
+
+        private static bool? ReadBool(JObject obj, string key)
+            => obj?[key] is JValue v && v.Type == JTokenType.Boolean ? (bool?)v.Value : null;
 
         internal static bool IsSafeImagePath(string path)
         {

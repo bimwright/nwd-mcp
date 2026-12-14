@@ -291,6 +291,9 @@ internal sealed class CodeModuleStore
     private static readonly Regex[] CredentialPatterns =
     {
         new(@"sk-[A-Za-z0-9_\-]{10,}", RegexOptions.CultureInvariant),
+        new(@"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", RegexOptions.CultureInvariant),
+        new(@"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", RegexOptions.CultureInvariant),
+        new(@"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----", RegexOptions.CultureInvariant),
         new(@"(?i)bearer\s+[A-Za-z0-9_\-\.=]+", RegexOptions.CultureInvariant),
         new(@"(?i)""(?:authorization|api[_\-]?key|password|auth_token|token|access_token|refresh_token|secret|client_secret)""\s*:\s*""[^""]+""", RegexOptions.CultureInvariant),
         new(@"(?i)\b(?:auth_token|access_token|refresh_token|client_secret|api_key)\b(?::(?!:)[ \t]*|=(?!=))[^\s,&;'""()\[\]{}<>\\]+", RegexOptions.CultureInvariant),
