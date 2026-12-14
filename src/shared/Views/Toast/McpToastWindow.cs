@@ -56,6 +56,10 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private const int OrbRippleMs = 520;
         private const int OrbPopMs = 320;
         private const int GlassSwapMs = 260;
+        private const int HostIntroHoldMs = 850;
+        private const int HostIntroRollMs = 300;
+        private const double HostIntroSlideDip = 16.0;
+        internal static TimeSpan? HostIntroHoldForTests { get; set; }
         private const int GlassDrawMs = 380;
         private const double GlassDrawDashLength = 24.0;
         private const int SpotlightFadeMs = 200;
@@ -119,6 +123,13 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private MouseButtonEventHandler _settingsUpHandler;
         private MouseEventHandler _settingsEnterHandler;
         private MouseEventHandler _settingsLeaveHandler;
+        private readonly Grid _toolSlot;
+        private readonly TextBlock _introIdentityText;
+        private readonly TranslateTransform _introIdentityTransform = new TranslateTransform(0, 0);
+        private DispatcherTimer _hostIntroTimer;
+        private bool _hostIntroActive;
+        private bool _hostIntroRolling;
+        private int _hostIntroGeneration;
         private readonly TextBlock _toolText;
         private readonly TranslateTransform _toolSwapTransform = new TranslateTransform(0, 0);
         private readonly BlurEffect _toolSwapBlur = new BlurEffect { Radius = 0, RenderingBias = RenderingBias.Performance };
@@ -168,7 +179,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private int _lastFailed;
         private int _lastImages;
         private int _lastReports;
-        private bool _lastHasFailure;
+        private bool _lastLatestSuccess = true;
         private readonly RollingToastNumber _successCount = new RollingToastNumber();
         private readonly RollingToastNumber _failedCount = new RollingToastNumber();
         private readonly RollingToastNumber _captureCount = new RollingToastNumber();
@@ -298,6 +309,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private static readonly IReadOnlyList<ToastActivityEntry> NoEntries = Array.AsReadOnly(new ToastActivityEntry[0]);
         private bool CardIsStatus => _lastSnapshot?.IsStatus == true;
         private bool CardHasFailure => _lastSnapshot?.HasFailure == true;
+        private bool CardLatestSuccess => _lastSnapshot?.LatestSuccess != false;
         private int CardSucceeded => _lastSnapshot?.Succeeded ?? 0;
         private int CardFailed => _lastSnapshot?.Failed ?? 0;
         private int CardImages => _lastSnapshot?.Images ?? 0;
@@ -698,9 +710,29 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 RenderTransform = _toolSwapTransform
             };
 
+            _introIdentityText = new TextBlock
+            {
+                Text = ExtractHostIdentity(identityTitle),
+                Margin = new Thickness(0, 0, 4, 0),
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = _palette.Text,
+                TextWrapping = TextWrapping.NoWrap,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+                Opacity = 0,
+                IsHitTestVisible = false,
+                RenderTransform = _introIdentityTransform
+            };
+
+            _toolSlot = new Grid { ClipToBounds = false };
+            _toolSlot.Children.Add(_toolText);
+            _toolSlot.Children.Add(_introIdentityText);
+
             var headerText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             headerText.Children.Add(_identityRow);
-            headerText.Children.Add(_toolText);
+            headerText.Children.Add(_toolSlot);
             header.Children.Add(headerText);
 
             Grid.SetRow(header, 0);
@@ -998,6 +1030,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 _scaleTransform.ScaleX = _scaleTransform.ScaleY = 1;
                 Opacity = 1;
                 SettleGlassDraw();
+                FinishHostIntroImmediate();
                 return;
             }
             var duration = TimeSpan.FromMilliseconds(280);
@@ -1012,9 +1045,12 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
             PlayGlassDraw();
             if (!CardIsStatus)
-                PlayEventWave(CardHasFailure ? ToastEventKind.Error
+            {
+                StartHostIntro();
+                PlayEventWave(!CardLatestSuccess ? ToastEventKind.Error
                     : CardReports > 0 ? ToastEventKind.Report
                     : CardImages > 0 ? ToastEventKind.Capture : ToastEventKind.Success);
+            }
         }
 
         internal void SetPositionPreferences(bool dragEnabled, bool alignRight, bool growUp)
@@ -1195,6 +1231,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             CancelPidRevealTimer();
             CancelDetailsRevealTimer();
             CancelDetailsHideTimer();
+            FinishHostIntroImmediate();
             DragStarted?.Invoke();
             _activityPointerEntered?.Invoke(CardId);
         }
@@ -1393,13 +1430,14 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
             _orbBorder.Background = p.OrbSurfaceBrush;
             _orbBorder.BorderBrush = p.OrbBorder;
-            var iconBrush = CardHasFailure ? p.Error : p.Success;
+            var iconBrush = CardLatestSuccess ? p.Success : p.Error;
             _iconText.Foreground = iconBrush;
             _iconPath.Stroke = iconBrush;
 
             _titleText.Foreground = p.TextSecondary;
             _pidBrush.Color = p.TextSecondary.Color;
             _toolText.Foreground = p.Text;
+            _introIdentityText.Foreground = p.Text;
             _bodyText.Foreground = p.TextSecondary;
 
             _miniPill.Background = p.MiniPillBackground;
@@ -1548,6 +1586,20 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             var title = string.IsNullOrWhiteSpace(identity) ? BrandAssets.ProductName : identity;
             if (_titleIdentityRun.Text != title) _titleIdentityRun.Text = title;
             _titleText.ToolTip = title + _titlePidRun.Text;
+            if (_introIdentityText != null)
+            {
+                var host = ExtractHostIdentity(title);
+                if (_introIdentityText.Text != host) _introIdentityText.Text = host;
+            }
+        }
+
+        internal static string ExtractHostIdentity(string identity)
+        {
+            var trimmed = string.IsNullOrWhiteSpace(identity) ? BrandAssets.ProductName : identity.Trim();
+            var sep = trimmed.IndexOf(" · ", StringComparison.Ordinal);
+            if (sep < 0) sep = trimmed.IndexOf('·');
+            if (sep >= 0) trimmed = trimmed.Substring(0, sep).Trim();
+            return string.IsNullOrWhiteSpace(trimmed) ? BrandAssets.ProductName : trimmed;
         }
 
         /// <summary>
@@ -1804,6 +1856,8 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         {
             if (CardIsStatus)
                 return;
+            // Expanding the card exposes the full identity row above the tool line; end any compact host intro immediately.
+            FinishHostIntroImmediate();
             var hasRecent = CardRecentEntries.Count > 0;
             var newIsland = !_islandExpanded;
             var newReading = hasRecent && !_detailsRevealed;
@@ -2399,6 +2453,121 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         }
 
         /// <summary>
+        /// Compact host-identity intro: when a new activity card opens (fresh or after auto-dismiss), briefly shows
+        /// the host identity ("nwd-mcp 2027", without agent or PID) on the single compact line, then rolls it upward
+        /// out of the clipped slot as the latest tool title glides in from below.
+        /// </summary>
+        private void StartHostIntro()
+        {
+            if (!_motionEnabled() || CardIsStatus || _closedCallbackRaised || _isClosing || _dragPending || _islandExpanded)
+            {
+                FinishHostIntroImmediate();
+                return;
+            }
+            var host = ExtractHostIdentity(_titleIdentityRun.Text);
+            if (string.IsNullOrWhiteSpace(host))
+            {
+                FinishHostIntroImmediate();
+                return;
+            }
+
+            CancelHostIntroTimer();
+            var generation = ++_hostIntroGeneration;
+            _glassSwapGeneration++;
+            _hostIntroActive = true;
+            _hostIntroRolling = false;
+
+            _toolSwapBlur.BeginAnimation(BlurEffect.RadiusProperty, null);
+            _toolSwapTransform.BeginAnimation(TranslateTransform.YProperty, null);
+            _toolText.BeginAnimation(OpacityProperty, null);
+            _introIdentityTransform.BeginAnimation(TranslateTransform.YProperty, null);
+            _introIdentityText.BeginAnimation(OpacityProperty, null);
+            _toolText.Effect = null;
+
+            _introIdentityText.Text = host;
+            _introIdentityText.Visibility = Visibility.Visible;
+            _introIdentityText.Opacity = 1;
+            _introIdentityTransform.Y = 0;
+            _toolText.Opacity = 0;
+            _toolSwapTransform.Y = HostIntroSlideDip;
+            _toolSlot.ClipToBounds = true;
+
+            var hold = HostIntroHoldForTests ?? TimeSpan.FromMilliseconds(HostIntroHoldMs);
+            if (hold <= TimeSpan.Zero)
+            {
+                BeginHostIntroRoll(generation);
+                return;
+            }
+            _hostIntroTimer = new DispatcherTimer { Interval = hold };
+            _hostIntroTimer.Tick += (_, __) =>
+            {
+                CancelHostIntroTimer();
+                if (generation == _hostIntroGeneration && _hostIntroActive && !_closedCallbackRaised && !_isClosing)
+                    BeginHostIntroRoll(generation);
+            };
+            _hostIntroTimer.Start();
+        }
+
+        private void BeginHostIntroRoll(int generation)
+        {
+            if (generation != _hostIntroGeneration || !_hostIntroActive || _closedCallbackRaised || _isClosing)
+                return;
+            if (!_motionEnabled())
+            {
+                FinishHostIntroImmediate();
+                return;
+            }
+            _hostIntroRolling = true;
+            var duration = TimeSpan.FromMilliseconds(HostIntroRollMs);
+            var exitFadeDuration = TimeSpan.FromMilliseconds(HostIntroRollMs - 60);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+            var exitSlide = new DoubleAnimation(0, -HostIntroSlideDip, duration) { EasingFunction = ease };
+            var exitFade = new DoubleAnimation(1, 0, exitFadeDuration) { EasingFunction = ease };
+            var enterSlide = new DoubleAnimation(HostIntroSlideDip, 0, duration) { EasingFunction = ease };
+            var enterFade = new DoubleAnimation(0, 1, duration) { EasingFunction = ease };
+            enterFade.Completed += (_, __) =>
+            {
+                if (generation == _hostIntroGeneration && !_closedCallbackRaised)
+                    SettleHostIntro();
+            };
+
+            _introIdentityTransform.BeginAnimation(TranslateTransform.YProperty, exitSlide);
+            _introIdentityText.BeginAnimation(OpacityProperty, exitFade);
+            _toolSwapTransform.BeginAnimation(TranslateTransform.YProperty, enterSlide);
+            _toolText.BeginAnimation(OpacityProperty, enterFade);
+        }
+
+        private void SettleHostIntro()
+        {
+            CancelHostIntroTimer();
+            _hostIntroActive = false;
+            _hostIntroRolling = false;
+            _introIdentityTransform.BeginAnimation(TranslateTransform.YProperty, null);
+            _introIdentityText.BeginAnimation(OpacityProperty, null);
+            _introIdentityTransform.Y = 0;
+            _introIdentityText.Opacity = 0;
+            _introIdentityText.Visibility = Visibility.Collapsed;
+            _toolSlot.ClipToBounds = false;
+            SettleGlassSwap();
+        }
+
+        private void FinishHostIntroImmediate()
+        {
+            _hostIntroGeneration++;
+            if (!_hostIntroActive && !_hostIntroRolling && _hostIntroTimer == null
+                && _introIdentityText.Visibility == Visibility.Collapsed)
+                return;
+            SettleHostIntro();
+        }
+
+        private void CancelHostIntroTimer()
+        {
+            _hostIntroTimer?.Stop();
+            _hostIntroTimer = null;
+        }
+
+        /// <summary>
         /// GlassDraw micro-interaction: self-draws the vector checkmark or cross inside the frosted status orb.
         /// </summary>
         private void PlayGlassDraw()
@@ -2681,6 +2850,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 return;
             }
             _isClosing = true;
+            CancelHostIntroTimer();
             CancelDetailsRevealTimer();
             CancelDetailsHideTimer();
             var duration = TimeSpan.FromMilliseconds(220);
@@ -2771,10 +2941,10 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private void RenderCard(bool preserveSnapshot = false)
         {
             _root.Background = _palette.OpticalRimBrush;
-            var iconBrush = CardHasFailure ? _palette.Error : _palette.Success;
+            var iconBrush = CardLatestSuccess ? _palette.Success : _palette.Error;
             _iconText.Foreground = iconBrush;
             _iconPath.Stroke = iconBrush;
-            _iconPath.Data = CardHasFailure ? FailureIconGeometry : SuccessIconGeometry;
+            _iconPath.Data = CardLatestSuccess ? SuccessIconGeometry : FailureIconGeometry;
 
             var dragging = _dragPending;
             var animate = !preserveSnapshot && !dragging && IsVisible && _motionEnabled();
@@ -2844,7 +3014,12 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 }
             }
 
-            if (titleChanged && animate)
+            if (_hostIntroActive)
+            {
+                if (!animate)
+                    FinishHostIntroImmediate();
+            }
+            else if (titleChanged && animate)
                 PlayGlassSwap();
 
             var anyCounterIncreased = failedIncreased || imagesIncreased || succeededIncreased || reportsIncreased;
@@ -2852,7 +3027,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 PlayEventFeedback(failedIncreased ? ToastEventKind.Error
                     : reportsIncreased ? ToastEventKind.Report
                     : imagesIncreased ? ToastEventKind.Capture : ToastEventKind.Success);
-            else if (isLiveUpdate && animate && CardHasFailure != _lastHasFailure)
+            else if (isLiveUpdate && animate && CardLatestSuccess != _lastLatestSuccess)
                 PlayGlassDraw();
 
             _hasRenderedSnapshot = true;
@@ -2860,7 +3035,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _lastFailed = CardFailed;
             _lastImages = CardImages;
             _lastReports = CardReports;
-            _lastHasFailure = CardHasFailure;
+            _lastLatestSuccess = CardLatestSuccess;
             UpdateDockFilterState();
             _lastRenderedTitle = _cardTitle;
             _titleText.TextWrapping = TextWrapping.NoWrap;
@@ -3188,6 +3363,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _dockSliderScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
             _dockSliderScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
             _glassSwapGeneration++;
+            FinishHostIntroImmediate();
             SettleGlassSwap();
             _iconDrawGeneration++;
             SettleGlassDraw();
