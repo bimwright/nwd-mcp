@@ -1,6 +1,7 @@
 #nullable disable
 using System.Collections.Generic;
 using System.Text;
+using Bimwright.Nwd.Shared.Infrastructure;
 
 namespace Bimwright.Nwd.Shared.Reports.Model
 {

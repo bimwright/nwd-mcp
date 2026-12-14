@@ -43,6 +43,7 @@
     <Compile Include="..\..\src\shared\Views\Toast\ObservableObject.cs" Link="ObservableObject.cs" />
     <!-- The real Reports window (read-only, Q11-Toast theme) and its chrome. -->
     <Compile Include="..\..\src\shared\Reports\**\*.cs" LinkBase="Reports" />
+    <Compile Include="..\..\src\shared\Infrastructure\ReportLimits.cs" Link="Infrastructure\ReportLimits.cs" />
     <Compile Include="..\..\src\shared\Views\BimwrightStyles.cs" Link="Views\BimwrightStyles.cs" />
     <Compile Include="..\..\src\shared\Views\HistoryChrome.cs" Link="Views\HistoryChrome.cs" />
     <Compile Include="..\..\src\shared\Views\ReportAssets.cs" Link="Views\ReportAssets.cs" />
