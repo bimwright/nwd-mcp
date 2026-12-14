@@ -3,6 +3,7 @@ using System;
 using System.Windows;
 using System.Windows.Threading;
 using Bimwright.Nwd.Shared.Config;
+using Bimwright.Nwd.Shared.Reports.Model;
 using Bimwright.Nwd.Shared.Reports.Presentation;
 using Bimwright.Nwd.Shared.Reports.Views;
 
@@ -68,14 +69,20 @@ namespace Bimwright.Nwd.Shared.Reports.Host
         public void SetActiveDocument(string title, string path)
         {
             var next = string.IsNullOrEmpty(title) && string.IsNullOrEmpty(path)
-                ? null : new ActiveDocumentIdentity { Token = title, Title = title, Path = string.IsNullOrEmpty(path) ? null : path };
+                ? null : new ActiveDocumentIdentity
+                {
+                    Token = title,
+                    Title = title,
+                    Path = string.IsNullOrEmpty(path) ? null : path,
+                    MatchName = ReportMatchName.ForDocument(title, path)
+                };
             _active = next;
             _runtime?.SetActiveDocument(next);
         }
 
         private Window Create(string reportId)
         {
-            var runtime = new NwdReportsRuntime(_directory, Dispatcher.CurrentDispatcher, _hostStatus, _active);
+            var runtime = new NwdReportsRuntime(_directory, Dispatcher.CurrentDispatcher, _hostStatus, _active, _persistState);
             var state = _persistState ? PluginSettings.LoadReportsWindow() : new ReportsWindowState();
             var viewModel = new ReportsViewModel(runtime, new NoReportNavigation(),
                 state.Mode == ReportsWindowMode.Compact ? DisplayMode.Compact : DisplayMode.Wide);

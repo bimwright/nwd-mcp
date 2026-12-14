@@ -11,7 +11,9 @@ using System.Windows.Threading;
 using Bimwright.Nwd.Shared.Config;
 using Bimwright.Nwd.Shared.Reports;
 using Bimwright.Nwd.Shared.Reports.Host;
+using Bimwright.Nwd.Shared.Reports.Model;
 using Bimwright.Nwd.Shared.Reports.Presentation;
+using Bimwright.Nwd.Shared.Reports.Storage;
 using Bimwright.Nwd.Shared.Reports.Views;
 using Newtonsoft.Json.Linq;
 
@@ -32,6 +34,7 @@ internal static class ReportsWindowTests
         InFolder(CheckOpensFiltersFollowsSavesAndDeletes);
         InFolder(CheckThemeSwitchesLiveAndKeepsTheSelection);
         InFolder(CheckModuleKeepsOneWindowThemesItAndSavesItsState);
+        InFolder(CheckShareImportDragDropAndDarkDialog);
     }
 
     private static void InFolder(Action<string> test)
@@ -234,6 +237,129 @@ internal static class ReportsWindowTests
         }
         finally { host.Shutdown(); }   // a second call is a no-op
         Console.WriteLine("PASS: Reports module keeps one window, opens in the saved theme, re-themes live and saves reportsWindow");
+    }
+
+    /// <summary>BW-REPORT-001 RC-UI-01..04: Share/Copy/Delete bar, Import button, drag-drop over body, Shared/From chips, NoteBox and Dark dialog.</summary>
+    private static void CheckShareImportDragDropAndDarkDialog(string directory)
+    {
+        Save(directory, "20261210T090000000Z", Newer, "newer", "completed", 1, "Plant.nwd");
+        var runtime = new NwdReportsRuntime(directory, Dispatcher.CurrentDispatcher, Status,
+            new ActiveDocumentIdentity { Token = "Plant.nwd", Title = "Plant.nwd", MatchName = "Plant" });
+        var vm = new ReportsViewModel(runtime, new NoReportNavigation(), DisplayMode.Wide);
+        var window = new ReportsWindow(vm, new ReportsWindowState(), null, new ReportsScreen(() => IntPtr.Zero));
+        try
+        {
+            window.Show();
+            Check(PumpUntil(() => vm.Reports.Count == 1, 5000), "Local report must load.");
+            Check(window.AllowDrop, "ReportsWindow must accept dropped files.");
+            var wide = (ReportsWideView)window.View;
+            var actions = (Panel)wide.ShareButton.Parent;
+            Check(actions.Children.IndexOf(wide.ShareButton) == 0
+                && actions.Children.IndexOf(wide.CopyButton) == 1
+                && actions.Children.IndexOf(wide.DeleteButton) == 2,
+                "Action bar must be [Share] [Copy] [Delete].");
+            Check(!wide.Body.AllowDrop, "ReportBodyView must disable AllowDrop so drops tunnel to ReportsWindow.");
+            Check(window.ImportButton != null && window.ImportButton.IsEnabled, "Import button must be enabled in Wide mode.");
+
+            // Export in Dark theme via ReportShareDialog (pinned snapshot, blank default From, Dark TextBoxes, no Recorded writes in file).
+            window.SetDarkTheme(true);
+            Pump(50);
+            var exportedPath = Path.Combine(directory, "shared.bwreport");
+            var dialog = window.CreateShareDialog();
+            Check(dialog.FromBox.Text == "", "Share dialog From must default blank (RC-UI-01).");
+            Check(ReferenceEquals(dialog.FromBox.Background, ReportsPalette.Dark.CardBackground)
+                && ReferenceEquals(dialog.FromBox.Foreground, ReportsPalette.Dark.Text)
+                && ReferenceEquals(dialog.NoteBox.Background, ReportsPalette.Dark.CardBackground)
+                && ReferenceEquals(dialog.NoteBox.Foreground, ReportsPalette.Dark.Text),
+                "Dark Share dialog TextBoxes must follow the Dark Smoked Glass palette.");
+            dialog.FromBox.Text = "Lead Coordinator";
+            dialog.NoteBox.Text = "Please review Level 3 clashes.";
+            var exportTask = dialog.Export(exportedPath);
+            dialog.Close();
+            Check(PumpUntil(() => exportTask.IsCompleted, 5000), "Export must complete off the UI thread.");
+            exportTask.GetAwaiter().GetResult();
+            Check(File.Exists(exportedPath), "Export must write .bwreport file.");
+            var exportedText = File.ReadAllText(exportedPath);
+            Check(!exportedText.Contains("Recorded writes") && !exportedText.Contains("nwd_hide_items"),
+                "Exported .bwreport must omit adapter-appended Recorded writes.");
+            Check(PluginSettings.LoadReportsShareFrom() == "Lead Coordinator", "Export must remember From name.");
+
+            // Drag & drop directly onto ReportBodyView (read-only RichTextBox) imports and selects the imported report.
+            wide = (ReportsWideView)window.View;
+            var over = NewDragEventArgs(DragDrop.PreviewDragOverEvent, wide.Body, new[] { exportedPath });
+            wide.Body.RaiseEvent(over);
+            Check(over.Handled && over.Effects == DragDropEffects.Copy, "PreviewDragOver over ReportBodyView must accept FileDrop.");
+            var drop = NewDragEventArgs(DragDrop.PreviewDropEvent, wide.Body, new[] { exportedPath });
+            wide.Body.RaiseEvent(drop);
+            Check(drop.Handled, "PreviewDrop over ReportBodyView must handle FileDrop.");
+            Check(PumpUntil(() => vm.SelectedDetail != null && vm.SelectedDetail.IsImported, 5000),
+                "Dropped .bwreport must import and open.");
+            Pump(150);
+            var shown = Text(window);
+            Check(shown.Contains("Shared") && shown.Contains("From Lead Coordinator") && shown.Contains("Please review Level 3 clashes."),
+                "Wide mode must render Shared chip, From chip and plain-text sender note.");
+            Check(vm.Filter == ReportFilter.ActiveDrawing,
+                "Imported report matching open model by normalized filename must stay visible under Open document.");
+
+            // Compact mode exposes Import, [Share] [Copy] [Delete], Shared chip and sender note.
+            vm.Mode = DisplayMode.Compact;
+            Pump(150);
+            var compact = (ReportsCompactView)window.View;
+            Check(window.ImportButton != null && window.ImportButton.IsEnabled, "Import must be enabled in Compact mode.");
+            Check(compact.OpenBody != null && compact.OpenBody.ShareButton != null && compact.OpenBody.CopyButton != null && compact.OpenBody.DeleteButton != null,
+                "Compact card must show Share, Copy and Delete.");
+            var compactActions = (Panel)compact.OpenBody.ShareButton.Parent;
+            Check(compactActions.Children.IndexOf(compact.OpenBody.ShareButton) == 0
+                && compactActions.Children.IndexOf(compact.OpenBody.CopyButton) == 1
+                && compactActions.Children.IndexOf(compact.OpenBody.DeleteButton) == 2,
+                "Compact action bar must be [Share] [Copy] [Delete].");
+            var compactShown = Text(compact.OpenBody);
+            Check(compactShown.Contains("Shared") && compactShown.Contains("Please review Level 3 clashes."),
+                "Compact card must render Shared chip and sender note.");
+        }
+        finally
+        {
+            window.CloseForShutdown();
+            vm.Dispose();
+            runtime.Dispose();
+        }
+
+        // Empty list: Import button stays visible and enabled; Share dialog disables Export (RC-UI-02).
+        var emptyDir = Path.Combine(directory, "empty");
+        Directory.CreateDirectory(emptyDir);
+        var emptyRuntime = new NwdReportsRuntime(emptyDir, Dispatcher.CurrentDispatcher, Status, null, persistState: false);
+        var emptyVm = new ReportsViewModel(emptyRuntime, new NoReportNavigation(), DisplayMode.Wide);
+        var emptyWindow = new ReportsWindow(emptyVm, new ReportsWindowState(), null, new ReportsScreen(() => IntPtr.Zero));
+        try
+        {
+            emptyWindow.Show();
+            Pump(100);
+            Check(emptyWindow.ImportButton != null && emptyWindow.ImportButton.IsVisible && emptyWindow.ImportButton.IsEnabled,
+                "Import button must stay visible and enabled when the list is empty.");
+            var emptyDialog = emptyWindow.CreateShareDialog();
+            Check(!emptyDialog.ExportButton.IsEnabled, "Share dialog must disable Export when no report is selected.");
+            emptyDialog.Close();
+        }
+        finally
+        {
+            emptyWindow.CloseForShutdown();
+            emptyVm.Dispose();
+            emptyRuntime.Dispose();
+        }
+        Console.WriteLine("PASS: Reports Share, Import, drag-drop over body, Dark Share dialog and Compact chips");
+    }
+
+    private static DragEventArgs NewDragEventArgs(RoutedEvent routedEvent, DependencyObject target, string[] files)
+    {
+        var ctor = typeof(DragEventArgs).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)
+            .Single(c => c.GetParameters().Length == 5);
+        var args = (DragEventArgs)ctor.Invoke(new object[]
+        {
+            new DataObject(DataFormats.FileDrop, files), DragDropKeyStates.None, DragDropEffects.Copy, target, new Point(10, 10)
+        });
+        args.RoutedEvent = routedEvent;
+        args.Source = target;
+        return args;
     }
 
     private static void Check(bool condition, string message)

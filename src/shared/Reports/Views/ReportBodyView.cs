@@ -25,6 +25,7 @@ namespace Bimwright.Nwd.Shared.Reports.Views
         {
             _palette = palette ?? ReportsPalette.Light;
             IsReadOnly = true;
+            AllowDrop = false;
             IsDocumentEnabled = true;
             IsUndoEnabled = false;
             BorderThickness = new Thickness(0);

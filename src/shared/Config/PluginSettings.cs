@@ -201,6 +201,39 @@ public static class PluginSettings
         });
     }
 
+    /// <summary>The "From" name the Reports Share dialog last exported with; empty when unset or invalid (BW-REPORT-001 RC-UI-01).</summary>
+    public static string LoadReportsShareFrom()
+    {
+        var token = ReadKey(FilePath, "reportsShareFrom");
+        var value = token?.Type == JTokenType.String ? ((string?)token ?? "").Trim() : "";
+        return value.Length > 0 && IsValidReportsShareFrom(value) ? value : "";
+    }
+
+    /// <summary>Persist only <c>reportsShareFrom</c>; blank removes the key; rejects multi-line or over-80-char values.</summary>
+    public static bool SaveReportsShareFrom(string? name)
+    {
+        var trimmed = string.IsNullOrWhiteSpace(name) ? null : name!.Trim();
+        if (trimmed != null && !IsValidReportsShareFrom(trimmed)) return false;
+        return TryUpdate(root =>
+        {
+            if (trimmed == null) root.Remove("reportsShareFrom");
+            else root["reportsShareFrom"] = trimmed;
+        });
+    }
+
+    private static bool IsValidReportsShareFrom(string trimmed)
+    {
+        if (trimmed.Length > 80) return false;
+        for (var i = 0; i < trimmed.Length; i++)
+        {
+            var c = trimmed[i];
+            if (char.IsControl(c) || c == '\u2028' || c == '\u2029'
+                || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format)
+                return false;
+        }
+        return true;
+    }
+
     private static ReportsWindowBounds? ReadBounds(JToken? token)
     {
         var box = token as JObject;
@@ -269,7 +302,7 @@ public static class PluginSettings
             var dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
-            File.WriteAllText(path, root.ToString(Newtonsoft.Json.Formatting.Indented));
+            File.WriteAllText(path, root.ToString(Newtonsoft.Json.Formatting.Indented, Array.Empty<Newtonsoft.Json.JsonConverter>()));
             return true;
         }
         catch
