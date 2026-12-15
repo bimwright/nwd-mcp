@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.6.0 - 2026-12-09
+## v2.6.0 - 2026-12-15
 
 MCP SDK 2.4.1, the family installer contract (BW-INSTALL-001), and the security hardening, argument validation, Roslyn reference caching and public docs standardization prepared as v2.5.3. v2.5.3 was not published; its changes ship here.
 
@@ -10,6 +10,7 @@ MCP SDK 2.4.1, the family installer contract (BW-INSTALL-001), and the security 
 
 - Update `ModelContextProtocol` from `1.1.0` to `2.4.1` and `Microsoft.Extensions.Hosting` from `8.0.1` to `10.0.14` (keeping `net8.0` so all `Microsoft.Extensions.*` packages align cleanly without mixing major versions). The server now negotiates MCP `2026-07-28` (`server/discover`) while still accepting older clients (`initialize`).
 - Server instructions and every README carry a static feedback link (`https://bimwright.dev/feedback`). No tool and no network code were added.
+- Tighten eager startup tool descriptions (`nwd_list_available_targets`, `nwd_switch_target`, `nwd_health_check`) and move `nwd_report_task_result` to lazy loading (`alwaysLoad` off) with automated byte-budget tests (`<= 1,200 B` per eager tool, `<= 2,800 B` total eager metadata) so multi-gateway clients with tight startup budgets never evict startup tools.
 - Bundled MCP Skills (`ModelContextProtocol.Extensions.Skills` 2.4.1): `nwd-getting-started`, `nwd-find-and-inspect`, `nwd-review` and `nwd-change`. Each `SKILL.md` is generated from the tools that register, so `--read-only` and `--toolsets` decide which skills are served and which tools they name (`--read-only` serves the first three). `initialize` and `server/discover` advertise `io.modelcontextprotocol/skills`; the safety rules stay in the server instructions for clients without Skills. With call logging on, `skills/list`, `skills/get` and skill reads are recorded in `nwd-mcp-calls.jsonl`. No tool was added.
 - Opt-in MCP Tasks (`ModelContextProtocol.Extensions.Tasks` 2.4.1) for `nwd_find_items` and `nwd_import_model`, the two tools that run long on large models. Only a 2026-07-28 client that sends `io.modelcontextprotocol/tasks` gets a task; every other tool, and every client that does not opt in, gets the synchronous result as before. `initialize` and `server/discover` advertise `io.modelcontextprotocol/tasks` when one of the two tools registers. A task ends with the result the synchronous call returns, refusals such as `HOST_BUSY` or `TARGET_UNCONFIRMED` included. A cancel before the command is sent ends the task `cancelled` and nothing reaches Navisworks; once it is sent, Navisworks cannot stop it, so the task keeps working with a warning to check before resending and ends with the real result. Results are kept for 1 hour after a task ends; the poll interval is 10 s. Tasks live in the server process: after a reconnect to a new server they are unknown and nothing is sent again. With call logging on, task opt-in and lifecycle events are recorded in `nwd-mcp-calls.jsonl`. No tool was added.
 
