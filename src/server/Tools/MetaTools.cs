@@ -35,10 +35,10 @@ public sealed class MetaTools
         => _client.CurrentTargetState().ToString(Formatting.None);
 
     [McpServerTool(Name = "nwd_report_task_result", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false),
-     Description("Report an agent task's final outcome to the user: a summary card on the Navisworks toast and a report saved under %LOCALAPPDATA%\\Bimwright\\nwd-mcp\\reports (read back with nwd_get_report_history). " +
-                 "Call once after verifying the whole requested job, when it changed a document or found something the user should check (clashes, missing properties); never after each tool, merely because tools went idle, or for a chat-only answer. Responses of document writes carry _report until you do. " +
-                 "task_id must be unique per agent/job (1-80 chars; resending it from this session replaces that report); outcome is completed, failed or cancelled; summary is a truthful single-line result (1-120 chars); body is optional Markdown detail, max 32 KiB UTF-8. " +
-                 "The report records the write tools this session ran since the last report. Saved even when Navisworks is not reachable (toast_shown=false). Agent-reported, not independently verified. Does not change the document.")]
+     Description("Report a finished task to the Navisworks user (toast card + report under %LOCALAPPDATA%\\Bimwright\\nwd-mcp\\reports; read with nwd_get_report_history). " +
+                 "Call once after verifying the job changed a document or found items to check (clashes, missing properties); never per tool, on idle, or for chat-only answers. Writes carry _report until called. " +
+                 "task_id (1-80; resending in this session replaces it), outcome (completed|failed|cancelled), summary (1 line, 1-120), body (optional Markdown, max 32 KiB UTF-8). " +
+                 "Records session writes since last report; saves offline (toast_shown=false). Agent-reported; read-only.")]
     public async Task<string> ReportTaskResult(string task_id, string outcome, string summary,
         [Description("Optional Markdown detail (what changed, what to check), max 32 KiB UTF-8.")] string? body = null,
         CancellationToken ct = default)
@@ -163,9 +163,10 @@ public sealed class MetaTools
     }
 
     [McpServerTool(Name = "nwd_switch_target", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false),
-     Description("Pin the Navisworks instance every later command goes to; the binding (PID + process start) never moves on its own. targetId is a selector: pid:<n> or id:<target_id> from nwd_list_available_targets (explicit), a 4-digit year 2022..2027, or auto. With several instances of one year, pin pid:<n> at session start. AMBIGUOUS_TARGET, TARGET_LOST, TARGET_CHANGED, TARGET_UNAVAILABLE and NO_TARGET from any tool mean the command was not sent: inspect error.target.candidates, confirm the instance here with pid:<n>, then call again. A year or auto selector never moves an existing binding to another instance (TARGET_REBIND_REQUIRED); leaving a live instance confirmed here also needs rebind=true. " +
-                 "verify=true also confirms the document open in that Navisworks now (one health check, no change): writes return TARGET_UNCONFIRMED (not sent) until this is called once, PAIRING_REQUIRED (not sent; check nwd_health_check and update server and plugin together) on a version mismatch, and DOCUMENT_CHANGED (command not started) when another file was opened since: ask the user, then verify again. " +
-                 "Check with the user that the reported document is the one to change. nwd_open_file and nwd_import_model move the confirmation when the confirmed file was still open. Selecting the same instance again keeps its confirmed document. Never use legacy R-codes.")]
+     Description("Pin the Navisworks instance for later commands: pid:<n>, id:<target_id>, 2022..2027 (never R-codes), or auto; use pid:<n> when multiple match. " +
+                 "On target errors, inspect error.target.candidates and pin pid:<n>. Year/auto never move an existing binding (TARGET_REBIND_REQUIRED); leaving a live confirmed instance needs rebind=true. " +
+                 "verify=true confirms the open document for writes (otherwise TARGET_UNCONFIRMED; PAIRING_REQUIRED on version mismatch; DOCUMENT_CHANGED if file switched). " +
+                 "Confirm the reported document with the user; open/import moves confirmation.")]
     public async Task<string> SwitchTarget(
         [Description("pid:<n>, id:<target_id>, a year 2022..2027, or auto.")] string targetId,
         [Description("Required to leave a live instance confirmed with nwd_switch_target.")] bool rebind = false,
