@@ -100,6 +100,8 @@ public sealed class BoundedCallLogTests : IDisposable
         {
             var path = Path.Combine(link, NwdCallLog.FileName);
             Assert.Throws<IOException>(() => BoundedLogFile.Append(path, "no"));
+            Assert.Throws<IOException>(() => BoundedLogFile.RefuseLink(link));
+            Assert.Throws<IOException>(() => BoundedLogFile.RefuseLink(link + Path.DirectorySeparatorChar));
             Assert.Empty(Directory.GetFiles(target));
         }
         finally { Directory.Delete(link); }
@@ -150,6 +152,17 @@ public sealed class BoundedCallLogTests : IDisposable
             await stdout;
         }
         finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+    }
+
+    [Fact]
+    public void Lock_mutex_uses_local_session_namespace_never_global()
+    {
+        var name = BoundedLogFile.LockMutexName(Active);
+        Assert.DoesNotContain(@"Global\", name, StringComparison.OrdinalIgnoreCase);
+        if (Path.DirectorySeparatorChar == '\\')
+            Assert.StartsWith(@"Local\Bimwright.Nwd.File.", name, StringComparison.Ordinal);
+        else
+            Assert.StartsWith("Bimwright.Nwd.File.", name, StringComparison.Ordinal);
     }
 
     public void Dispose()

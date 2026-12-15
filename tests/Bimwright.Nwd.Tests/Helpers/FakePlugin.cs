@@ -32,7 +32,8 @@ internal sealed class FakePlugin : IDisposable
 
     /// <param name="documentTarget">Advertise document_target_v1 like a current plug-in.</param>
     /// <param name="confirmed">Confirm the document (nwd_switch_target verify=true) so writes are sent; the health check it sends is not kept in <see cref="Received"/>.</param>
-    public FakePlugin(bool readOnly = false, bool documentTarget = true, bool confirmed = true)
+    /// <param name="scriptInputs">Also advertise send_code_v2 (compile_only and modules, Q9) like a plug-in of this release.</param>
+    public FakePlugin(bool readOnly = false, bool documentTarget = true, bool confirmed = true, bool scriptInputs = false)
     {
         Directory.CreateDirectory(_dir);
         _listener.Start();
@@ -42,7 +43,7 @@ internal sealed class FakePlugin : IDisposable
         File.WriteAllText(Path.Combine(_dir, TargetId + ".json"), $$"""
         { "target_id": "{{TargetId}}", "navisworks_year": 2025, "process_id": {{pid}},
           "host_product": "Manage", "port": {{port}}, "auth_token": "token",
-          "document_title": "fake.nwd", "capabilities": {{(documentTarget ? "[\"document_target_v1\"]" : "[]")}},
+          "document_title": "fake.nwd", "capabilities": {{(documentTarget ? (scriptInputs ? "[\"document_target_v1\",\"send_code_v2\"]" : "[\"document_target_v1\"]") : "[]")}},
           "last_heartbeat_utc": "{{DateTimeOffset.UtcNow.UtcDateTime:O}}" }
         """);
         Config = new NwdMcpConfig
@@ -50,15 +51,16 @@ internal sealed class FakePlugin : IDisposable
             DescriptorDirectory = _dir,
             BakeDirectory = Path.Combine(_dir, "baked"),
             ReportDirectory = Path.Combine(_dir, "reports"),
+            ModuleDirectory = Path.Combine(_dir, "modules"),
+            SkillDirectory = Path.Combine(_dir, "skills"),
             ReadOnly = readOnly
         };
         Client = new PluginClient(Config);
         _ = Task.Run(AcceptLoop);
         if (documentTarget && confirmed)
         {
-            Client.SwitchTarget("pid:" + pid);
             // Off the xUnit sync context: blocking on it from a constructor can starve its threads.
-            Task.Run(() => Client.ConfirmDocumentAsync(CancellationToken.None)).GetAwaiter().GetResult();
+            Task.Run(() => Client.SwitchTargetVerifiedAsync("pid:" + pid, rebind: false, CancellationToken.None)).GetAwaiter().GetResult();
             Received.Clear();
         }
     }

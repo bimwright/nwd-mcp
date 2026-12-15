@@ -8,6 +8,8 @@ public sealed class NwdCommandContext
 {
     public bool ReadOnly { get; init; }
     public bool EnableSendCode { get; init; }
+    public bool EnableToolBaker { get; init; } = true;
+    public bool EnableAdaptiveBake { get; init; } = true;
     public int NavisworksYear { get; init; }
     public string? TargetId { get; init; }
     public IReadOnlyDictionary<string, INwdCommand>? Commands { get; init; }

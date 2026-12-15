@@ -70,13 +70,13 @@ public sealed class ToolRecordTests : IDisposable
             await Send(process, new JObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" });
             await Send(process, new JObject { ["jsonrpc"] = "2.0", ["id"] = 2, ["method"] = "tools/list" });
             var catalog = (JArray)(await Read(process))["result"]!["tools"]!;
-            Assert.Equal(readOnly ? 25 : 35, catalog.Count);
+            Assert.Equal(readOnly ? 26 : 40, catalog.Count);
             Assert.Equal(!readOnly, catalog.Any(t => (string?)t["name"] == "nwd_send_code"));
             var calls = new List<(string Name, JObject Args, bool Failure)>
             {
                 ("nwd_list_available_targets", new JObject(), false),
                 ("nwd_get_document_info", new JObject(), false),
-                ("nwd_get_item_properties", new JObject { ["itemId"] = "0" }, true),
+                ("nwd_get_item_properties", new JObject { ["itemId"] = "0:" }, true), // Plug-in fixture failure.
                 ("nwd_get_item_properties", new JObject(), true) // SDK binding failure, no plug-in call.
             };
             const string script = "private-script-for-hash-test";
@@ -141,6 +141,33 @@ public sealed class ToolRecordTests : IDisposable
         NwdCallLog.Record("list_sets", "{}", true, 1, null, "{}", enabled: false);
         Assert.Equal(previous, File.ReadAllText(gateway));
         Assert.Equal(previous, File.ReadAllText(plugin));
+    }
+
+    // T-18: the server log encoded the tool's JSON a second time before redaction, so escaped drive and UNC paths
+    // kept their folders and file names and a JSON password was never seen as one.
+    [Fact]
+    public async Task Server_log_redacts_whole_paths_and_keeps_result_json_valid()
+    {
+        var text = new JObject
+        {
+            ["ok"] = true,
+            ["path"] = @"C:\Users\someone\nwd-live\gatehouse-2027.nwd",
+            ["share"] = @"\\fileserver\BIM Share\gatehouse-2027.nwd",
+            ["type"] = "File",
+            ["password"] = "hunter2-SuperSecret!",
+        }.ToString(Formatting.None);
+        var result = new CallToolResult { Content = new List<ContentBlock> { new TextContentBlock { Text = text } } };
+
+        await new ToolCallLog(true).InvokeAsync("nwd_get_document_info", null, () => ValueTask.FromResult(result));
+
+        var logged = JObject.Parse(File.ReadAllText(Path.Combine(DataDirectory, ToolCallLog.FileName))).Value<string>("result")!;
+        foreach (var hidden in new[] { "someone", "nwd-live", "fileserver", "gatehouse", "hunter2" })
+            Assert.DoesNotContain(hidden, logged);
+        var json = JObject.Parse(logged);
+        Assert.Equal("<path>", json.Value<string>("path"));
+        Assert.Equal("<path>", json.Value<string>("share"));
+        Assert.Equal("File", json.Value<string>("type"));
+        Assert.Equal("***", json.Value<string>("password"));
     }
 
     [Fact]

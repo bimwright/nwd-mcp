@@ -10,22 +10,17 @@ public static class SearchConditionBuilder
 {
     public static NW.SearchCondition BuildCondition(JToken filter)
     {
-        var category = (string?)filter["category"] ?? "Item";
-        var property = (string?)filter["property"] ?? "Name";
-        var op = (string?)filter["operator"] ?? "contains";
-        var value = (string?)filter["value"] ?? "";
+        var (category, property, op, value) = SearchFilterValidation.ValidateAndNormalize(filter);
 
         NW.SearchCondition cond = NW.SearchCondition.HasPropertyByDisplayName(category, property);
-        switch ((op ?? "").Trim().ToLowerInvariant())
+        switch (op)
         {
             case "equals":
-            case "=":
                 cond = cond.EqualValue(NW.VariantData.FromDisplayString(value));
                 break;
             // EqualValue compares literally, so "*" is not a wildcard there. Use the display-string
             // matchers, case-insensitive like nwd_find_items_by_name.
             case "contains":
-            case "~":
                 cond = cond.DisplayStringContains(value).IgnoreStringValueCase();
                 break;
             case "startswith":

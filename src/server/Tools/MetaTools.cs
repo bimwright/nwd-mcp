@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Bimwright.Nwd.Server;
+using Bimwright.Nwd.Server.CodeModules;
 using Bimwright.Nwd.Shared.Infrastructure;
 using ModelContextProtocol.Server;
 using Newtonsoft.Json;
@@ -34,10 +35,10 @@ public sealed class MetaTools
         => _client.CurrentTargetState().ToString(Formatting.None);
 
     [McpServerTool(Name = "nwd_report_task_result", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false),
-     Description("Report an agent task's final outcome to the user: a summary card on the Navisworks toast and a report saved under %LOCALAPPDATA%\\Bimwright\\nwd-mcp\\reports (read back with nwd_get_report_history). " +
-                 "Call once after verifying the whole requested job, when it changed a document or found something the user should check (clashes, missing properties); never after each tool, merely because tools went idle, or for a chat-only answer. Responses of document writes carry _report until you do. " +
-                 "task_id must be unique per agent/job (1-80 chars; resending it from this session replaces that report); outcome is completed, failed or cancelled; summary is a truthful single-line result (1-120 chars); body is optional Markdown detail, max 32 KiB UTF-8. " +
-                 "The report records the write tools this session ran since the last report. Saved even when Navisworks is not reachable (toast_shown=false). Agent-reported, not independently verified. Does not change the document.")]
+     Description("Report a finished task to the Navisworks user (toast card + report under %LOCALAPPDATA%\\Bimwright\\nwd-mcp\\reports; read with nwd_get_report_history). " +
+                 "Call once after verifying the job changed a document or found items to check (clashes, missing properties); never per tool, on idle, or for chat-only answers. Writes carry _report until called. " +
+                 "task_id (1-80; resending in this session replaces it), outcome (completed|failed|cancelled), summary (1 line, 1-120), body (optional Markdown, max 32 KiB UTF-8). " +
+                 "Records session writes since last report; saves offline (toast_shown=false). Agent-reported; read-only.")]
     public async Task<string> ReportTaskResult(string task_id, string outcome, string summary,
         [Description("Optional Markdown detail (what changed, what to check), max 32 KiB UTF-8.")] string? body = null,
         CancellationToken ct = default)
@@ -45,11 +46,7 @@ public sealed class MetaTools
         var invalid = ReportLimits.Validate(task_id, outcome, summary, body);
         if (invalid != null) return Error("INVALID_ARGUMENT", invalid);
 
-        JObject? card = null;
-        NwdGatewayException? cardError = null;
-        try { card = await _client.SendAsync("report_task_result", new JObject { ["task_id"] = task_id, ["outcome"] = outcome, ["summary"] = summary }, ct) as JObject; }
-        catch (NwdGatewayException ex) { cardError = ex; }
-
+        // Save first, so the card can name the saved report and its row opens it in the Reports window.
         var (calls, truncated) = _client.Reports.TakeCalls();
         var report = new JObject
         {
@@ -63,6 +60,13 @@ public sealed class MetaTools
         (string Id, bool Replaced, string Path) saved = default;
         try { saved = _client.ReportStore.Save(report); }
         catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException) { saveError = ex.Message; }
+
+        JObject? card = null;
+        NwdGatewayException? cardError = null;
+        var cardParams = new JObject { ["task_id"] = task_id, ["outcome"] = outcome, ["summary"] = summary };
+        if (saveError == null) cardParams["report_id"] = saved.Id;
+        try { card = await _client.SendAsync("report_task_result", cardParams, ct) as JObject; }
+        catch (NwdGatewayException ex) { cardError = ex; }
 
         if (saveError != null && cardError != null)
             return Error(cardError.Code, cardError.Message + " The report was not saved either: " + saveError);
@@ -105,21 +109,75 @@ public sealed class MetaTools
     private static string Error(string code, string message)
         => new JObject { ["ok"] = false, ["error"] = new JObject { ["code"] = code, ["message"] = message } }.ToString(Formatting.None);
 
+    // Q9 9.2, rvt-mcp parity (revit_list_code_modules is in meta): a read of local storage, so it stays under --read-only and with send_code off.
+    [McpServerTool(Name = "nwd_list_code_modules", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false),
+     Description("List the C# helper modules saved for nwd_send_code, without Navisworks; use it before reusing, replacing or deleting a module. " +
+                 "name_filter matches part of a name; include_code adds the source (default false); start_index is the zero-based page offset; limit is 1-500 (default 100). " +
+                 "Each module has its hash (pass it as expected_hash), description, requires, signatures, compiled_host and dependency_status (current, changed, missing, cycle or limit_exceeded). " +
+                 "Example: {\"name_filter\":\"math\",\"include_code\":true,\"limit\":10}.")]
+    public string ListCodeModules(string name_filter = "", bool include_code = false, int start_index = 0, int limit = 100)
+        => CodeModuleCore.List(_client.Config, name_filter, include_code, start_index, limit);
+
+    // Q9 9.3, rvt-mcp revit_save_skill / revit_delete_skill parity: local storage only, hidden under --read-only.
+    [McpServerTool(Name = "nwd_save_skill", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
+     Description("Save a user-defined Markdown skill to local MCP storage (%LOCALAPPDATA%\\Bimwright\\nwd-mcp\\skills\\<name>\\SKILL.md) without Navisworks. " +
+                 "It is served at once through MCP Skills (skills/list, resources/list) after the bundled skills, marked as user-saved; it never changes the server's safety rules. " +
+                 "Bundled skills cannot be overwritten. overwrite=true replaces an existing user skill. Limits: 50 skills, 96 KiB each, description 500 characters. " +
+                 "Changes local storage; Navisworks undo cannot restore it. " +
+                 "Example: {\"name\":\"clash-review-checklist\",\"description\":\"Team clash review steps.\",\"content\":\"# Clash review\\n1. List the sets.\"}.")]
+    public string SaveSkill(
+        [Description("Lowercase kebab-case skill name (1-64 chars, e.g. clash-review-checklist). Cannot match a bundled skill.")] string name,
+        [Description("Short single-line description (at most 500 characters) shown in skills/list.")] string description,
+        [Description("Markdown procedure body (at most 96 KiB UTF-8). Guidance only; server safety rules still apply.")] string content,
+        [Description("Set true to replace an existing user skill; default false refuses to overwrite.")] bool overwrite = false)
+    {
+        if (_client.Config.ReadOnly) return Error("READ_ONLY", "nwd_save_skill is disabled in read-only mode.");
+        var (skill, action, error) = new UserSkillStore(_client.Config.SkillDirectory).Save(name, description, content, overwrite);
+        if (skill == null) return SkillError(error!);
+        return new JObject
+        {
+            ["ok"] = true, ["action"] = action, ["name"] = skill.Name, ["skill"] = skill.SkillUri, ["description"] = skill.Description,
+            ["path"] = skill.FilePath, ["bytes"] = skill.SizeBytes, ["sha256"] = skill.Sha256,
+            ["updated_utc"] = skill.UpdatedUtc.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture)
+        }.ToString(Formatting.None);
+    }
+
+    [McpServerTool(Name = "nwd_delete_skill", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
+     Description("Delete a user-defined skill from local MCP storage (%LOCALAPPDATA%\\Bimwright\\nwd-mcp\\skills\\<name>) without Navisworks. " +
+                 "Bundled skills cannot be deleted. It leaves MCP Skills and resources/list at once. Changes local storage; Navisworks undo cannot restore it. " +
+                 "Example: {\"name\":\"clash-review-checklist\"}.")]
+    public string DeleteSkill(
+        [Description("User skill name (e.g. clash-review-checklist) or its URI (skill://clash-review-checklist/SKILL.md).")] string name)
+    {
+        if (_client.Config.ReadOnly) return Error("READ_ONLY", "nwd_delete_skill is disabled in read-only mode.");
+        var (deleted, error) = new UserSkillStore(_client.Config.SkillDirectory).Delete(name);
+        if (deleted == null) return SkillError(error!);
+        return new JObject { ["ok"] = true, ["deleted"] = true, ["name"] = deleted, ["skill"] = UserSkillStore.BuildSkillUri(deleted) }.ToString(Formatting.None);
+    }
+
+    /// <summary>The store's "CODE: message" text as the nwd error shape.</summary>
+    private static string SkillError(string error)
+    {
+        var colon = error.IndexOf(": ", StringComparison.Ordinal);
+        return colon > 0 ? Error(error.Substring(0, colon), error.Substring(colon + 2)) : Error("INVALID_ARGUMENT", error);
+    }
+
     [McpServerTool(Name = "nwd_switch_target", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false),
-     Description("Pin the Navisworks instance every later command goes to; the binding (PID + process start) never moves on its own. targetId is a selector: pid:<n> or id:<target_id> from nwd_list_available_targets (explicit), a 4-digit year 2022..2027, or auto. With several instances of one year, pin pid:<n> at session start. AMBIGUOUS_TARGET, TARGET_LOST, TARGET_CHANGED, TARGET_UNAVAILABLE and NO_TARGET from any tool mean the command was not sent: inspect error.target.candidates, confirm the instance here with pid:<n>, then call again. A year or auto selector never moves an existing binding to another instance (TARGET_REBIND_REQUIRED); leaving a live, explicitly selected instance also needs rebind=true. " +
-                 "verify=true also confirms the document open in that Navisworks now (one health check, no change): writes return TARGET_UNCONFIRMED (not sent) until this is called once, PAIRING_REQUIRED (not sent; check nwd_health_check and update server and plugin together) on a version mismatch, and DOCUMENT_CHANGED (command not started) when another file was opened since: ask the user, then verify again. " +
-                 "Check with the user that the reported document is the one to change. nwd_open_file and nwd_import_model move the confirmation when the confirmed file was still open. Selecting the same instance again keeps its confirmed document. Never use legacy R-codes.")]
+     Description("Pin the Navisworks instance for later commands: pid:<n>, id:<target_id>, 2022..2027 (never R-codes), or auto; use pid:<n> when multiple match. " +
+                 "On target errors, inspect error.target.candidates and pin pid:<n>. Year/auto never move an existing binding (TARGET_REBIND_REQUIRED); leaving a live confirmed instance needs rebind=true. " +
+                 "verify=true confirms the open document for writes (otherwise TARGET_UNCONFIRMED; PAIRING_REQUIRED on version mismatch; DOCUMENT_CHANGED if file switched). " +
+                 "Confirm the reported document with the user; open/import moves confirmation.")]
     public async Task<string> SwitchTarget(
         [Description("pid:<n>, id:<target_id>, a year 2022..2027, or auto.")] string targetId,
-        [Description("Required to leave a live instance that was selected explicitly.")] bool rebind = false,
+        [Description("Required to leave a live instance confirmed with nwd_switch_target.")] bool rebind = false,
         [Description("Also confirm the open document for writes.")] bool verify = false,
         CancellationToken ct = default)
     {
         try
         {
-            var json = _client.SwitchTarget(targetId, rebind);
-            if (verify) await _client.ConfirmDocumentAsync(ct);
+            var json = verify ? await _client.SwitchTargetVerifiedAsync(targetId, rebind, ct) : _client.SwitchTarget(targetId, rebind);
             var state = _client.CurrentTargetState();
+            json["binding"] = state; // read after verify, so it agrees with the fields below (FC-DOC-03)
             json["document_confirmed"] = state["document_confirmed"]?.DeepClone();
             json["confirmed_document_id"] = state["confirmed_document_id"]?.DeepClone();
             json["confirmed_document_title"] = state["confirmed_document_title"]?.DeepClone();
@@ -132,7 +190,8 @@ public sealed class MetaTools
             return new JObject
             {
                 ["ok"] = false,
-                ["error"] = new JObject { ["code"] = ex.Code, ["message"] = ex.Message, ["target"] = ex.Target }
+                ["error"] = new JObject { ["code"] = ex.Code, ["message"] = ex.Message, ["target"] = ex.Target },
+                ["binding"] = _client.CurrentTargetState()   // a refused switch changed nothing (FC-TGT-01)
             }.ToString(Formatting.None);
         }
     }

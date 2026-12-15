@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Navisworks.Api;
+using Bimwright.Nwd.Shared.Infrastructure;
 
 namespace Bimwright.Nwd.Shared.Handlers;
 
@@ -55,26 +56,15 @@ public static class ModelItemHelper
     public static string ChildId(string parentId, int index)
         => parentId.EndsWith(":", StringComparison.Ordinal) ? parentId + index : parentId + ":" + index;
 
+    /// <summary>The item an id names, or null when the id is malformed (see <see cref="ModelItemId"/>) or names no item.</summary>
     public static ModelItem ResolveModelItemId(string id, Document doc)
     {
-        if (string.IsNullOrEmpty(id) || doc == null) return null;
-        var parts = id.Split(':');
-        if (parts.Length == 0) return null;
-        if (!int.TryParse(parts[0], out int modelIndex)) return null;
-        if (modelIndex < 0 || modelIndex >= doc.Models.Count) return null;
+        if (doc == null || !ModelItemId.TryParse(id, out var path)) return null;
+        if (path[0] >= doc.Models.Count) return null;
 
-        var model = doc.Models[modelIndex];
-        var current = model.RootItem;
-        if (current == null) return null;
-
-        for (int i = 1; i < parts.Length; i++)
-        {
-            if (parts[i].Length == 0) continue; // a model root is "N:"
-            if (!int.TryParse(parts[i], out int childIndex)) return null;
-            var next = ChildAt(current, childIndex);
-            if (next == null) return null;
-            current = next;
-        }
+        var current = doc.Models[path[0]].RootItem;
+        for (int i = 1; i < path.Length && current != null; i++)
+            current = ChildAt(current, path[i]);
         return current;
     }
 

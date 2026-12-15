@@ -11,13 +11,13 @@
     <Compile Include="../../src/shared/Views/Toast/ActivityHistory.cs" Link="ActivityHistory.cs" />
     <Compile Include="../../src/shared/Infrastructure/SavedItemResolver.cs" Link="SavedItemResolver.cs" />
     <Compile Include="../../src/shared/Views/Toast/ActivityAggregator.Nwd.cs" Link="ActivityAggregator.Nwd.cs" />
-    <PackageReference Include="coverlet.collector" Version="6.0.0" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
-    <PackageReference Include="xunit" Version="2.6.2" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="2.5.4" />
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.2" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <!-- Same Roslyn as the plug-ins: ScriptReferences (#38) and send_code source/task tests. -->
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="4.8.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="4.13.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -39,6 +39,7 @@
     <Compile Include="..\..\src\shared\Handlers\ScriptReferences.cs" Link="Handlers\ScriptReferences.cs" />
     <Compile Include="..\..\src\shared\Handlers\SendCodeTask.cs" Link="Handlers\SendCodeTask.cs" />
     <Compile Include="..\..\src\shared\Handlers\SendCodeErrors.cs" Link="Handlers\SendCodeErrors.cs" />
+    <Compile Include="..\..\src\shared\Handlers\SendCodeModules.cs" Link="Handlers\SendCodeModules.cs" />
     <Compile Include="..\..\src\shared\Handlers\ScriptResultToken.cs" Link="Handlers\ScriptResultToken.cs" />
     <Compile Include="..\..\src\shared\Scripting\McpTaskResult.cs" Link="Scripting\McpTaskResult.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\NwdCommandContext.cs" />
@@ -53,6 +54,9 @@
     <Compile Include="..\..\src\shared\Views\Toast\ToastSnooze.cs" Link="ToastSnooze.cs" />
     <Compile Include="..\..\src\shared\Localization\L.cs" Link="L.cs" />
     <Compile Include="..\..\src\shared\Security\PathAllowlist.cs" Link="PathAllowlist.cs" />
+    <Compile Include="..\..\src\shared\Security\FileAcl.cs" Link="Security\FileAcl.cs" />
+    <Compile Include="..\..\src\shared\Handlers\SearchSetSelectPolicy.cs" Link="Handlers\SearchSetSelectPolicy.cs" />
+    <Compile Include="..\..\src\shared\Infrastructure\ItemIdResolution.cs" Link="Infrastructure\ItemIdResolution.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\ActivityAggregator.cs" Link="ActivityAggregator.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\ToastActivityEntry.cs" Link="ToastActivityEntry.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\ToastActivityLog.cs" Link="ToastActivityLog.cs" />
@@ -64,6 +68,18 @@
     <Compile Include="..\..\src\shared\Files\LocalModelFile.cs" Link="LocalModelFile.cs" />
     <Compile Include="..\..\src\shared\Files\NavisworksRecentFiles.cs" Link="NavisworksRecentFiles.cs" />
     <Compile Include="..\..\src\shared\Update\UpdateCheck.cs" Link="Update\UpdateCheck.cs" />
+  </ItemGroup>
+
+  <!-- Toast appearance and report routing (Q11-Toast), and the host-free half of the Reports window: models,
+       view models (ICommand/INotifyPropertyChanged only), report files and the folder watcher. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\shared\Config\PreferenceValues.cs" Link="Config\PreferenceValues.cs" />
+    <Compile Include="..\..\src\shared\Views\Toast\ToastReportRoute.cs" Link="ToastReportRoute.cs" />
+    <Compile Include="..\..\src\shared\Views\Toast\ObservableObject.cs" Link="ObservableObject.cs" />
+    <Compile Include="..\..\src\shared\Reports\*.cs" LinkBase="Shared\Reports" />
+    <Compile Include="..\..\src\shared\Reports\Model\*.cs" LinkBase="Shared\Reports\Model" />
+    <Compile Include="..\..\src\shared\Reports\Presentation\*.cs" LinkBase="Shared\Reports\Presentation" />
+    <Compile Include="..\..\src\shared\Reports\Storage\*.cs" LinkBase="Shared\Reports\Storage" />
   </ItemGroup>
 
 </Project>

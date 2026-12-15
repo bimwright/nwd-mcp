@@ -19,3 +19,4 @@ local.settings.json
 *.nwd
 *.nwf
 *.nwc
+artifacts/

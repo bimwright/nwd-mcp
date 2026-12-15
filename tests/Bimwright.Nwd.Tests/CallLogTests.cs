@@ -75,6 +75,76 @@ public sealed class NwdCallLogTests : IDisposable
         Assert.DoesNotContain("Tower A", text);
     }
 
+    // Q9 (rvt-mcp CodeModuleAudit parity): module source, send_code's resolved module source and user skill content are
+    // logged as length and SHA-256; a listed module's source is left out of the logged result.
+    [Fact]
+    public void Q9_module_and_skill_sources_are_logged_as_length_and_hash_only()
+    {
+        NwdCallLog.SetEnabled(true);
+        const string module = "public static class SyntheticModuleSource { }";
+        const string skill = "# Synthetic skill body";
+        NwdCallLog.Record("nwd_save_code_module", new JObject { ["name"] = "math_helper", ["code"] = module, ["description"] = "d" }.ToString(), true, 1, null, "{\"ok\":true}");
+        NwdCallLog.Record("send_code", new JObject
+        {
+            ["code"] = "x",
+            ["resolved_modules"] = new JArray(new JObject { ["name"] = "math_helper", ["code"] = module, ["hash"] = "h", ["requires"] = new JArray() })
+        }.ToString(), true, 1, null, "{\"ok\":true}");
+        NwdCallLog.Record("nwd_save_skill", new JObject { ["name"] = "my-skill", ["content"] = skill, ["description"] = "d" }.ToString(), true, 1, null, "{\"ok\":true}");
+        NwdCallLog.Record("nwd_list_code_modules", "{\"include_code\":true}", true, 1, null,
+            new JObject { ["ok"] = true, ["modules"] = new JArray(new JObject { ["name"] = "math_helper", ["hash"] = "h", ["code"] = module }) }.ToString());
+        NwdCallLog.SetEnabled(false);
+
+        var lines = File.ReadAllLines(Path.Combine(_dir, NwdCallLog.FileName)).Select(JObject.Parse).ToArray();
+        Assert.Equal(4, lines.Length);
+        Assert.All(lines, line => Assert.DoesNotContain("Synthetic", line.ToString()));
+        Assert.Equal(module.Length, (int?)lines[0]["params"]?["code_length"]);
+        Assert.Equal(Sha256(module), (string?)lines[0]["params"]?["code_sha256"]);
+        Assert.Equal("math_helper", (string?)lines[1]["params"]?["resolved_modules"]?[0]?["name"]);
+        Assert.Equal(Sha256(module), (string?)lines[1]["params"]?["resolved_modules"]?[0]?["code_sha256"]);
+        Assert.Equal(Sha256(skill), (string?)lines[2]["params"]?["content_sha256"]);
+        var listed = JObject.Parse(lines[3].Value<string>("result")!);
+        Assert.True((bool?)listed["modules"]?[0]?["code_omitted"]);
+        Assert.Equal("h", (string?)listed["modules"]?[0]?["hash"]);
+    }
+
+    // T-18: a JSON secret used to be replaced pair and all ("},***,"), which broke the JSON of the result.
+    [Fact]
+    public void Json_secret_is_masked_and_key_kept()
+    {
+        NwdCallLog.SetEnabled(true);
+        NwdCallLog.Record("send_code", "{}", true, 1, null, "{\"ok\":true,\"Password\":\"hunter2-SuperSecret!\",\"n\":1}");
+
+        var result = JObject.Parse(Assert.Single(File.ReadAllLines(Path.Combine(_dir, NwdCallLog.FileName)))).Value<string>("result")!;
+        Assert.DoesNotContain("hunter2", result);
+        var json = JObject.Parse(result);
+        Assert.Equal("***", json.Value<string>("Password"));
+        Assert.Equal(1, json.Value<int>("n"));
+    }
+
+    [Fact]
+    public void Connection_string_password_is_masked()
+    {
+        NwdCallLog.SetEnabled(true);
+        NwdCallLog.Record("send_code", "{}", true, 1, null, "{\"cs\":\"Server=db;User Id=sa;Password=abc123;PWD = xyz789\"}");
+
+        var result = JObject.Parse(Assert.Single(File.ReadAllLines(Path.Combine(_dir, NwdCallLog.FileName)))).Value<string>("result")!;
+        Assert.DoesNotContain("abc123", result);
+        Assert.DoesNotContain("xyz789", result);
+        Assert.Contains("Password=***", result);
+        Assert.Contains("User Id=sa", result);
+    }
+
+    [Fact]
+    public void Truncated_result_carries_a_marker()
+    {
+        NwdCallLog.SetEnabled(true);
+        NwdCallLog.Record("get_model_tree", "{}", true, 1, null, new string('x', 5000));
+
+        var result = JObject.Parse(Assert.Single(File.ReadAllLines(Path.Combine(_dir, NwdCallLog.FileName)))).Value<string>("result")!;
+        Assert.StartsWith(new string('x', 4000), result);
+        Assert.EndsWith("…[truncated, 5000 chars]", result);
+    }
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]

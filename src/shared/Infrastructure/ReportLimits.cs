@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using System.Text;
 using Newtonsoft.Json.Linq;
@@ -13,6 +14,10 @@ public static class ReportLimits
     public const int TaskIdLength = 80;
     public const int SummaryLength = 120;
     public const int BodyBytes = 32 * 1024;
+    /// <summary>Link limits of the Markdown-lite body parser (rvt-mcp ReportLimits parity).</summary>
+    public const int Links = 300;
+    public const int IdsPerLink = 500;
+    public const int TotalIds = 2000;
 
     /// <summary>A nonempty single-line string of at most <paramref name="max"/> characters, trimmed; else null.</summary>
     public static string? SingleLine(JToken? token, int max)
@@ -27,6 +32,20 @@ public static class ReportLimits
                 || char.GetUnicodeCategory(c) == UnicodeCategory.Format)
                 return null;
         return s.Trim();
+    }
+
+    /// <summary>
+    /// The id of a saved report (32 hexadecimal digits, as the gateway names report files), lower-case; else null.
+    /// The plug-in echoes it so the toast row can open that report.
+    /// </summary>
+    public static string? ReportId(JToken? token)
+    {
+        if (token is not JValue { Type: JTokenType.String } value) return null;
+        var s = (string?)value;
+        if (s == null || s.Length != 32) return null;
+        foreach (var c in s)
+            if (!Uri.IsHexDigit(c)) return null;
+        return s.ToLowerInvariant();
     }
 
     /// <summary>Null when the report is valid, else the reason.</summary>

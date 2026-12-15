@@ -29,5 +29,39 @@ public sealed class ToolBakerRuntimeTests
         Assert.False(BakeCompilerPolicy.ValidateSource("System.Diagnostics.Process.Start(info);").Ok);
         Assert.False(BakeCompilerPolicy.ValidateSource("Environment.GetEnvironmentVariable(\"key\");").Ok);
         Assert.False(BakeCompilerPolicy.ValidateSource("var client = new System.Net.Http.HttpClient();").Ok);
+        Assert.False(BakeCompilerPolicy.ValidateSource("using System.Linq.Expressions;").Ok);
+        Assert.False(BakeCompilerPolicy.ValidateSource("var e = Expression.Constant(1);").Ok);
+        Assert.False(BakeCompilerPolicy.ValidateSource("IQueryProvider provider = null;").Ok);
+        Assert.False(BakeCompilerPolicy.ValidateSource("var q = Queryable.Where(source, x => true);").Ok);
+        Assert.False(BakeCompilerPolicy.ValidateSource("var q = items.AsQueryable();").Ok);
+        Assert.False(BakeCompilerPolicy.ValidateSource("var p = ParallelEnumerable.Range(0, 10);").Ok);
+        Assert.False(BakeCompilerPolicy.ValidateSource("var p = items.AsParallel();").Ok);
+    }
+
+    [Theory]
+    [InlineData("valid_tool_1", true)]
+    [InlineData("valid_tool\n", false)]
+    [InlineData("valid_tool\r\n", false)]
+    [InlineData("con", false)]
+    [InlineData("prn", false)]
+    [InlineData("aux", false)]
+    [InlineData("nul", false)]
+    [InlineData("com1", false)]
+    [InlineData("com9", false)]
+    [InlineData("lpt1", false)]
+    [InlineData("lpt9", false)]
+    public void ToolNameValidationRejectsTrailingNewlineAndDosReservedNames(string name, bool expectedValid)
+    {
+        Assert.Equal(expectedValid, ToolCompiler.IsValidToolName(name));
+        var record = new BakedToolRecord
+        {
+            Name = name,
+            Source = "preset",
+            HandlerTool = "find_items",
+            SourceCode = "var x = 1;",
+            ParamsSchema = "{}",
+            FixedArgs = "{}"
+        };
+        Assert.Equal(expectedValid, ToolCompiler.ValidateRecord(record).Ok);
     }
 }

@@ -33,6 +33,7 @@ public sealed class ReportToolsTests
     [InlineData("open_file", false)]          // replaces the document, does not change it
     [InlineData("goto_viewpoint", false)]     // transient UI state (D11)
     [InlineData("select_items_by_search", false)]
+    [InlineData("clear_selection", false)]
     [InlineData("apply_bake", false)]         // installs a baked tool, no document change
     [InlineData("get_document_info", false)]
     [InlineData("report_task_result", false)]
@@ -115,8 +116,7 @@ public sealed class ReportToolsTests
         var config = plugin.Config;
         config.Toolsets = new() { "view", "view_write" };
         var client = new PluginClient(config);
-        client.SwitchTarget("pid:" + Environment.ProcessId);
-        await Task.Run(() => client.ConfirmDocumentAsync(Ct));
+        await Task.Run(() => client.SwitchTargetVerifiedAsync("pid:" + Environment.ProcessId, rebind: false, Ct));
         var text = await new ViewWriteTools(client).SaveViewpoint("v1", Ct);
         Assert.DoesNotContain("_report", text);
     }
@@ -161,6 +161,25 @@ public sealed class ReportToolsTests
         var text = await new MetaTools(plugin.Client).ReportTaskResult(taskId, outcome, summary, null, Ct);
         Assert.Equal("INVALID_ARGUMENT", (string?)JObject.Parse(text)["error"]?["code"]);
         Assert.Empty(plugin.Received);
+    }
+
+    // FC-RPT-03: history returns the report as the agent sent it. Read with Newtonsoft's default, a summary or
+    // body that is an ISO date string came back as a reformatted date (".000" dropped), and has_body read false.
+    [Fact]
+    public async Task History_returns_date_like_summary_and_body_unchanged()
+    {
+        const string summary = "2026-12-10T05:00:00.000Z";
+        const string body = "2026-12-10T05:00:00.000+02:00";
+        using var plugin = PluginAnsweringReports();
+        var meta = new MetaTools(plugin.Client);
+        var sent = RawJson.Parse(await meta.ReportTaskResult("job-date", "completed", summary, body, Ct));
+
+        var list = RawJson.Parse(meta.GetReportHistory());
+        Assert.Equal(summary, (string?)list["reports"]?[0]?["summary"]);
+        Assert.True((bool?)list["reports"]?[0]?["has_body"]);
+        var full = RawJson.Parse(meta.GetReportHistory((string?)sent["report_id"]));
+        Assert.Equal(summary, (string?)full["summary"]);
+        Assert.Equal(body, (string?)full["body"]);
     }
 
     [Fact]
@@ -280,5 +299,51 @@ public sealed class ReportToolsTests
         {
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
+    }
+
+    // Q11-Toast: the report is saved before the card is sent, so the card names a report that already exists and
+    // its toast row can open it in the Reports window.
+    [Fact]
+    public async Task Card_command_names_a_report_that_is_already_saved()
+    {
+        using var plugin = new FakePlugin();
+        string? sentId = null;
+        JObject? savedWhenSent = null;
+        plugin.Reply = env =>
+        {
+            if (env.Command == "report_task_result")
+            {
+                sentId = (string?)env.Params["report_id"];
+                savedWhenSent = sentId == null ? null : plugin.Client.ReportStore.Get(sentId);
+            }
+            return NwdCommandResult.Success(env.Id, new JObject { ["toast_shown"] = true },
+                new NwdResponseMeta { DocumentId = FakePlugin.DocumentId, DocumentTitle = "fake.nwd" });
+        };
+
+        var result = JObject.Parse(await new MetaTools(plugin.Client).ReportTaskResult("job-7", "completed", "Checked 3 clashes", null, Ct));
+        Assert.True((bool?)result["report_saved"]);
+        Assert.NotNull(sentId);
+        Assert.Equal((string?)result["report_id"], sentId);
+        Assert.NotNull(savedWhenSent);
+        Assert.Equal("job-7", (string?)savedWhenSent!["task_id"]);
+    }
+
+    [Theory]
+    [InlineData("0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef")]
+    [InlineData("0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef0123456789abcdef")]
+    [InlineData("0123456789abcdef", null)]
+    [InlineData("0123456789abcdef0123456789abcdeg", null)]
+    [InlineData("01234567-89ab-cdef-0123-456789abcdef", null)]
+    [InlineData("..\\..\\0123456789abcdef0123456789", null)]   // 32 characters, not all hex
+    [InlineData("", null)]
+    public void Card_report_id_is_32_hex_digits_in_lower_case_or_nothing(string value, string? expected)
+        => Assert.Equal(expected, ReportLimits.ReportId(value));
+
+    [Fact]
+    public void Card_report_id_that_is_not_a_string_is_ignored()
+    {
+        Assert.Null(ReportLimits.ReportId(null));
+        Assert.Null(ReportLimits.ReportId(new JValue(42)));
+        Assert.Null(ReportLimits.ReportId(new JObject { ["id"] = "0123456789abcdef0123456789abcdef" }));
     }
 }

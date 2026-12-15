@@ -28,9 +28,9 @@ public sealed class FindItemsByNameHandler : INwdCommand
         var ids = new ModelItemIdMap(doc);
         int count = 0;
         var truncated = false;
+        var capped = false;
         foreach (var mi in AllItems(doc))
         {
-            if (count >= maxItems) break;
             if (ctx.PastDeadline) { truncated = true; break; }
             var dispName = mi.DisplayName ?? string.Empty;
             bool match = exact 
@@ -42,6 +42,8 @@ public sealed class FindItemsByNameHandler : INwdCommand
                 var id = ids.IdOf(mi);
                 if (!string.IsNullOrEmpty(id))
                 {
+                    // A match past the cap means the list is cut, not complete.
+                    if (count >= maxItems) { capped = true; break; }
                     itemIds.Add(id);
                     count++;
                 }
@@ -50,6 +52,7 @@ public sealed class FindItemsByNameHandler : INwdCommand
 
         var data = new JObject { ["item_ids"] = itemIds };
         if (truncated) data["truncated"] = "deadline";
+        else if (capped) data["truncated"] = "max_items";
         return NwdCommandResult.Success(System.Guid.Empty, data, meta);
     }
 

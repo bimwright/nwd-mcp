@@ -16,7 +16,7 @@ public sealed class OpenFileHandler : INwdCommand
     public NwdCommandResult Execute(NwdCommandContext ctx, JObject p)
     {
         var meta = new NwdResponseMeta { TargetId = ctx.TargetId, NavisworksYear = ctx.NavisworksYear };
-        var check = LocalModelFile.Check(Text(p, "path"));
+        var check = LocalModelFile.CheckModel(Text(p, "path"));
         if (!check.Ok)
             return NwdCommandResult.Fail(Guid.Empty, check.Code, check.Message, meta);
 
@@ -25,7 +25,7 @@ public sealed class OpenFileHandler : INwdCommand
             return NwdCommandResult.Fail(Guid.Empty, "NO_DOCUMENT", "no active Navisworks document", meta);
 
         if (doc.IsModified && !doc.IsClear && !Flag(p, "discard_changes"))
-            return NwdCommandResult.Fail(Guid.Empty, "DOCUMENT_MODIFIED", "the current file has unsaved changes. Pass discard_changes true to open another file.", meta);
+            return NwdCommandResult.Fail(Guid.Empty, "DOCUMENT_MODIFIED", LocalModelFile.UnsavedChangesMessage, meta);
 
         bool opened;
         try

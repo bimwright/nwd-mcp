@@ -3,6 +3,8 @@ using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using Bimwright.Nwd.Server;
+using Bimwright.Nwd.Shared.Handlers;
+using Bimwright.Nwd.Shared.Infrastructure;
 using ModelContextProtocol.Server;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -24,43 +26,80 @@ public sealed class QueryTools
     [McpServerTool(Name = "nwd_get_model_statistics", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Get item count, model count, and current selection count.")]
     public Task<string> GetModelStatistics(CancellationToken ct) => Call("get_model_statistics", new JObject(), ct);
 
-    [McpServerTool(Name = "nwd_get_model_tree", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Get a bounded model tree. max_depth limits levels, max_items caps nodes. output=file writes the full result to a local same-machine file (%LOCALAPPDATA%\\Bimwright\\nwd-mcp\\spill, kept 36 h by default) and returns its path, schema and a preview.")]
+    [McpServerTool(Name = "nwd_get_model_tree", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Get a bounded model tree. maxDepth limits levels, maxItems caps nodes; truncated says the tree was cut (max_items or deadline). output=file writes the full result to a local same-machine file (%LOCALAPPDATA%\\Bimwright\\nwd-mcp\\spill, kept 36 h by default) and returns its path, schema and a preview.")]
     public Task<string> GetModelTree(int maxDepth = 2, int maxItems = 500, string output = "inline", CancellationToken ct = default)
     {
         var invalid = ResponseBudget.InvalidOutput(output);
         if (invalid != null)
             return Task.FromResult(invalid);
+        if (InvalidLimits(maxItems, maxDepth) is { } badLimits)
+            return Task.FromResult(badLimits);
         return Call("get_model_tree", new JObject { ["max_depth"] = maxDepth, ["max_items"] = maxItems }, ct);
     }
 
-    [McpServerTool(Name = "nwd_get_item_properties", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Get property categories for a single item by id.")]
+    [McpServerTool(Name = "nwd_get_item_properties", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Get property categories for a single item by id. Each value is text: the display string Navisworks shows, or type:value for other values, such as Boolean:False.")]
     public Task<string> GetItemProperties(string itemId, CancellationToken ct)
-        => Call("get_item_properties", new JObject { ["item_id"] = itemId }, ct);
+        => ModelItemId.FirstMalformed(new[] { itemId }) is { } malformed
+            ? Task.FromResult(InvalidArgument(malformed))
+            : Call("get_item_properties", new JObject { ["item_id"] = itemId }, ct);
 
-    [McpServerTool(Name = "nwd_batch_get_properties", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Get properties for many item ids (capped by max_items). output=file writes the full result to a local same-machine file (%LOCALAPPDATA%\\Bimwright\\nwd-mcp\\spill, kept 36 h by default) and returns its path, schema and a preview.")]
+    [McpServerTool(Name = "nwd_batch_get_properties", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Get properties for many item ids (capped by maxItems; truncated says so); values are text as in nwd_get_item_properties, and not_found lists ids that match no item. output=file writes the full result to a local same-machine file (%LOCALAPPDATA%\\Bimwright\\nwd-mcp\\spill, kept 36 h by default) and returns its path, schema and a preview.")]
     public Task<string> BatchGetProperties(string[] itemIds, int maxItems = 200, string output = "inline", CancellationToken ct = default)
     {
         var invalid = ResponseBudget.InvalidOutput(output);
         if (invalid != null)
             return Task.FromResult(invalid);
+        if (InvalidLimits(maxItems) is { } badLimits)
+            return Task.FromResult(badLimits);
+        if (ModelItemId.FirstMalformed(itemIds) is { } malformed)
+            return Task.FromResult(InvalidArgument(malformed));
         return Call("batch_get_properties", new JObject { ["item_ids"] = new JArray(itemIds), ["max_items"] = maxItems }, ct);
     }
 
-    [McpServerTool(Name = "nwd_find_items", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Find items with the Navisworks search engine. filtersJson is one filter or an array: {category (default Item), property (default Name), operator equals|contains|startsWith|endsWith (case-insensitive except equals), value}. Returns the top-most matching items only; children of a match are not listed. Use nwd_find_items_by_name to list every item whose name matches.")]
+    [McpServerTool(Name = "nwd_find_items", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Find items with the Navisworks search engine. filtersJson is one filter or an array: {category (default Item), property (default Name), operator equals|contains|startsWith|endsWith (case-insensitive except equals), value}. Returns the top-most matching items only; children of a match are not listed. Use nwd_find_items_by_name to list every item whose name matches. truncated says the list was cut (max_items or deadline).")]
     public Task<string> FindItems(string filtersJson, int maxItems = 500, CancellationToken ct = default)
-        => Call("find_items", new JObject { ["filters"] = JToken.Parse(filtersJson), ["max_items"] = maxItems }, ct);
+    {
+        if (InvalidLimits(maxItems) is { } badLimits)
+            return Task.FromResult(badLimits);
+        if (string.IsNullOrWhiteSpace(filtersJson))
+            return Task.FromResult(JsonConvert.SerializeObject(
+                new { ok = false, error = new { code = "INVALID_ARGUMENT", message = "filtersJson must be valid JSON." } },
+                Formatting.None));
+        JToken filters;
+        try
+        {
+            filters = JToken.Parse(filtersJson);
+        }
+        catch (JsonException ex)
+        {
+            return Task.FromResult(JsonConvert.SerializeObject(
+                new { ok = false, error = new { code = "INVALID_ARGUMENT", message = "filtersJson must be valid JSON: " + ex.Message } },
+                Formatting.None));
+        }
+        try { SearchFilterValidation.ValidateAll(filters); }
+        catch (ArgumentException ex)
+        {
+            return Task.FromResult(JsonConvert.SerializeObject(
+                new { ok = false, error = new { code = "INVALID_ARGUMENT", message = ex.Message } }, Formatting.None));
+        }
+        return Call("find_items", new JObject { ["filters"] = filters, ["max_items"] = maxItems }, ct);
+    }
 
-    [McpServerTool(Name = "nwd_find_items_by_name", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Find every item (at any depth) whose display name contains, or with exact=true equals, a string, case-insensitive. output=file writes the full result to a local same-machine file (%LOCALAPPDATA%\\Bimwright\\nwd-mcp\\spill, kept 36 h by default) and returns its path, schema and a preview.")]
+    [McpServerTool(Name = "nwd_find_items_by_name", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Find every item (at any depth) whose display name contains, or with exact=true equals, a string, case-insensitive. truncated says more matches exist (max_items) or time ran out (deadline). output=file writes the full result to a local same-machine file (%LOCALAPPDATA%\\Bimwright\\nwd-mcp\\spill, kept 36 h by default) and returns its path, schema and a preview.")]
     public Task<string> FindItemsByName(string name, bool exact = false, int maxItems = 500, string output = "inline", CancellationToken ct = default)
     {
         var invalid = ResponseBudget.InvalidOutput(output);
         if (invalid != null)
             return Task.FromResult(invalid);
+        if (InvalidLimits(maxItems) is { } badLimits)
+            return Task.FromResult(badLimits);
         return Call("find_items_by_name", new JObject { ["name"] = name, ["exact"] = exact, ["max_items"] = maxItems }, ct);
     }
 
     [McpServerTool(Name = "nwd_health_check", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true),
-     Description("At session start select the intended target, then call nwd_health_check(check_updates=true) once. Routine calls stay offline by default; if network access is unavailable or disallowed, keep the offline default. not_checked/unknown, missing evidence or a failed lookup never means up to date. Probes host/document state and loaded server/plugin versions, build ids and alignment. Inspect both update.components and report update.notification code/message according to agent_action. UPDATE_CHECK_UNAVAILABLE describes the external lookup_reason, not a local identity fault; no installation authorization is requested. LOCAL_VERSION_AHEAD is informational; a review warning does not mean a new version exists. Preserve protected_components and explain protected_component_reasons; unobserved_components require connection/runtime observation, not a warning about a known loaded build. Follow update_guidance.mode: only prepare_update, with bundle_update_proposal_allowed=true, proposes the release ZIP, contains installation steps and needs installation authorization (reuse existing permission). Other modes contain only check/review steps. No plugin returns server identity with ok:false and host_connected:false; either one is not a successful host connection. Matching revisions do not verify artifact bytes, compatibility or publisher trust; never downgrade an ahead_of_release component or automatically replace a development build. After reconnect, compare fresh initialize serverInfo and tools/list runtime metadata/schema/annotations with client_verification; the server cannot prove client cache refresh. The host probe uses the UI thread; while Navisworks is busy it answers without it, with host_busy=true and busy_reason (modal_dialog or ui_thread_busy); after HOST_BUSY check this before sending the command again. Read-only; never downloads packages, installs, saves documents or restarts processes.")]
+     Description("Select target, then call nwd_health_check(check_updates=true) once; routine calls stay offline (not_checked/unknown is not current). " +
+                 "Probes host/document state (host_busy/busy_reason when UI busy; check after HOST_BUSY) and server/plugin identity (no plugin: ok:false, host_connected:false). " +
+                 "Inspect update.components, update.notification, protected_component_reasons, unobserved_components, client_verification; only update_guidance prepare_update with bundle_update_proposal_allowed=true proposes install. Never auto-install/downgrade; read-only.")]
     public async Task<string> HealthCheck(CancellationToken ct = default, bool check_updates = false)
     {
         JObject data;
@@ -93,6 +132,18 @@ public sealed class QueryTools
         if (_client.SandboxJson() is { } sandbox) data["sandbox"] = sandbox;
         return JsonConvert.SerializeObject(data, Formatting.None);
     }
+
+    // A limit below 1 item used to return an empty result that read as "nothing matched".
+    private static string? InvalidLimits(int maxItems, int maxDepth = 0)
+    {
+        var message = maxItems < 1 ? $"maxItems must be at least 1 (got {maxItems})."
+            : maxDepth < 0 ? $"maxDepth must be 0 or more (got {maxDepth})."
+            : null;
+        return message is null ? null : InvalidArgument(message);
+    }
+
+    private static string InvalidArgument(string message) => JsonConvert.SerializeObject(
+        new { ok = false, error = new { code = "INVALID_ARGUMENT", message } }, Formatting.None);
 
     private async Task<string> Call(string command, JObject p, CancellationToken ct)
     {

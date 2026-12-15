@@ -9,7 +9,8 @@ using ModelContextProtocol.Server;
 
 internal static partial class Program
 {
-    // TOOL-ALWAYSLOAD (BW-MCP-UPGRADE-001): startup and report tools preload even under Tool Search; never send_code.
+    // TOOL-ALWAYSLOAD (BW-MCP-UPGRADE-001 / TOOL-ALWAYSLOAD-BUDGET): only the 3 startup tools preload;
+    // nwd_report_task_result and nwd_send_code stay lazy.
     internal const string AlwaysLoadMetadataKey = "anthropic/alwaysLoad";
     internal const string AntigravityAlwaysLoadMetadataKey = "antigravity/alwaysLoad";
     internal static readonly string[] AlwaysLoadToolNames =
@@ -17,7 +18,6 @@ internal static partial class Program
         "nwd_health_check",
         "nwd_list_available_targets",
         "nwd_switch_target",
-        "nwd_report_task_result",
     };
 
     internal static readonly (string Name, Type ToolType,
@@ -38,14 +38,49 @@ internal static partial class Program
         ("toolbaker_write", typeof(ToolBakerWriteTools), static (mcp, _) => mcp.WithTools<ToolBakerWriteTools>())
     };
 
+    internal static readonly HashSet<string> AdaptiveBakeToolNames = new(StringComparer.Ordinal)
+    {
+        "nwd_list_bake_suggestions",
+        "nwd_create_bake_issue_draft",
+        "nwd_accept_bake_suggestion",
+        "nwd_dismiss_bake_suggestion",
+    };
+
+    /// <summary>
+    /// The MCP surface the gateway serves, shared by Program.cs and the protocol tests: the call filter, the toolsets,
+    /// the bundled Skills and the opt-in Tasks. <paramref name="taskStore"/> is a test seam; null uses the default store.
+    /// </summary>
+    internal static IMcpServerBuilder RegisterMcpSurface(IMcpServerBuilder mcp, NwdMcpConfig config, PluginClient pluginClient,
+        ResponseBudget responseBudget, ToolCallLog callLog, NwdTaskStore? taskStore = null)
+    {
+        mcp = ToolArgumentGuard.AddCallFilter(mcp, pluginClient, responseBudget, callLog);
+        mcp = RegisterToolsets(mcp, config, pluginClient.GatewayIdentity);
+        // SKILL-BUNDLED: generated from the tools registered above, so a skill names only those.
+        mcp = NwdSkills.Register(mcp, config);
+        // TASK-OPT-IN: only the task tools accept a task, and only when a client opts in; every other call stays synchronous.
+        return NwdTaskSupport.Register(mcp, config, taskStore);
+    }
+
+    internal static IMcpServerBuilder RegisterToolsets(IMcpServerBuilder mcp, NwdMcpConfig config,
+        Newtonsoft.Json.Linq.JObject? gatewayIdentity = null)
+        => RegisterToolsets(mcp, ResolveToolTypesForRegistration(config), gatewayIdentity, config.ReadOnly, config.EnableAdaptiveBake);
+
     internal static IMcpServerBuilder RegisterToolsets(IMcpServerBuilder mcp, IEnumerable<Type> toolTypes,
-        Newtonsoft.Json.Linq.JObject? gatewayIdentity = null, bool readOnly = false)
+        Newtonsoft.Json.Linq.JObject? gatewayIdentity = null, bool readOnly = false, bool enableAdaptiveBake = true)
     {
         foreach (var toolType in toolTypes)
         {
-            mcp = readOnly
-                ? RegisterMethods(mcp, toolType, ToolMethods(toolType).Where(IsReadOnlyTool), gatewayIdentity)
-                : RegisterToolType(mcp, toolType, gatewayIdentity);
+            if (readOnly || !enableAdaptiveBake)
+            {
+                var methods = ToolMethods(toolType)
+                    .Where(m => (!readOnly || IsReadOnlyTool(m))
+                        && (enableAdaptiveBake || !IsAdaptiveBakeTool(m)));
+                mcp = RegisterMethods(mcp, toolType, methods, gatewayIdentity);
+            }
+            else
+            {
+                mcp = RegisterToolType(mcp, toolType, gatewayIdentity);
+            }
         }
 
         return mcp;
@@ -55,11 +90,13 @@ internal static partial class Program
     /// Every tool method that registers for <paramref name="config"/>: the toolset filter, then under --read-only only
     /// tools annotated ReadOnly = true (family contract D10/D11, BW-CK Tool-Annotation: the read-only list equals the
     /// ReadOnly set). Transient UI tools (goto viewpoint, selection) stay; nwd_switch_target and send_code do not.
+    /// Adaptive bake tools are dropped when <see cref="NwdMcpConfig.EnableAdaptiveBake"/> is false.
     /// </summary>
     internal static IReadOnlyList<MethodInfo> ResolveToolMethodsForRegistration(NwdMcpConfig config)
         => ResolveToolTypesForRegistration(config)
             .SelectMany(ToolMethods)
-            .Where(m => !config.ReadOnly || IsReadOnlyTool(m))
+            .Where(m => (!config.ReadOnly || IsReadOnlyTool(m))
+                && (config.EnableAdaptiveBake || !IsAdaptiveBakeTool(m)))
             .ToList();
 
     internal static IEnumerable<MethodInfo> ToolMethods(Type toolType)
@@ -68,6 +105,10 @@ internal static partial class Program
 
     internal static bool IsReadOnlyTool(MethodInfo method)
         => method.GetCustomAttribute<McpServerToolAttribute>()?.ReadOnly == true;
+
+    internal static bool IsAdaptiveBakeTool(MethodInfo method)
+        => method.GetCustomAttribute<McpServerToolAttribute>()?.Name is { } name
+            && AdaptiveBakeToolNames.Contains(name);
 
     private static IMcpServerBuilder RegisterToolType(IMcpServerBuilder mcp, Type toolType,
         Newtonsoft.Json.Linq.JObject? gatewayIdentity)

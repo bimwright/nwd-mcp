@@ -44,6 +44,23 @@ public sealed class SavedItemResolverTests
         Assert.Null(Resolve(roots, "absent"));
         Assert.Null(Resolve(roots, "id:invalid"));
     }
+    // T-11a: a shared path got "use the id or escaped path returned by list", which is the path that failed.
+    [Fact]
+    public void Shared_path_without_GUIDs_says_to_rename_one()
+    {
+        Item[] roots = [new Item("same") { Guid = Guid.Empty }, new Item("same") { Guid = Guid.Empty }];
+        var ex = Assert.Throws<InvalidOperationException>(() => Resolve(roots, "path:/same"));
+        Assert.Equal("2 saved items share this path; rename one in Navisworks to address it.", ex.Message);
+    }
+
+    [Fact]
+    public void Shared_path_with_GUIDs_points_to_their_ids()
+    {
+        Item[] roots = [new Item("same"), new Item("same")];
+        var ex = Assert.Throws<InvalidOperationException>(() => Resolve(roots, "path:/same"));
+        Assert.Equal("2 saved items share this path; use the id: value returned by list for each.", ex.Message);
+    }
+
     [Fact]
     public void SDK_items_without_GUID_use_escaped_path_identifier()
     {

@@ -3,10 +3,13 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Bimwright.Nwd.Shared.Infrastructure;
+using Bimwright.Nwd.Shared.Security;
+using ModelContextProtocol.Server;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -27,6 +30,14 @@ public sealed class PluginClient
     /// sent as <c>client_name</c> with each command. One gateway process serves one client, so a static is enough.
     /// </summary>
     internal static volatile string? ClientName;
+
+    private static readonly JsonSerializerSettings ResponseSerializerSettings = new()
+    {
+        // ScriptResultToken caps script results at depth 64; leave headroom for the outer NwdCommandResult -> data -> result wrapper.
+        MaxDepth = 72,
+        // Keep ISO strings as sent: the default reads them as DateTime and writes "+00:00" back in local time.
+        DateParseHandling = DateParseHandling.None
+    };
 
     private readonly NwdMcpConfig _config;
     private readonly TargetRegistry _registry;
@@ -50,8 +61,12 @@ public sealed class PluginClient
         _registry = new TargetRegistry(config.DescriptorDirectory, probe);
         if (!TargetSelector.TryParse(config.TargetId, out var selector, out var error))
             throw new ArgumentException("Invalid target selector: " + error);
+        // Targeting guidance names only tools this session registers (FC-SRV-08 / D10: no switch tool under --read-only).
+        var registered = Program.ResolveToolMethodsForRegistration(config)
+            .Select(m => m.GetCustomAttribute<McpServerToolAttribute>()!.Name)
+            .ToHashSet(StringComparer.Ordinal);
         _binding = new TargetBinding(selector, ListTargets, probe, windowTitle,
-            SandboxJson);
+            SandboxJson, canSwitch: registered.Contains("nwd_switch_target"), canList: registered.Contains("nwd_list_available_targets"));
         _gatewayIdentity = RuntimeIdentity.Capture(typeof(PluginClient).Assembly, "gateway");
         ReportStore = new Reports.ReportStore(config.ReportDirectory);
         _reportsOn = ToolsetFilter.Resolve(config).Contains("meta");
@@ -62,11 +77,17 @@ public sealed class PluginClient
 
     internal JObject GatewayIdentity => (JObject)_gatewayIdentity.DeepClone();
 
+    /// <summary>The gateway configuration (the code module store reads its folder from it).</summary>
+    internal NwdMcpConfig Config => _config;
+
     /// <summary>Test seam for FC-TGT-07: TokenIsAppContainer of this process (null = unknown). Defaults to the cached token probe.</summary>
     internal Func<bool?> AppContainerProbe { get; set; } = ClientSandbox.ProcessTokenIsAppContainer;
 
     /// <summary>Test seam: replaces <see cref="TargetRegistry.List"/> when set (e.g. to simulate AppContainer access denial).</summary>
     internal Func<IReadOnlyList<TargetDescriptor>>? ListTargetsOverride { get; set; }
+
+    /// <summary>Test seam: runs after the target is validated and right before a command is marked sent and written.</summary>
+    internal Action? BeforeWriteForTests { get; set; }
 
     /// <summary>FC-TGT-07: whether this gateway runs inside a client AppContainer.</summary>
     internal ClientSandboxResult Sandbox() => ClientSandbox.Detect(AppContainerProbe(), _config.DescriptorDirectory);
@@ -78,8 +99,8 @@ public sealed class PluginClient
     internal long Generation => _binding.Generation;
 
     /// <summary>
-    /// Live targets. Inside a client AppContainer (FC-TGT-07), <c>Global\</c> mutex creation or enumerating a
-    /// host descriptor folder throws <see cref="UnauthorizedAccessException"/>; treat that as zero targets so
+    /// Live targets. Inside a client AppContainer (FC-TGT-07), enumerating or opening a host descriptor folder
+    /// or its owner-restricted ACL throws <see cref="UnauthorizedAccessException"/>; treat that as zero targets so
     /// callers report <c>CLIENT_SANDBOXED</c>. Outside a sandbox, access denial still throws.
     /// </summary>
     public IReadOnlyList<TargetDescriptor> ListTargets()
@@ -111,7 +132,9 @@ public sealed class PluginClient
         if (!result.Ok) throw PluginFailure(result);
         // FC-RPT-05: a write that changed the document carries _report until the agent reports. A script that
         // failed (ok:false inside a delivered result) changed nothing the agent will report on.
-        if (_reportsOn && result.Data is JObject data && !(data["ok"] is JValue { Type: JTokenType.Boolean } ok && !(bool)ok)
+        // A compile-only send_code (Q9) never runs the script, so it changes nothing to report.
+        if (_reportsOn && !IsDryCompile(command, parameters as JObject)
+            && result.Data is JObject data && !(data["ok"] is JValue { Type: JTokenType.Boolean } ok && !(bool)ok)
             && Reports.Record(command, result.Id.ToString("N"), result.Meta?.DocumentTitle) is { } reminder)
             data["_report"] = reminder;
         return result.Data ?? JValue.CreateNull();
@@ -120,14 +143,49 @@ public sealed class PluginClient
     internal static bool SupportsDocumentTarget(TargetDescriptor target)
         => target.Capabilities?.Contains(DocumentTargetPolicy.Protocol, StringComparer.Ordinal) == true;
 
+    /// <summary>Q9: the plug-in reads compile_only and resolved_modules on send_code (descriptor capability send_code_v2).</summary>
+    internal static bool SupportsScriptInputs(TargetDescriptor target)
+        => target.Capabilities?.Contains(Bimwright.Nwd.Shared.Scripting.ScriptProtocol.Capability, StringComparer.Ordinal) == true;
+
+    /// <summary>send_code with compile_only=true: compiles on the plug-in's transport thread and never runs the script (Q9 9.1).</summary>
+    internal static bool IsDryCompile(string command, JObject? parameters)
+        => command == "send_code" && parameters?[Bimwright.Nwd.Shared.Scripting.ScriptProtocol.CompileOnlyKey] is JValue { Type: JTokenType.Boolean } dry && (bool)dry;
+
     /// <summary>
-    /// nwd_switch_target(verify=true): reads the document open in the bound Navisworks now and confirms it for writes.
-    /// Runs right after the switch, so it pins the new binding generation rather than the tool call's.
+    /// Q9: compile_only or modules go only to a plug-in that confirmed it reads them. An older plug-in would ignore
+    /// compile_only and run the script, or run it without its modules, so the request is refused before any byte is sent.
     /// </summary>
-    internal async Task<(string Id, string? Title)> ConfirmDocumentAsync(CancellationToken ct)
+    private static void GateScriptInputs(string command, JObject parameters, TargetDescriptor target)
     {
-        using var scope = TargetCallContext.Begin(_binding.Generation);
-        var (result, call) = await ExchangeAsync("health_check", new JObject(), _config.TimeoutMs, ct);
+        if (command != "send_code" || SupportsScriptInputs(target)) return;
+        if (!IsDryCompile(command, parameters) && parameters[Bimwright.Nwd.Shared.Scripting.ScriptProtocol.ResolvedModulesKey] is null) return;
+        throw NotSent(Bimwright.Nwd.Shared.Scripting.ScriptErrorCodes.InputsUnsupported,
+            $"send_code was not sent: the Navisworks plug-in of {target.TargetId} did not confirm compile_only/modules support ({Bimwright.Nwd.Shared.Scripting.ScriptProtocol.Capability}). " +
+            "No script was sent or executed. Update the nwd-mcp server and the Navisworks plug-in together from the same release, then restart Navisworks and the MCP client.",
+            target, "nwd_health_check");
+    }
+
+    /// <summary>
+    /// nwd_switch_target(verify=true): reads the document open in the instance the selector names, then binds that
+    /// instance and confirms the document for writes in one step (FC-DOC-02). The binding moves only once the document
+    /// is confirmed: when the instance cannot be reached or its document cannot be read, the binding, its confirmed
+    /// document and its generation stay as they were (FC-TGT-01) and the refusal says so.
+    /// </summary>
+    internal async Task<JObject> SwitchTargetVerifiedAsync(string? selector, bool rebind, CancellationToken ct)
+    {
+        var probe = _binding.PrepareSwitch(selector, rebind);
+        (string Id, string? Title) document;
+        try { document = await ReadDocumentAsync(probe, ct); }
+        catch (NwdGatewayException ex) { throw _binding.NotSwitched(probe, ex); }
+        return _binding.CompleteSwitch(selector, rebind, probe, document.Id, document.Title);
+    }
+
+    /// <summary>The document open in <paramref name="probe"/>'s instance now, read with one health check.</summary>
+    private async Task<(string Id, string? Title)> ReadDocumentAsync(TargetCall probe, CancellationToken ct)
+    {
+        // Its own call state, so a refusal of this read is not recorded as the outcome of the tool call.
+        using var scope = TargetCallContext.Begin(probe.Generation);
+        var (result, call) = await ExchangeAsync("health_check", new JObject(), _config.TimeoutMs, ct, probe);
         if (!result.Ok) throw PluginFailure(result);
         // FC-BUSY-05: health answered without the UI thread carries no document id; nothing was confirmed.
         if (result.Data is JObject health && health["host_busy"] is JValue { Type: JTokenType.Boolean } busy && (bool)busy)
@@ -136,22 +194,20 @@ public sealed class PluginClient
                 "Ask the user to finish or close what is open in Navisworks, then call nwd_switch_target(\"pid:<n>\", verify=true) again.");
         if (!SupportsDocumentTarget(call.Descriptor) || string.IsNullOrEmpty(result.Meta?.DocumentId))
             throw PairingRequired(call.Descriptor, "verify");
-        var id = result.Meta!.DocumentId!;
-        if (!_binding.PinDocument(call, id, result.Meta.DocumentTitle))
-            throw new NwdGatewayException("TARGET_CHANGED",
-                $"The binding changed while {call.Descriptor.TargetId} was being verified; call nwd_switch_target again.");
-        return (id, result.Meta.DocumentTitle);
+        return (result.Meta!.DocumentId!, result.Meta.DocumentTitle);
     }
 
     /// <summary>
     /// Family contract FC-PAIR-01 / FC-DOC-03: a write is not sent to a plug-in without document_target_v1, nor
     /// before a document is confirmed. Returns the confirmed document for the envelope.
     /// </summary>
-    private (string Id, string? Title)? GateWrite(string command, TargetCall call)
+    private (string Id, string? Title)? GateWrite(string command, TargetCall call, JObject parameters)
     {
         var pinned = _binding.PinnedDocument(call);
-        // Internal or unknown commands are left to the plug-in's own check.
-        if (!NwdCommandCatalog.TryGet(command, out var info) || !DocumentTargetPolicy.NeedsConfirmedTarget(command, info.IsReadOnly))
+        // Internal or unknown commands are left to the plug-in's own check. A compile-only send_code changes nothing
+        // (ipt-mcp IsDryCompile parity), so it needs no confirmed document.
+        if (!NwdCommandCatalog.TryGet(command, out var info) || !DocumentTargetPolicy.NeedsConfirmedTarget(command, info.IsReadOnly)
+            || IsDryCompile(command, parameters))
             return pinned;
         var target = call.Descriptor;
         if (!SupportsDocumentTarget(target))
@@ -195,29 +251,86 @@ public sealed class PluginClient
         return ex;
     }
 
-    private async Task<(NwdCommandResult Result, TargetCall Call)> ExchangeAsync(string command, object parameters, int timeoutMs, CancellationToken ct)
+    // Transient UI commands (D11) stay allowed in read-only mode, matching their MCP ReadOnly=true annotation.
+    private static readonly HashSet<string> ReadOnlyTransientUiCommands = new(StringComparer.Ordinal)
+    {
+        "goto_viewpoint",
+        "clear_selection",
+        "select_items_by_search"
+    };
+
+    private void EnforceLocalPolicy(string command)
+    {
+        var normalized = (command ?? string.Empty).Trim();
+        if (string.Equals(normalized, "send_code", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!_config.EnableSendCode)
+                throw new NwdGatewayException("SEND_CODE_DISABLED", "send_code is disabled for this session.");
+            if (_config.ReadOnly)
+                throw new NwdGatewayException("READ_ONLY", "send_code is disabled in read-only mode.");
+        }
+        if (string.Equals(normalized, "run_baked_tool", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!_config.EnableToolBaker)
+                throw new NwdGatewayException("TOOLBAKER_DISABLED", "ToolBaker is disabled for this session.");
+            if (_config.ReadOnly)
+                throw new NwdGatewayException("READ_ONLY", "run_baked_tool is disabled in read-only mode.");
+        }
+        if (string.Equals(normalized, "apply_bake", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!_config.EnableToolBaker)
+                throw new NwdGatewayException("TOOLBAKER_DISABLED", "ToolBaker is disabled for this session.");
+            if (!_config.EnableAdaptiveBake)
+                throw new NwdGatewayException("ADAPTIVE_BAKE_DISABLED", "Adaptive bake is disabled for this session.");
+            if (_config.ReadOnly)
+                throw new NwdGatewayException("READ_ONLY", "apply_bake is disabled in read-only mode.");
+        }
+        if (_config.ReadOnly
+            && NwdCommandCatalog.TryGet(command ?? string.Empty, out var info)
+            && !info.IsReadOnly
+            && !ReadOnlyTransientUiCommands.Contains(info.Name))
+        {
+            throw new NwdGatewayException("READ_ONLY", $"{command} is a write command and the server is read-only.");
+        }
+    }
+
+    /// <param name="probe">The verification read of nwd_switch_target(verify=true): sent to that instance, not to the binding.</param>
+    private async Task<(NwdCommandResult Result, TargetCall Call)> ExchangeAsync(string command, object parameters, int timeoutMs, CancellationToken ct,
+        TargetCall? probe = null)
     {
         ct.ThrowIfCancellationRequested();
         if (_config.TimeoutMs <= 0 || timeoutMs <= 0)
             throw new NwdGatewayException("INVALID_ARGUMENT", "timeout must be a positive number of milliseconds");
         if (_config.MaxResponseBytes <= 0)
             throw new NwdGatewayException("INVALID_ARGUMENT", "maxResponseBytes must be positive");
+        EnforceLocalPolicy(command);
         var wait = Math.Max(timeoutMs, _config.TimeoutMs);
         var context = TargetCallContext.Value;
-        var call = Track(() => _binding.Capture(context?.PinnedGeneration));
+        var call = probe ?? Track(() => _binding.Capture(context?.PinnedGeneration));
         var target = call.Descriptor;
-        var pinned = GateWrite(command, call);
+        var envParams = parameters as JObject ?? JObject.FromObject(parameters);
+        GateScriptInputs(command, envParams, target);
+        var pinned = GateWrite(command, call, envParams);
         var clientName = ClientName;
+        // MCP Tasks (NwdTaskSupport): the command of a task carries the task id as its envelope id.
+        var task = probe is null ? NwdTaskContext.Current : null;
         var env = new NwdCommandEnvelope
         {
-            Id = Guid.NewGuid(),
+            Id = task is null ? Guid.NewGuid() : Guid.ParseExact(task.TaskId, "N"),
             Command = command,
-            Params = parameters as JObject ?? JObject.FromObject(parameters),
+            Params = envParams,
             TimeoutMs = wait,
             AuthToken = target.AuthToken,
             RecordCalls = _config.EnableCallLog,
             DocumentTarget = new DocumentTargetEnvelope { ExpectedDocumentId = pinned?.Id },
-            ClientName = string.IsNullOrWhiteSpace(clientName) ? null : clientName
+            ClientName = string.IsNullOrWhiteSpace(clientName) ? null : clientName,
+            Runtime = new RuntimePolicyEnvelope
+            {
+                ReadOnly = _config.ReadOnly,
+                EnableSendCode = _config.EnableSendCode,
+                EnableToolBaker = _config.EnableToolBaker,
+                EnableAdaptiveBake = _config.EnableAdaptiveBake
+            }
         };
         var serialized = JsonConvert.SerializeObject(env);
         var requestBytes = Encoding.UTF8.GetBytes(serialized + "\n");
@@ -241,19 +354,29 @@ public sealed class PluginClient
         }
 
         using var stream = client.GetStream();
-        using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // TASK-CANCEL-HONEST (FC-BUSY-04): once a task's command is sent, tasks/cancel cannot stop Navisworks, so the
+        // command is not tied to the task's cancellation: the connection stays open for the plug-in's real reply.
+        using var requestTimeout = task is null ? CancellationTokenSource.CreateLinkedTokenSource(ct) : new CancellationTokenSource();
         requestTimeout.CancelAfter(wait);
-        Track(() => { _binding.Validate(call); return call; });
+        if (probe is null) Track(() => { _binding.Validate(call); return call; });
+        BeforeWriteForTests?.Invoke();
+        // A task cancelled before this point ends cancelled and nothing is written; after it, the cancel is only noted.
+        if (task is not null && !task.TryMarkDispatched(command, ct))
+            throw new OperationCanceledException("The task was cancelled before its command was sent to Navisworks; nothing was sent.", ct);
         string response;
         try
         {
             await stream.WriteAsync(requestBytes, requestTimeout.Token);
             // Written: a first selection becomes the binding, and this tool call stays pinned to it (§6.4, §6.6).
-            _binding.Commit(call);
-            if (context is { PinnedGeneration: 0 }) context.PinnedGeneration = _binding.Generation;
+            // A verification read binds nothing; the switch completes only once it is answered.
+            if (probe is null)
+            {
+                _binding.Commit(call);
+                if (context is { PinnedGeneration: 0 }) context.PinnedGeneration = _binding.Generation;
+            }
             response = await ReadResponse(stream, _config.MaxResponseBytes, requestTimeout.Token);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested && task is null) { throw; }
         catch (OperationCanceledException)
         {
             throw new NwdGatewayException("TIMEOUT", $"request {command} timed out after {wait} ms; it may already have run, so do not blindly retry writes");
@@ -267,8 +390,16 @@ public sealed class PluginClient
         if (!ResponseSizeGuard.Check(response, _config.MaxResponseBytes, out var tooLarge))
             throw new NwdGatewayException(tooLarge!.Code, tooLarge.Message);
 
-        var result = JsonConvert.DeserializeObject<NwdCommandResult>(response)
+        NwdCommandResult result;
+        try
+        {
+            result = JsonConvert.DeserializeObject<NwdCommandResult>(response, ResponseSerializerSettings)
                      ?? throw new NwdGatewayException("API_ERROR", "unparseable response");
+        }
+        catch (JsonException ex)
+        {
+            throw new NwdGatewayException("API_ERROR", "unparseable response: " + ErrorSanitizer.Sanitize(ex));
+        }
         return (result, call);
     }
 

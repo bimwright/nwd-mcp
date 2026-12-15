@@ -45,6 +45,19 @@ public sealed class DocumentTargetTests
         Assert.Contains("b.nwd", refused.Message);
     }
 
+    // T-23: the next step said nwd_switch_target("pid:<n>", verify=true); the plug-in knows its own pid.
+    [Theory]
+    [InlineData(null, "DOCUMENT_UNCONFIRMED")]
+    [InlineData("a", "DOCUMENT_CHANGED")]
+    public void Refusal_names_the_pid_to_confirm(string? confirmed, string code)
+    {
+        var refused = DocumentTargetPolicy.Check("save_viewpoint", false, Envelope(confirmed), Doc("b"), pid: 4242)!.Value;
+
+        Assert.Equal(code, refused.Code);
+        Assert.Contains("nwd_switch_target(\"pid:4242\", verify=true)", refused.Message);
+        Assert.DoesNotContain("<n>", refused.Message);
+    }
+
     [Fact]
     public void Write_on_the_confirmed_document_runs()
         => Assert.Null(DocumentTargetPolicy.Check("unhide_all", false, Envelope("a"), Doc("a")));
@@ -177,6 +190,21 @@ public sealed class DocumentTargetTests
         var write = plugin.Received.Last();
         Assert.Equal("hide_items", write.Command);
         Assert.Equal(FakePlugin.DocumentId, write.DocumentTarget!.ExpectedDocumentId);
+    }
+
+    // FC-DOC-03, T-25b: the binding object was captured before the document was confirmed, so it said
+    // document_confirmed=false next to a top-level document_confirmed=true.
+    [Fact]
+    public async Task Verify_returns_binding_with_the_confirmed_document()
+    {
+        using var plugin = new FakePlugin(confirmed: false);
+
+        var switched = JObject.Parse(await new MetaTools(plugin.Client).SwitchTarget("pid:" + Environment.ProcessId, verify: true));
+
+        var binding = switched["binding"]!;
+        Assert.True((bool?)binding["document_confirmed"]);
+        Assert.Equal(FakePlugin.DocumentId, (string?)binding["confirmed_document_id"]);
+        Assert.Equal((bool?)switched["document_confirmed"], (bool?)binding["document_confirmed"]);
     }
 
     [Fact]

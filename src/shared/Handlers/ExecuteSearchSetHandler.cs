@@ -13,14 +13,14 @@ public sealed class ExecuteSearchSetHandler : INwdCommand
     public NwdCommandResult Execute(NwdCommandContext ctx, JObject p)
     {
         var meta = new NwdResponseMeta { TargetId = ctx.TargetId, NavisworksYear = ctx.NavisworksYear };
-        if (((bool?)p["read_only_enforced"] ?? false) || ctx.ReadOnly) meta.ReadOnlyEnforced = true;
+        var (select, readOnlyEnforced) = SearchSetSelectPolicy.Decide(p, ctx.ReadOnly);
+        if (readOnlyEnforced) meta.ReadOnlyEnforced = true;
         var doc = NW.Application.ActiveDocument;
         if (doc is null)
             return NwdCommandResult.Fail(System.Guid.Empty, "NO_DOCUMENT", "no active Navisworks document", meta);
         var setId = (string?)p["set_id"];
         if (string.IsNullOrEmpty(setId))
             return NwdCommandResult.Fail(System.Guid.Empty, "INVALID_ARGUMENT", "set_id is required", meta);
-        var select = ((bool?)p["select"] ?? false) && meta.ReadOnlyEnforced != true;
         NW.ModelItemCollection matches;
         try { matches = GetSelectionSetItemsHandler.ResolveNamedSet(doc, setId!); }
         catch (System.Exception ex)

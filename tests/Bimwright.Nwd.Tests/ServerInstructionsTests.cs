@@ -4,8 +4,10 @@ using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Bimwright.Nwd.Server;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -84,7 +86,7 @@ public sealed class ServerInstructionsTests
     [Fact]
     public void EveryToolDescriptionFitsIn4096Chars()
     {
-        Assert.Equal(35, AllTools.Count);
+        Assert.Equal(40, AllTools.Count);
         foreach (var tool in AllTools)
         {
             Assert.False(string.IsNullOrWhiteSpace(tool.Description), $"{tool.Name} has an empty description");
@@ -152,5 +154,56 @@ public sealed class ServerInstructionsTests
         var tool = Assert.Single(AllTools, t => t.Name == toolName);
         Assert.Contains("kept 36 h", tool.Description);
         Assert.DoesNotContain("kept 24 h", tool.Description);
+    }
+
+    // Eager (alwaysLoad) descriptor caps protect clients with shared customization budgets (e.g. Antigravity's
+    // 20,000-token pool where oversized eager tools are evicted largest-first): <= 1,200 UTF-8 bytes per eager
+    // tool (~400 tokens at 3 B/token) and <= 2,800 UTF-8 bytes total per server (~900 tokens for the 3 startup tools).
+    internal const int MaxEagerToolBytes = 1200;
+    internal const int MaxServerEagerBytes = 2800;
+
+    private static int MeasureEagerDescriptorBytes(Tool tool)
+    {
+        var json = JsonSerializer.Serialize(new
+        {
+            name = tool.Name,
+            description = tool.Description,
+            inputSchema = tool.InputSchema
+        }, McpJsonUtilities.DefaultOptions);
+        return Encoding.UTF8.GetByteCount(json);
+    }
+
+    [Fact]
+    public void AlwaysLoadToolsEachFitEagerDescriptorBudget()
+    {
+        var eager = AllTools
+            .Where(t => Program.AlwaysLoadToolNames.Contains(t.Name, StringComparer.Ordinal))
+            .ToList();
+        Assert.Equal(Program.AlwaysLoadToolNames.Length, eager.Count);
+
+        var oversized = new List<string>();
+        foreach (var tool in eager)
+        {
+            var bytes = MeasureEagerDescriptorBytes(tool);
+            if (bytes > MaxEagerToolBytes)
+                oversized.Add($"{tool.Name}={bytes}B (cap {MaxEagerToolBytes}B)");
+            if (tool.Name != "nwd_report_task_result")
+                Assert.True((tool.Description ?? "").Length <= 600,
+                    $"{tool.Name} description is {(tool.Description ?? "").Length} chars (core cap 600).");
+        }
+        Assert.True(oversized.Count == 0, "Eager tools over per-tool byte budget: " + string.Join(", ", oversized));
+    }
+
+    [Fact]
+    public void AlwaysLoadToolsTotalFitsServerEagerBudget()
+    {
+        var eager = AllTools
+            .Where(t => Program.AlwaysLoadToolNames.Contains(t.Name, StringComparer.Ordinal))
+            .ToList();
+        Assert.Equal(Program.AlwaysLoadToolNames.Length, eager.Count);
+
+        var totalBytes = eager.Sum(MeasureEagerDescriptorBytes);
+        Assert.True(totalBytes <= MaxServerEagerBytes,
+            $"Total eager tool descriptors = {totalBytes} UTF-8 bytes, cap is {MaxServerEagerBytes} bytes.");
     }
 }

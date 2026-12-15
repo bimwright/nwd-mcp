@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using Bimwright.Nwd.Shared.Infrastructure;
 using Bimwright.Nwd.Shared.Plugin;
+using Bimwright.Nwd.Shared.Scripting;
 using Bimwright.Nwd.Shared.Security;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Scripting;
@@ -47,12 +48,28 @@ public sealed class SendCodeHandler : INwdCommand
         if (!SendCodeTask.TryReadContract(p["result_contract"], out var contract, out var contractError))
             return NwdCommandResult.Fail(System.Guid.Empty, "INVALID_ARGUMENT", contractError!, meta);
         var dataJson = p["data_json"]?.Type == JTokenType.String ? (string?)p["data_json"] : null;
-        var source = SendCodeTask.BuildSource(code!, dataJson);
+        // Q9: compile_only and resolved_modules come only from a gateway that saw this plug-in's send_code_v2 capability.
+        var compileOnlyToken = p[ScriptProtocol.CompileOnlyKey];
+        if (compileOnlyToken != null && compileOnlyToken.Type is not (JTokenType.Boolean or JTokenType.Null))
+            return NwdCommandResult.Fail(System.Guid.Empty, "INVALID_ARGUMENT", "compile_only must be true or false", meta);
+        var compileOnly = compileOnlyToken?.Type == JTokenType.Boolean && (bool)compileOnlyToken;
+        IReadOnlyList<ScriptModuleRevision> modules;
+        try { modules = ScriptModuleWire.Parse(p[ScriptProtocol.ResolvedModulesKey]); }
+        catch (ScriptContractException ex) { return NwdCommandResult.Fail(System.Guid.Empty, ex.ErrorCode, ex.Message, meta); }
+        var source = modules.Count == 0 ? SendCodeTask.BuildSource(code!, dataJson) : SendCodeModules.Build(modules, code!, dataJson);
 
         ScriptRunner<object> runner;
         var skipped = Array.Empty<SkippedScriptReference>();
         try
         {
+            // A module is a library: a top-level statement would run before every script that uses it.
+            foreach (var module in modules)
+                if (SendCodeModules.ShapeError(module) is { } shape)
+                    return compileOnly
+                        ? CompileOnlyResult(ctx, meta, new JArray(shape), ScriptErrorCodes.CompileFailed + ": " + (string?)shape["message"], modules, contract, skipped)
+                        : ScriptResult(meta, false, "", null, $"{ScriptErrorCodes.CompileFailed}: {shape["source"]} line {shape["line"]}: {shape["message"]}",
+                            contract, completed: false, returned: null, skipped);
+
             var loaded = AppDomain.CurrentDomain.GetAssemblies()
                 .Where(a => !a.IsDynamic && !string.IsNullOrEmpty(a.Location))
                 .Select(a => a.Location)
@@ -65,6 +82,11 @@ public sealed class SendCodeHandler : INwdCommand
 
             var script = CSharpScript.Create<object>(source, options, typeof(Globals));
             var errors = script.Compile(ctx.CancellationToken).Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+            // Q9 9.1: compile_only stops here. The script never runs and the Navisworks UI thread is never called.
+            if (compileOnly)
+                return CompileOnlyResult(ctx, meta, SendCodeModules.Diagnostics(errors),
+                    errors.Length == 0 ? null : SendCodeErrors.Compile(errors.Select(d => d.ToString()).ToArray()) + SkippedNote(skipped),
+                    modules, contract, skipped);
             if (errors.Length > 0)
                 return ScriptResult(meta, false, "", null, SendCodeErrors.Compile(errors.Select(d => d.ToString()).ToArray()) + SkippedNote(skipped),
                     contract, completed: false, returned: null, skipped);
@@ -98,7 +120,7 @@ public sealed class SendCodeHandler : INwdCommand
                 var open = ctx.ReadDocument();
                 meta.DocumentId = open.Id;
                 meta.DocumentTitle = open.Title;
-                refused = DocumentTargetPolicy.Check(Name, IsReadOnly, ctx.DocumentTarget, open);
+                refused = DocumentTargetPolicy.Check(Name, IsReadOnly, ctx.DocumentTarget, open, CommandDispatcher.HostProcessId);
                 if (refused != null) return;
             }
             var doc = NW.Application.ActiveDocument;
@@ -153,6 +175,42 @@ public sealed class SendCodeHandler : INwdCommand
         };
         // task_v1: _task{contract, status, error}; a failed or missing McpTaskResult sets ok=false (rvt/ipt parity).
         SendCodeTask.Apply(data, contract, completed, returned);
+        if (skipped.Length > 0)
+            data["skipped_references"] = new JArray(skipped.Select(s =>
+                new JObject { ["name"] = s.Name, ["reason"] = ErrorSanitizer.Sanitize(s.Reason) }));
+        return NwdCommandResult.Success(System.Guid.Empty, data, meta);
+    }
+
+    /// <summary>
+    /// The compile-only receipt (dwg/rvt/ipt shape): compiled, compile_only, executed=false and diagnostics, plus the
+    /// public declarations of each module (rvt-mcp's module_signatures) and the host that compiled it. The gateway
+    /// saves a module only after such a receipt.
+    /// </summary>
+    private static NwdCommandResult CompileOnlyResult(NwdCommandContext ctx, NwdResponseMeta meta, JArray diagnostics, string? error,
+        IReadOnlyList<ScriptModuleRevision> modules, string contract, SkippedScriptReference[] skipped)
+    {
+        var compiled = error == null;
+        var data = new JObject
+        {
+            ["ok"] = compiled,
+            ["result"] = JValue.CreateNull(),
+            ["stdout"] = "",
+            ["error"] = error,
+            ["compiled"] = compiled,
+            ["compile_only"] = true,
+            ["executed"] = false,
+            ["diagnostics"] = diagnostics,
+            ["compile_host"] = new JObject
+            {
+                ["host_year"] = ctx.NavisworksYear,
+                ["runtime_identity"] = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+                ["process_id"] = CommandDispatcher.HostProcessId
+            }
+        };
+        if (compiled)
+            data["module_signatures"] = new JObject(modules.Select(m => new JProperty(m.Name, new JArray(SendCodeModules.Signatures(m).Cast<object>().ToArray()))));
+        // task_v1: _task.status is not_reported, since nothing ran.
+        SendCodeTask.Apply(data, contract, completed: false, returned: null);
         if (skipped.Length > 0)
             data["skipped_references"] = new JArray(skipped.Select(s =>
                 new JObject { ["name"] = s.Name, ["reason"] = ErrorSanitizer.Sanitize(s.Reason) }));

@@ -34,6 +34,13 @@ updates:
           - "version-update:semver-major"
       # Navisworks API reference packages are pinned per host year (2022..2027).
       - dependency-name: "Speckle.Navisworks.API*"
+      # The plug-ins bind to the Newtonsoft.Json that Navisworks ships (2025: 13.0.3); see the plug-in csproj.
+      - dependency-name: "Newtonsoft.Json"
+      # Roslyn 4.14+ needs System.Collections.Immutable and System.Reflection.Metadata 9.0 (4.13: 8.0).
+      # 2.6.0 was run live on Navisworks with 4.13 only; move up deliberately and run it live again.
+      - dependency-name: "Microsoft.CodeAnalysis.*"
+        versions:
+          - ">= 4.14.0"
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(deps)"

@@ -1,6 +1,6 @@
 using System;
+using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Bimwright.Nwd.Server.Bake;
 using Bimwright.Nwd.Shared.ToolBaker;
@@ -12,8 +12,6 @@ namespace Bimwright.Nwd.Server.Handlers;
 
 public static class AcceptBakeSuggestionHandler
 {
-    private static readonly Regex ToolNamePattern = new Regex("^[a-z][a-z0-9_]{2,63}$", RegexOptions.Compiled);
-
     public static async Task<string> HandleAsync(
         BakeDb db,
         string id,
@@ -25,7 +23,10 @@ public static class AcceptBakeSuggestionHandler
         if (db == null) throw new ArgumentNullException(nameof(db));
         var suggestion = db.GetSuggestion(id);
         if (suggestion == null) return Failure("not_found", "Bake suggestion was not found.");
-        if (string.IsNullOrEmpty(name) || !ToolNamePattern.IsMatch(name)) return Failure("invalid_name", "Tool name must use snake_case and start with a letter.");
+        // Same rule as dismiss: an accepted or archived suggestion already led somewhere and is not baked again.
+        if (suggestion.State != BakeSuggestionStates.Open && suggestion.State != BakeSuggestionStates.Dismissed)
+            return Failure("invalid_state", "Only active or dismissed suggestions can be accepted.");
+        if (!ToolCompiler.IsValidToolName(name)) return Failure("invalid_name", "Tool name must use snake_case, start with a letter, and not be a reserved device name.");
         if (!string.Equals(outputChoice ?? "mcp_only", "mcp_only", StringComparison.Ordinal))
         {
             return Failure("unsupported_output_choice", "V1 baked tools support output_choice=mcp_only.");
@@ -162,7 +163,12 @@ public static class AcceptBakeSuggestionHandler
     private static JObject ParsePayload(string json)
     {
         if (string.IsNullOrWhiteSpace(json)) return new JObject();
-        try { return JObject.Parse(json); }
+        try
+        {
+            using var sr = new StringReader(json);
+            using var reader = new JsonTextReader(sr) { DateParseHandling = DateParseHandling.None };
+            return JObject.Load(reader);
+        }
         catch (JsonException) { return new JObject(); }
     }
 

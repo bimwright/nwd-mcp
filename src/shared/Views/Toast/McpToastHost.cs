@@ -10,6 +10,8 @@ namespace Bimwright.Nwd.Shared.Views.Toast
     public sealed class McpToastHost
     {
         private readonly object _lock = new object();
+        private readonly object _positionSaveLock = new object();
+        private int _positionSaveGeneration;
         private Thread _thread;
         private volatile Dispatcher _dispatcher;
         private volatile McpToastManager _manager;
@@ -18,8 +20,14 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private bool _shutdownRequested;
         private bool _usesDedicatedThread;
         private bool _showBranding;
+        private volatile int _glassOpacity;
+        private volatile string _toastTheme;
         private int _idleSeconds;
         private volatile ToastPositionOptions _positionOptions;
+        private Action<string> _openReport = _ => { };
+        private volatile Action _openSettings;
+
+        /// <summary>Raised on the toast thread after a drag release was saved; the argument is the save result.</summary>
         public event Action<bool> PositionSaved;
         public ToastPositionOptions PositionOptions => _positionOptions;
         private volatile string _instanceIdentity;
@@ -55,6 +63,8 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         {
             _idleSeconds = PluginSettings.LoadToastIdleSeconds();
             _showBranding = PluginSettings.LoadShowBranding();
+            _glassOpacity = PluginSettings.LoadToastOpacity();
+            _toastTheme = PluginSettings.LoadToastTheme();
             _positionOptions = PluginSettings.LoadToastPosition();
             Aggregator = new ActivityAggregator(() => _idleSeconds);
         }
@@ -65,17 +75,71 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             PostToManager(manager => manager.ApplyShowBranding());
         }
 
+        /// <summary>Frosted glass background opacity percentage (70-100, step 2; default 80).</summary>
+        public int GlassOpacity => _glassOpacity;
+
+        public void SetGlassOpacity(int opacityPercent)
+        {
+            _glassOpacity = PreferenceValues.ToastOpacityPercent(opacityPercent);
+            PostToManager(manager => manager.ApplyGlassOpacity());
+        }
+
+        /// <summary>Toast and Reports appearance: "light" (default) or "dark".</summary>
+        public string ToastTheme => _toastTheme;
+
+        public void SetToastTheme(string theme)
+        {
+            _toastTheme = PreferenceValues.ToastTheme(theme);
+            PostToManager(manager => manager.ApplyDarkTheme());
+        }
+
+        private bool ResolveDarkTheme() => PreferenceValues.ResolveToastDark(_toastTheme);
+
         public void SetPositionOptions(ToastPositionOptions options)
         {
-            _positionOptions = options ?? new ToastPositionOptions();
+            lock (_positionSaveLock)
+            {
+                // A pending drag-release save is older than this choice; it must not overwrite it.
+                Interlocked.Increment(ref _positionSaveGeneration);
+                _positionOptions = options ?? new ToastPositionOptions();
+            }
             PostToManager(manager => manager.ApplyPosition());
         }
 
         private void SaveDraggedPosition(ToastPositionOptions options)
         {
             _positionOptions = options;
-            var saved = PluginSettings.SaveToastPosition(options);
-            PositionSaved?.Invoke(saved);
+            var generation = Interlocked.Increment(ref _positionSaveGeneration);
+            // Persist off the WPF dispatcher thread so dropping the card never stalls hover/glass animations.
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                lock (_positionSaveLock)
+                {
+                    if (generation != Volatile.Read(ref _positionSaveGeneration))
+                        return;
+                    RaisePositionSaved(PluginSettings.SaveToastPosition(options));
+                }
+            });
+        }
+
+        /// <summary>Raises <see cref="PositionSaved"/> on the toast dispatcher, as its documentation promises.</summary>
+        private void RaisePositionSaved(bool saved)
+        {
+            var handlers = PositionSaved;
+            if (handlers == null)
+                return;
+            var dispatcher = _dispatcher;
+            if (dispatcher != null && !dispatcher.HasShutdownStarted && !dispatcher.HasShutdownFinished)
+            {
+                try
+                {
+                    if (dispatcher.CheckAccess()) handlers(saved);
+                    else dispatcher.BeginInvoke(new Action(() => PositionSaved?.Invoke(saved)));
+                    return;
+                }
+                catch { }
+            }
+            handlers(saved);
         }
 
         public void SetIdleSeconds(int seconds)
@@ -120,6 +184,18 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         {
             if (provider != null)
                 _frameUsable = provider;
+        }
+
+        /// <summary>A report row of the expanded card opens that report; nothing else on the card opens anything.</summary>
+        internal void SetReportOpenHandler(Action<string> handler)
+        {
+            _openReport = handler ?? (_ => { });
+        }
+
+        /// <summary>The footer gear of the expanded card; null hides it.</summary>
+        internal void SetSettingsOpenHandler(Action handler)
+        {
+            _openSettings = handler;
         }
 
         public void SetHostDispatcher(Dispatcher dispatcher)
@@ -324,11 +400,14 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 () => _frameUsable(),
                 showBranding: () => _showBranding,
                 instanceIdentity: IdentityTitle,
-                onClick: _ => ShowHistory(),
+                onOpenReport: id => _openReport(id),
                 positionOptions: () => _positionOptions,
                 positionChanged: SaveDraggedPosition,
                 isPaused: () => _isPaused?.Invoke() ?? false,
-                setPaused: paused => _setPaused?.Invoke(paused) ?? false);
+                setPaused: paused => _setPaused?.Invoke(paused) ?? false,
+                glassOpacity: () => _glassOpacity,
+                darkTheme: ResolveDarkTheme,
+                onOpenSettings: () => _openSettings?.Invoke());
         }
 
         private void PostToManager(Action<McpToastManager> action)

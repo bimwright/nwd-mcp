@@ -29,20 +29,9 @@ public sealed class FindItemsHandler : INwdCommand
 
         try
         {
-            if (filters is JObject filterObj)
-            {
-                search.SearchConditions.Add(SearchConditionBuilder.BuildCondition(filterObj));
-            }
-            else if (filters is JArray filtersArr)
-            {
-                foreach (var f in filtersArr)
-                {
-                    if (f is JObject obj)
-                    {
-                        search.SearchConditions.Add(SearchConditionBuilder.BuildCondition(obj));
-                    }
-                }
-            }
+            // One object or a non-empty list of objects; anything else would search with no condition.
+            foreach (var filter in SearchFilterValidation.ValidateAll(filters))
+                search.SearchConditions.Add(SearchConditionBuilder.BuildCondition(filter));
         }
         catch (System.ArgumentException ex)
         {
@@ -55,9 +44,10 @@ public sealed class FindItemsHandler : INwdCommand
         var ids = new ModelItemIdMap(doc);
         int count = 0;
         var truncated = false;
+        var capped = false;
         foreach (NW.ModelItem mi in matches)
         {
-            if (count >= maxItems) break;
+            if (count >= maxItems) { capped = true; break; }
             if (ctx.PastDeadline) { truncated = true; break; }
             var id = ids.IdOf(mi);
             if (!string.IsNullOrEmpty(id))
@@ -69,6 +59,7 @@ public sealed class FindItemsHandler : INwdCommand
 
         var data = new JObject { ["item_ids"] = itemIds };
         if (truncated) data["truncated"] = "deadline";
+        else if (capped) data["truncated"] = "max_items";
         return NwdCommandResult.Success(System.Guid.Empty, data, meta);
     }
 }

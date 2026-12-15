@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using Bimwright.Nwd.Shared.Security;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Newtonsoft.Json;
@@ -93,7 +94,12 @@ public sealed class ResponseBudget
         var text = block.Text ?? string.Empty;
         var originalFailure = result.IsError == true || ToolErrorFlag.IsFailure(text);
 
+        var unspilled = text;
         text = ApplySpill(toolName, arguments, text, originalFailure, block);
+        // ApplySpill returns new text only for a spill receipt or a SPILL_FAILED result. A receipt is already the
+        // narrowed answer, so the size hints (narrow the request, use output=file) do not apply; EnsureEnvelopeBudget
+        // keeps it within the budget.
+        var receipt = !ReferenceEquals(text, unspilled);
 
         var decision = ResponseSizePolicy.Evaluate(toolName, text, _limits);
         if (decision.Reject)
@@ -104,7 +110,7 @@ public sealed class ResponseBudget
                 ? CompactedText(toolName, text, decision)
                 : RejectedText(decision);
         }
-        else if (decision.AgentWarning != null)
+        else if (decision.AgentWarning != null && !receipt)
         {
             Console.Error.WriteLine(
                 $"[S4] Oversized response: tool={toolName} bytes={decision.ByteCount} level={decision.Level}");
@@ -158,6 +164,13 @@ public sealed class ResponseBudget
             envelope["tool"] = toolName ?? string.Empty;
             envelope["automatic"] = automatic;
             envelope["original_response_byte_count"] = originalBytes;
+            // The preview may never reach these, and the receipt says not to call again for the full data,
+            // so it has to say itself that the data is cut or missed ids. The not_found list stays in the file.
+            if (data is JObject root)
+            {
+                if (root["truncated"] is JValue truncated) envelope["truncated"] = truncated.DeepClone();
+                if (root["not_found"] is JArray notFound) envelope["not_found_count"] = notFound.Count;
+            }
             if (automatic)
             {
                 envelope["note"] = "Oversized arbitrary output auto-spilled to a local same-machine file. " +
@@ -183,7 +196,7 @@ public sealed class ResponseBudget
                 ["error"] = new JObject
                 {
                     ["code"] = "SPILL_FAILED",
-                    ["message"] = "Failed to write spill file: " + ex.Message
+                    ["message"] = "Failed to write spill file: " + ErrorSanitizer.Sanitize(ex)
                 },
                 ["operation_completed"] = true,
                 ["mutation_applied"] = MutationAppliedToken(toolName),
@@ -250,7 +263,7 @@ public sealed class ResponseBudget
         var trimmed = text.TrimStart();
         if (trimmed.Length == 0 || (trimmed[0] != '{' && trimmed[0] != '['))
             return null;
-        try { return JToken.Parse(text); }
+        try { return RawJson.Parse(text); }
         catch (Newtonsoft.Json.JsonException) { return null; }
     }
 
@@ -258,7 +271,7 @@ public sealed class ResponseBudget
     private static readonly string[] ReceiptFields =
     {
         "ok", "output_mode", "path", "format", "byte_count", "record_count", "tool", "automatic", "original_response_byte_count",
-        "mutation_applied",
+        "mutation_applied", "truncated", "not_found_count",
     };
 
     /// <summary>

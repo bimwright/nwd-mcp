@@ -101,6 +101,22 @@ jobs:
             Where-Object { $_.Name -match '^(Autodesk\.Navisworks\.|AdWindows\.|navisworks\.)' }
           if ($leaked) { $leaked.Name; throw "Autodesk binaries reached the plug-in output." }
 
+  toast-wpf:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    # The real WPF toast, Status window and Reports window in the net48 harness (tests/Bimwright.Nwd.Toast.Tests);
+    # it compiles the shared sources directly, so no Navisworks install or API package is needed.
+    name: toast-wpf
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '8.0.x'
+      - name: WPF toast, Status and Reports windows (net48)
+        run: dotnet run --project tests/Bimwright.Nwd.Toast.Tests -c Release
+
   installer:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -119,7 +135,11 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path artifacts -Force | Out-Null
+          # Windows PowerShell must not inherit PowerShell 7's module path (Get-FileHash would not load).
+          if ('${{ matrix.shell }}' -eq 'powershell') { Remove-Item Env:PSModulePath -ErrorAction SilentlyContinue }
           & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/install.Tests.ps1 -ResultPath artifacts/installer-${{ matrix.shell }}.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/InstallerContract.Tests.ps1 -ResultPath artifacts/installer-contract-${{ matrix.shell }}.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7
         if: always()
@@ -131,7 +151,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, docs-contract, server-tests, plugin-builds, installer]
+    needs: [changes, docs-contract, server-tests, plugin-builds, toast-wpf, installer]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

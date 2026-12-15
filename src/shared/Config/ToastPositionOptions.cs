@@ -6,7 +6,7 @@ namespace Bimwright.Nwd.Shared.Config
     /// <summary>Immutable, host-relative DIP preferences shared across Navisworks years.</summary>
     public sealed class ToastPositionOptions
     {
-        public ToastPositionOptions(bool right = false, bool bottom = false, bool dragEnabled = false,
+        public ToastPositionOptions(bool right = false, bool bottom = false, bool dragEnabled = true,
             double? offsetX = null, double? offsetY = null)
         {
             Right = right;

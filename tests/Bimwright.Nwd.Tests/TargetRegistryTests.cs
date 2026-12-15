@@ -2,7 +2,10 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using Bimwright.Nwd.Shared.Infrastructure;
+using Bimwright.Nwd.Shared.Plugin;
 
 namespace Bimwright.Nwd.Tests;
 
@@ -107,6 +110,59 @@ public sealed class TargetRegistryTests : IDisposable
         var list = new TargetRegistry(_dir).List();
         Assert.Single(list);
         Assert.Equal(2026, list[0].NavisworksYear);
+    }
+
+    [Fact]
+    public async Task Concurrent_readers_and_writer_never_return_false_empty_list()
+    {
+        var pid = AliveProcessId();
+        var descriptor = new TargetDescriptor
+        {
+            SchemaVersion = TargetDescriptor.CurrentSchemaVersion,
+            HostApp = "navisworks",
+            HostYear = 2027,
+            Pid = pid,
+            Transport = "tcp",
+            TargetId = $"navis-2027-{pid}",
+            NavisworksYear = 2027,
+            ProcessId = pid,
+            HostProduct = "Manage",
+            Port = 48500,
+            AuthToken = "concurrent-secret",
+            DocumentTitle = "v0.nwd",
+            LastHeartbeatUtc = DateTimeOffset.UtcNow
+        };
+        Assert.True(TargetDescriptorWriter.Write(_dir, descriptor));
+
+        using var cts = new CancellationTokenSource();
+        var writer = Task.Run(() =>
+        {
+            var seq = 0;
+            while (!cts.IsCancellationRequested)
+            {
+                descriptor.DocumentTitle = $"v{++seq}.nwd";
+                descriptor.LastHeartbeatUtc = DateTimeOffset.UtcNow;
+                TargetDescriptorWriter.Write(_dir, descriptor, requireOwnership: true);
+            }
+        });
+
+        var registry = new TargetRegistry(_dir);
+        var emptyCount = 0;
+        var readers = Enumerable.Range(0, 16).Select(_ => Task.Run(() =>
+        {
+            for (var i = 0; i < 20; i++)
+            {
+                var found = registry.List();
+                if (found.Count != 1 || found[0].ProcessIdNormalized != pid)
+                    Interlocked.Increment(ref emptyCount);
+            }
+        })).ToArray();
+
+        await Task.WhenAll(readers);
+        cts.Cancel();
+        await writer;
+
+        Assert.Equal(0, emptyCount);
     }
 
     private static int AliveProcessId() => System.Diagnostics.Process.GetCurrentProcess().Id;

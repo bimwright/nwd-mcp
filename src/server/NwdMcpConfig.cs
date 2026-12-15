@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -13,7 +14,7 @@ public sealed class NwdMcpConfig
     public bool EnableSendCode { get; set; } = true;
     public bool EnableCallLog { get; set; }
     public bool EnableToolBaker { get; set; } = true;
-    public bool EnableAdaptiveBake { get; set; }
+    public bool EnableAdaptiveBake { get; set; } = true;
     public int TimeoutMs { get; set; } = 30000;
     public int MaxResponseBytes { get; set; } = 10 * 1024 * 1024;
 
@@ -40,6 +41,10 @@ public sealed class NwdMcpConfig
     public string BakeDirectory { get; set; } = Path.Combine(DataDirectory, "baked");
     /// <summary>Saved agent reports (nwd_report_task_result, family contract FC-RPT-04).</summary>
     public string ReportDirectory { get; set; } = Path.Combine(DataDirectory, "reports");
+    /// <summary>Saved send_code modules (owner decision Q9 9.2), one JSON file per module.</summary>
+    public string ModuleDirectory { get; set; } = Path.Combine(DataDirectory, "modules");
+    /// <summary>User-saved MCP skills (owner decision Q9 9.3): skills\&lt;name&gt;\SKILL.md.</summary>
+    public string SkillDirectory { get; set; } = Path.Combine(DataDirectory, "skills");
 
     public static NwdMcpConfig Load(string[] args)
     {
@@ -48,6 +53,8 @@ public sealed class NwdMcpConfig
         ApplyEnv(config);          // middle
         ApplyCli(config, args);    // highest
         config.ValidateResponseLimits();
+        if (config.TimeoutMs < 1)
+            throw new ArgumentException($"timeoutMs must be a positive number of milliseconds (got {config.TimeoutMs}).");
         return config;
     }
 
@@ -70,22 +77,68 @@ public sealed class NwdMcpConfig
     // --- precedence layer 1: JSON file (via --config <path>) ---
     private static void ApplyJson(NwdMcpConfig c, string[] args)
     {
-        var path = ValueAfter(args, "--config");
-        if (path is null || !File.Exists(path)) return;
+        var path = ConfigPath(args);
+        if (path is null) return;
+        if (!File.Exists(path)) throw new ArgumentException($"--config file '{path}' does not exist.");
         var o = JObject.Parse(File.ReadAllText(path));
-        if (o["readOnly"] is { } ro) c.ReadOnly = ro.Value<bool>();
-        if (o["enableSendCode"] is { } sc) c.EnableSendCode = sc.Value<bool>();
-        if (o["enableCallLog"] is { } cl) c.EnableCallLog = cl.Value<bool>();
-        if (o["enableToolBaker"] is { } tb) c.EnableToolBaker = tb.Value<bool>();
-        if (o["timeoutMs"] is { } tm) c.TimeoutMs = tm.Value<int>();
-        if (o["maxResponseBytes"] is { } mb) c.MaxResponseBytes = mb.Value<int>();
-        if (o["enableResponseGuard"] is { } rg) c.EnableResponseGuard = rg.Value<bool>();
-        if (o["responseWarnBytes"] is { } rw) c.ResponseWarnBytes = rw.Value<int>();
-        if (o["responseStrongWarnBytes"] is { } rs) c.ResponseStrongWarnBytes = rs.Value<int>();
-        if (o["responseBudgetBytes"] is { } rb) c.ResponseBudgetBytes = rb.Value<int>();
+        foreach (var property in o.Properties())
+            if (!JsonKeys.Contains(property.Name, StringComparer.Ordinal))
+                throw new ArgumentException(UnknownJsonKey(property.Name));
+        if (o["readOnly"] is { } ro) c.ReadOnly = JsonBool("readOnly", ro);
+        if (o["enableSendCode"] is { } sc) c.EnableSendCode = JsonBool("enableSendCode", sc);
+        if (o["enableCallLog"] is { } cl) c.EnableCallLog = JsonBool("enableCallLog", cl);
+        if (o["enableToolBaker"] is { } tb) c.EnableToolBaker = JsonBool("enableToolBaker", tb);
+        if (o["enableAdaptiveBake"] is { } ab) c.EnableAdaptiveBake = JsonBool("enableAdaptiveBake", ab);
+        if (o["timeoutMs"] is { } tm) c.TimeoutMs = JsonInt("timeoutMs", tm);
+        if (o["maxResponseBytes"] is { } mb) c.MaxResponseBytes = JsonInt("maxResponseBytes", mb);
+        if (o["enableResponseGuard"] is { } rg) c.EnableResponseGuard = JsonBool("enableResponseGuard", rg);
+        if (o["responseWarnBytes"] is { } rw) c.ResponseWarnBytes = JsonInt("responseWarnBytes", rw);
+        if (o["responseStrongWarnBytes"] is { } rs) c.ResponseStrongWarnBytes = JsonInt("responseStrongWarnBytes", rs);
+        if (o["responseBudgetBytes"] is { } rb) c.ResponseBudgetBytes = JsonInt("responseBudgetBytes", rb);
         if (o["spillRetentionHours"] is { } sr) c.SpillRetentionHours = NormalizeSpillRetentionHours(sr.ToString());
-        if (o["target"] is { } tg) c.TargetId = tg.Value<string>();
-        if (o["toolsets"] is JArray arr) c.Toolsets = arr.Select(x => x.Value<string>()!).ToList();
+        if (o["target"] is { } tg) c.TargetId = tg is JContainer
+            ? throw new ArgumentException($"config key 'target' must be a string (got {tg.ToString(Formatting.None)}).")
+            : tg.Value<string>();
+        if (o["toolsets"] is { } ts) c.Toolsets = KnownToolsetList("config key 'toolsets'", JsonStrings("toolsets", ts));
+    }
+
+    private static readonly string[] JsonKeys =
+    {
+        "readOnly", "enableSendCode", "enableCallLog", "enableToolBaker", "enableAdaptiveBake", "timeoutMs",
+        "maxResponseBytes", "enableResponseGuard", "responseWarnBytes", "responseStrongWarnBytes", "responseBudgetBytes",
+        "spillRetentionHours", "target", "toolsets",
+    };
+
+    private static string UnknownJsonKey(string key)
+    {
+        var near = JsonKeys.FirstOrDefault(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+        return near is not null
+            ? $"unknown config key '{key}' (did you mean '{near}'?)."
+            : $"unknown config key '{key}'. Keys are {string.Join(", ", JsonKeys)}.";
+    }
+
+    // A JSON boolean, or a string "true"/"false".
+    private static bool JsonBool(string key, JToken token)
+    {
+        if (token.Type == JTokenType.Boolean) return token.Value<bool>();
+        if (token.Type == JTokenType.String && bool.TryParse(token.Value<string>(), out var b)) return b;
+        throw new ArgumentException($"config key '{key}' must be true or false (got {token.ToString(Formatting.None)}).");
+    }
+
+    // A JSON integer, or a string that holds one, within the range of int.
+    private static int JsonInt(string key, JToken token)
+    {
+        if (token.Type is JTokenType.Integer or JTokenType.String
+            && int.TryParse(token.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+            return value;
+        throw new ArgumentException($"config key '{key}' must be an integer (got {token.ToString(Formatting.None)}).");
+    }
+
+    private static List<string> JsonStrings(string key, JToken token)
+    {
+        if (token is JArray array && array.All(x => x.Type == JTokenType.String))
+            return array.Select(x => x.Value<string>()!).ToList();
+        throw new ArgumentException($"config key '{key}' must be an array of strings (got {token.ToString(Formatting.None)}).");
     }
 
     // --- precedence layer 2: environment variables ---
@@ -107,7 +160,7 @@ public sealed class NwdMcpConfig
         var tg = Environment.GetEnvironmentVariable("BIMWRIGHT_NWD_TARGET");
         if (!string.IsNullOrWhiteSpace(tg)) c.TargetId = tg;
         var ts = Environment.GetEnvironmentVariable("BIMWRIGHT_NWD_TOOLSETS");
-        if (!string.IsNullOrWhiteSpace(ts)) c.Toolsets = SplitCsv(ts);
+        if (!string.IsNullOrWhiteSpace(ts)) c.Toolsets = KnownToolsetList("BIMWRIGHT_NWD_TOOLSETS", SplitCsv(ts));
     }
 
     // --- precedence layer 3: CLI flags (highest) ---
@@ -122,42 +175,133 @@ public sealed class NwdMcpConfig
                 case "--disable-send-code":    c.EnableSendCode = false; break;
                 case "--enable-call-log":      c.EnableCallLog = true; break;
                 case "--disable-call-log":     c.EnableCallLog = false; break;
-                case "--disable-toolbaker":    c.EnableToolBaker = false; break;
-                case "--enable-adaptive-bake": c.EnableAdaptiveBake = true; break;
-                case "--toolsets":             c.Toolsets = SplitCsv(Next(args, ref i)); break;
-                case "--target":               c.TargetId = Next(args, ref i); break;
-                case "--timeout-ms":           if (int.TryParse(Next(args, ref i), out var t)) c.TimeoutMs = t; break;
-                case "--max-response-bytes":   if (int.TryParse(Next(args, ref i), out var m)) c.MaxResponseBytes = m; break;
+                case "--disable-toolbaker":     c.EnableToolBaker = false; break;
+                case "--enable-adaptive-bake":  c.EnableAdaptiveBake = true; break;
+                case "--disable-adaptive-bake": c.EnableAdaptiveBake = false; break;
+                case "--config":               RequireValue(args, ref i); break;   // applied first, in ApplyJson
+                case "--toolsets":             c.Toolsets = KnownToolsetList("--toolsets", SplitCsv(RequireValue(args, ref i))); break;
+                case "--target":               c.TargetId = RequireValue(args, ref i); break;
+                case "--timeout-ms":           c.TimeoutMs = RequireInt(args, ref i); break;
+                case "--max-response-bytes":   c.MaxResponseBytes = RequireInt(args, ref i); break;
                 case "--enable-response-guard":  c.EnableResponseGuard = true; break;
                 case "--disable-response-guard": c.EnableResponseGuard = false; break;
-                case "--response-warn-bytes":        if (int.TryParse(Next(args, ref i), out var rw)) c.ResponseWarnBytes = rw; break;
-                case "--response-strong-warn-bytes": if (int.TryParse(Next(args, ref i), out var rs)) c.ResponseStrongWarnBytes = rs; break;
-                case "--response-budget-bytes":      if (int.TryParse(Next(args, ref i), out var rb)) c.ResponseBudgetBytes = rb; break;
-                case "--spill-retention-hours":      c.SpillRetentionHours = NormalizeSpillRetentionHours(Next(args, ref i)); break;
+                case "--response-warn-bytes":        c.ResponseWarnBytes = RequireInt(args, ref i); break;
+                case "--response-strong-warn-bytes": c.ResponseStrongWarnBytes = RequireInt(args, ref i); break;
+                case "--response-budget-bytes":      c.ResponseBudgetBytes = RequireInt(args, ref i); break;
+                case "--spill-retention-hours":      c.SpillRetentionHours = NormalizeSpillRetentionHours(RequireValue(args, ref i)); break;
+                case "--help": case "-h": break;   // handled by Program before any configuration is read
+                default:
+                    if (args[i].StartsWith("-", StringComparison.Ordinal))
+                        throw new ArgumentException(UnknownOption(args[i]));
+                    // A token no option took, such as "false" after --enable-send-code, which takes no value.
+                    throw new ArgumentException(
+                        $"unexpected argument '{args[i]}'. Only --read-only takes true or false; run nwd-mcp --help for the list of options.");
             }
         }
+    }
+
+    /// <summary>Every command-line option and its value placeholder (null: no value). --help lists these.</summary>
+    internal static readonly (string Flag, string? Value)[] KnownOptions =
+    {
+        ("--config", "<path>"), ("--read-only", "[true|false]"), ("--toolsets", "<csv>"), ("--target", "<selector>"),
+        ("--enable-send-code", null), ("--disable-send-code", null), ("--enable-call-log", null), ("--disable-call-log", null),
+        ("--disable-toolbaker", null), ("--enable-adaptive-bake", null), ("--disable-adaptive-bake", null),
+        ("--timeout-ms", "<n>"), ("--max-response-bytes", "<n>"), ("--enable-response-guard", null), ("--disable-response-guard", null),
+        ("--response-warn-bytes", "<n>"), ("--response-strong-warn-bytes", "<n>"), ("--response-budget-bytes", "<n>"),
+        ("--spill-retention-hours", "<n>"), ("--help", null),
+    };
+
+    internal static bool WantsHelp(string[] args) => args.Any(a => a is "--help" or "-h");
+
+    internal static string Usage(string version)
+    {
+        var lines = new List<string>
+        {
+            $"nwd-mcp {version} - MCP gateway (stdio) for Autodesk Navisworks Manage 2022-2027.",
+            "Usage: nwd-mcp [options]   (a value goes in the next argument: --flag value)",
+            "Options:",
+        };
+        lines.AddRange(KnownOptions.Select(o => "  " + o.Flag + (o.Value is null ? "" : " " + o.Value)));
+        lines.Add("Precedence: options > BIMWRIGHT_NWD_* environment variables > --config file.");
+        lines.Add("Details: https://github.com/bimwright/nwd-mcp/blob/master/docs/configuration.md");
+        return string.Join(Environment.NewLine, lines) + Environment.NewLine;
+    }
+
+    private static string UnknownOption(string token)
+    {
+        var known = KnownOptions.FirstOrDefault(o => Loose(o.Flag) == Loose(token)).Flag;
+        if (known is null) return $"unknown option '{token}'. Run nwd-mcp --help for the list of options.";
+        return token.Contains('=')
+            ? $"unknown option '{token}'. Use '{known}' (a value goes in the next argument: --flag value)."
+            : $"unknown option '{token}' (did you mean '{known}'?).";
+
+        // Compare without leading dashes, case, "=value", '-' and '_'.
+        static string Loose(string flag)
+        {
+            var name = flag.Split('=')[0].TrimStart('-');
+            return name.Replace("-", "").Replace("_", "").ToLowerInvariant();
+        }
+    }
+
+    // D5(b): a list with no known toolset started a gateway with no tools. Unknown names next to a known one are
+    // still dropped by ToolsetFilter, as in the other gateways.
+    private static List<string> KnownToolsetList(string source, List<string> names)
+    {
+        if (names.Any(n => string.Equals(n, "all", StringComparison.OrdinalIgnoreCase)
+                || ToolsetFilter.KnownToolsets.Contains(n, StringComparer.OrdinalIgnoreCase)))
+            return names;
+        throw new ArgumentException($"{source} '{string.Join(",", names)}' names no known toolset. " +
+            $"Known: all, {string.Join(", ", ToolsetFilter.KnownToolsets)}.");
     }
 
     private static List<string> SplitCsv(string s) =>
         s.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
-    private static string? ValueAfter(string[] a, string flag)
+    private static string? ConfigPath(string[] a)
     {
-        var i = Array.IndexOf(a, flag);
-        return (i >= 0 && i + 1 < a.Length) ? a[i + 1] : null;
+        var i = Array.IndexOf(a, "--config");
+        return i < 0 ? null : RequireValue(a, ref i);
     }
-    private static string Next(string[] a, ref int i) => (i + 1 < a.Length) ? a[++i] : "";
+
+    /// <summary>The value after the flag at <paramref name="i"/>. A missing value, or a next token that is
+    /// itself a flag (starts with "--"), is an error rather than a silently swallowed flag.</summary>
+    private static string RequireValue(string[] a, ref int i)
+    {
+        if (i + 1 >= a.Length || a[i + 1].StartsWith("--", StringComparison.Ordinal))
+            throw new ArgumentException($"{a[i]} requires a value.");
+        return a[++i];
+    }
+
+    private static int RequireInt(string[] a, ref int i)
+    {
+        var flag = a[i];
+        var text = RequireValue(a, ref i);
+        if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+            throw new ArgumentException($"{flag} requires an integer (got '{text}').");
+        return value;
+    }
     private static bool NextBool(string[] a, ref int i, bool bareValue)
     {
         if (i + 1 < a.Length && bool.TryParse(a[i + 1], out var b)) { i++; return b; }
         return bareValue;
     }
+    // Empty means unset. Any value other than these is an error, not a silent false.
     private static bool? Bool(string name)
     {
         var v = Environment.GetEnvironmentVariable(name);
         if (string.IsNullOrWhiteSpace(v)) return null;
-        return v.Trim().ToLowerInvariant() is "1" or "true" or "yes" or "on";
+        return v.Trim().ToLowerInvariant() switch
+        {
+            "1" or "true" or "yes" or "on" => true,
+            "0" or "false" or "no" or "off" => false,
+            _ => throw new ArgumentException($"{name} must be 1/true/yes/on or 0/false/no/off (got '{v}')."),
+        };
     }
     private static int? Int(string name)
-        => int.TryParse(Environment.GetEnvironmentVariable(name), out var v) ? v : null;
+    {
+        var v = Environment.GetEnvironmentVariable(name);
+        if (string.IsNullOrWhiteSpace(v)) return null;
+        if (int.TryParse(v.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)) return value;
+        throw new ArgumentException($"{name} must be an integer (got '{v}').");
+    }
 }

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Collections.Generic;
 using Newtonsoft.Json;
 using Bimwright.Nwd.Shared.Logging;
+using Bimwright.Nwd.Shared.Security;
 
 namespace Bimwright.Nwd.Shared.Infrastructure;
 
@@ -15,6 +16,7 @@ namespace Bimwright.Nwd.Shared.Infrastructure;
 public sealed class TargetRegistry
 {
     private static readonly TimeSpan StartTolerance = TimeSpan.FromSeconds(1);
+    private const int LockTimeoutMs = 2000;
     private readonly string _dir;
     private readonly Func<int, ProcessProbe> _probe;
 
@@ -24,18 +26,41 @@ public sealed class TargetRegistry
     public TargetRegistry(string directory, Func<int, ProcessProbe>? probe)
     { _dir = directory; _probe = probe ?? ProcessProbe.Read; }
 
+    /// <summary>
+    /// Reads descriptor JSON snapshots under the registry mutex (serializing against File.Replace visibility gaps
+    /// on Windows NTFS), then releases the mutex before probing OS processes. Only proven-dead descriptors
+    /// re-acquire the mutex to delete.
+    /// </summary>
     public IReadOnlyList<TargetDescriptor> List()
     {
-        try { return BoundedLogFile.WithLock(LockPath(_dir), ListUnderLock, 250); }
+        List<(string File, TargetDescriptor Descriptor)> candidates;
+        try { candidates = BoundedLogFile.WithLock(LockPath(_dir), SnapshotUnderLock, LockTimeoutMs); }
         catch (TimeoutException) { return Array.Empty<TargetDescriptor>(); }
+
+        var live = new List<TargetDescriptor>(candidates.Count);
+        foreach (var (file, d) in candidates)
+        {
+            var pid = d.ProcessIdNormalized;
+            var process = _probe(pid);
+            if (process.State == ProcessState.Gone || (process.StartUtc is { } observed && d.ProcessStartUtc is { } recorded
+                && (observed - recorded.ToUniversalTime()).Duration() > StartTolerance))
+            {
+                TryDeleteProvenDead(_dir, file, d.AuthToken!);
+                continue;
+            }
+            d.ObservedStartUtc = process.StartUtc;
+            d.IdentityVerified = process.StartUtc != null && d.ProcessStartUtc != null;
+            live.Add(d);
+        }
+        return Sort(live);
     }
 
     internal static string LockPath(string directory) => Path.Combine(directory, ".target-registry");
 
-    private IReadOnlyList<TargetDescriptor> ListUnderLock()
+    private List<(string File, TargetDescriptor Descriptor)> SnapshotUnderLock()
     {
-        if (!Directory.Exists(_dir)) return Array.Empty<TargetDescriptor>();
-        var live = new List<TargetDescriptor>();
+        var candidates = new List<(string File, TargetDescriptor Descriptor)>();
+        if (!Directory.Exists(_dir)) return candidates;
         foreach (var file in Directory.EnumerateFiles(_dir, "*.json"))
         {
             TargetDescriptor? d;
@@ -52,19 +77,9 @@ public sealed class TargetRegistry
             if (d.Year is < 2022 or > 2027) continue;
             var pid = d.ProcessIdNormalized;
             if (pid <= 0 || string.IsNullOrEmpty(d.AuthToken) || d.Port <= 0) continue;
-
-            var process = _probe(pid);
-            if (process.State == ProcessState.Gone || (process.StartUtc is { } observed && d.ProcessStartUtc is { } recorded
-                && (observed - recorded.ToUniversalTime()).Duration() > StartTolerance))
-            {
-                TryDeleteProvenDead(file, d.AuthToken);
-                continue;
-            }
-            d.ObservedStartUtc = process.StartUtc;
-            d.IdentityVerified = process.StartUtc != null && d.ProcessStartUtc != null;
-            live.Add(d);
+            candidates.Add((file, d));
         }
-        return Sort(live);
+        return candidates;
     }
 
     /// <summary>BW-TARGET-001 §6.3: newest year, then newest process start (missing last), then highest PID.</summary>
@@ -80,15 +95,23 @@ public sealed class TargetRegistry
         => string.Equals(d.HostApp, "navisworks", StringComparison.OrdinalIgnoreCase)
             || (d.HostApp == null && string.Equals(d.HostProduct, "Manage", StringComparison.OrdinalIgnoreCase));
 
-    private static void TryDeleteProvenDead(string file, string authToken)
+    private static void TryDeleteProvenDead(string dir, string file, string authToken)
     {
         try
         {
-            // Re-read under the registry lock: a restarted host may already have replaced it.
-            using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (var reader = new StreamReader(stream))
-                if (JsonConvert.DeserializeObject<TargetDescriptor>(reader.ReadToEnd())?.AuthToken != authToken) return;
-            File.Delete(file);
+            BoundedLogFile.WithLock(LockPath(dir), () =>
+            {
+                if (!File.Exists(file)) return true;
+                // Re-read under the registry lock: a restarted host may already have replaced it.
+                using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var reader = new StreamReader(stream))
+                {
+                    var current = JsonConvert.DeserializeObject<TargetDescriptor>(reader.ReadToEnd())?.AuthToken;
+                    if (!TokenComparison.FixedTimeEquals(current, authToken)) return true;
+                }
+                File.Delete(file);
+                return true;
+            }, LockTimeoutMs);
         }
         catch { }
     }

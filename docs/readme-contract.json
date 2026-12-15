@@ -51,9 +51,9 @@
     "ipt-mcp",
     "bim-wiki"
   ],
-  "expectedTotalTools": 35,
-  "expectedDefaultTools": 35,
-  "expectedReadOnlyAllTools": 25,
+  "expectedTotalTools": 40,
+  "expectedDefaultTools": 40,
+  "expectedReadOnlyAllTools": 26,
   "serverCsproj": "src/server/Bimwright.Nwd.Server.csproj",
   "serverJson": "server.json",
   "serverInstructionsFile": "src/server/ServerInstructions.cs",

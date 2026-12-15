@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using Bimwright.Nwd.Shared.Config;
 using Bimwright.Nwd.Shared.Localization;
 using Bimwright.Nwd.Shared.Views.Toast;
@@ -7,7 +8,8 @@ using Bimwright.Nwd.Shared.Views.Toast;
 namespace Bimwright.Nwd.Shared.Plugin;
 
 /// <summary>
-/// Status/preferences window. Toast, pause, branding and position apply immediately. Idle needs Apply.
+/// Status/preferences window. Toast, pause, branding, appearance and position apply immediately; glass opacity
+/// previews while the slider moves and saves on release. Idle needs Apply.
 /// </summary>
 internal sealed class NwdToastStatusWindow : Window
 {
@@ -17,6 +19,10 @@ internal sealed class NwdToastStatusWindow : Window
     private readonly System.Action _pauseChangedHandler;
     private readonly CheckBox _showBranding;
     private readonly CheckBox _recordCalls;
+    private readonly ComboBox _theme;
+    private readonly Slider _opacity;
+    private readonly TextBlock _opacityValue;
+    private readonly TextBlock _appearanceError;
     private readonly ComboBox _idle;
     private readonly TextBlock _idleError;
     private readonly ComboBox _horizontal;
@@ -26,6 +32,7 @@ internal sealed class NwdToastStatusWindow : Window
     private readonly TextBlock _positionError;
     private readonly Button _apply;
     private int _savedIdle;
+    private int _savedOpacity;
     private bool _ready;
 
     public NwdToastStatusWindow()
@@ -48,6 +55,26 @@ internal sealed class NwdToastStatusWindow : Window
         _pausedError.Visibility = Visibility.Collapsed;
         _showBranding = new CheckBox { Content = L.T("settings.toast.brand"), Margin = new Thickness(0, 8, 0, 4) };
         _recordCalls = new CheckBox { Content = L.T("settings.record"), Margin = new Thickness(0, 8, 0, 4) };
+        // Q11-Toast: Light (default) or Dark, for the toast and the Reports window; no "auto".
+        _theme = new ComboBox { Margin = new Thickness(0, 4, 0, 4), IsEditable = false };
+        _theme.Items.Add(new ComboBoxItem { Content = L.T("settings.toast.theme.light"), Tag = PreferenceValues.ToastThemeLight });
+        _theme.Items.Add(new ComboBoxItem { Content = L.T("settings.toast.theme.dark"), Tag = PreferenceValues.ToastThemeDark });
+        _savedOpacity = PreferenceValues.ToastOpacityPercent(NwdActivityToast.GlassOpacity);
+        _opacity = new Slider
+        {
+            Minimum = PreferenceValues.MinToastOpacityPercent,
+            Maximum = PreferenceValues.MaxToastOpacityPercent,
+            TickFrequency = PreferenceValues.ToastOpacityStepPercent,
+            SmallChange = PreferenceValues.ToastOpacityStepPercent,
+            LargeChange = 10,
+            IsSnapToTickEnabled = true,
+            Value = _savedOpacity,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _opacityValue = new TextBlock { Width = 44, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        _appearanceError = Help(L.T("toast.status.saveFailed"));
+        _appearanceError.Foreground = System.Windows.Media.Brushes.Firebrick;
+        _appearanceError.Visibility = Visibility.Collapsed;
         _idle = new ComboBox { Margin = new Thickness(0, 4, 0, 8), IsEditable = false };
         _idleError = Help(string.Empty);
         _idleError.Foreground = System.Windows.Media.Brushes.Firebrick;
@@ -84,16 +111,33 @@ internal sealed class NwdToastStatusWindow : Window
 
         var root = new StackPanel { Margin = new Thickness(16) };
         root.Children.Add(_toastEnabled);
-        var history = new Button { Content = "History", HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(0, 4, 0, 4) };
+        var history = new Button { Content = "History", HorizontalAlignment = HorizontalAlignment.Left };
         history.Click += (_, _) => NwdActivityToast.ShowHistoryWindow();
-        root.Children.Add(history);
+        // The agent reports the server saved, read-only (the toast's report rows open the same window).
+        var reports = new Button { Content = L.T("settings.reports"), HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(8, 0, 0, 0) };
+        reports.Click += (_, _) => NwdActivityToast.ShowReportsWindow();
+        var windows = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 4) };
+        windows.Children.Add(history);
+        windows.Children.Add(reports);
+        root.Children.Add(windows);
         root.Children.Add(Help(L.T("settings.toast.enabled.help")));
         root.Children.Add(_paused);
         root.Children.Add(Help(L.T("settings.toast.snooze.help")));
         root.Children.Add(_pausedError);
         root.Children.Add(_showBranding);
         root.Children.Add(Help(L.T("settings.toast.brand.help")));
+        root.Children.Add(new TextBlock { Text = L.T("settings.toast.theme"), Margin = new Thickness(0, 8, 0, 0) });
+        root.Children.Add(_theme);
+        root.Children.Add(Help(L.T("settings.toast.theme.help")));
+        root.Children.Add(new TextBlock { Text = L.T("settings.toast.opacity"), Margin = new Thickness(0, 8, 0, 0) });
+        var opacityRow = new DockPanel { Margin = new Thickness(0, 4, 0, 4), LastChildFill = true };
+        DockPanel.SetDock(_opacityValue, Dock.Right);
+        opacityRow.Children.Add(_opacityValue);
+        opacityRow.Children.Add(_opacity);
+        root.Children.Add(opacityRow);
+        root.Children.Add(Help(L.T("settings.toast.opacity.help")));
+        root.Children.Add(_appearanceError);
         root.Children.Add(_recordCalls);
         root.Children.Add(Help(L.T("settings.record.help")));
         root.Children.Add(new TextBlock { Text = L.T("settings.toast.idle"), Margin = new Thickness(0, 8, 0, 0) });
@@ -121,6 +165,8 @@ internal sealed class NwdToastStatusWindow : Window
         _toastEnabled.IsChecked = NwdActivityToast.Enabled;
         _showBranding.IsChecked = NwdActivityToast.ShowBranding;
         _recordCalls.IsChecked = NwdActivityToast.RecordCalls;
+        _theme.SelectedIndex = PreferenceValues.ResolveToastDark(NwdActivityToast.ToastTheme) ? 1 : 0;
+        SyncOpacityValue();
         SyncBrandEnabled();
         SyncPaused();
         SyncPosition(true);
@@ -144,6 +190,14 @@ internal sealed class NwdToastStatusWindow : Window
         _showBranding.Unchecked += (_, _) => OnBrandToggled();
         _recordCalls.Checked += (_, _) => OnRecordToggled();
         _recordCalls.Unchecked += (_, _) => OnRecordToggled();
+        _theme.SelectionChanged += (_, _) => OnThemeChanged();
+        _opacity.ValueChanged += (_, _) => OnOpacityChanged();
+        // Saved on release, like rvt-mcp: end of a thumb drag, a click on the track, a key, leaving the slider, closing.
+        _opacity.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) => CommitOpacity()));
+        _opacity.PreviewMouseLeftButtonUp += (_, _) => CommitOpacity();
+        _opacity.KeyUp += (_, _) => CommitOpacity();
+        _opacity.LostKeyboardFocus += (_, _) => CommitOpacity();
+        Closed += (_, _) => CommitOpacity();
         _idle.SelectionChanged += (_, _) => SyncApply();
         _horizontal.SelectionChanged += (_, _) => OnCornerChanged();
         _vertical.SelectionChanged += (_, _) => OnCornerChanged();
@@ -246,6 +300,39 @@ internal sealed class NwdToastStatusWindow : Window
         if (!_ready || !_showBranding.IsEnabled)
             return;
         NwdActivityToast.ApplyBranding(_showBranding.IsChecked == true);
+    }
+
+    private void OnThemeChanged()
+    {
+        if (!_ready || _theme.SelectedItem is not ComboBoxItem { Tag: string theme })
+            return;
+        var saved = PluginSettings.SaveToastTheme(theme);
+        NwdActivityToast.SetToastTheme(theme);
+        _appearanceError.Visibility = saved ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private int SelectedOpacity() => PreferenceValues.ToastOpacityPercent((int)System.Math.Round(_opacity.Value));
+
+    private void SyncOpacityValue() => _opacityValue.Text = SelectedOpacity() + "%";
+
+    /// <summary>Live preview on the card while the slider moves; nothing is saved yet.</summary>
+    private void OnOpacityChanged()
+    {
+        SyncOpacityValue();
+        if (!_ready)
+            return;
+        NwdActivityToast.SetGlassOpacity(SelectedOpacity());
+    }
+
+    private void CommitOpacity()
+    {
+        var opacity = SelectedOpacity();
+        if (!_ready || opacity == _savedOpacity)
+            return;
+        var saved = PluginSettings.SaveToastOpacity(opacity);
+        if (saved)
+            _savedOpacity = opacity;
+        _appearanceError.Visibility = saved ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OnRecordToggled()
