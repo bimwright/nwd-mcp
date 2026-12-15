@@ -14,6 +14,7 @@ using Bimwright.Nwd.Shared.Reports;
 using Bimwright.Nwd.Shared.Reports.Model;
 using Bimwright.Nwd.Shared.Reports.Presentation;
 using Bimwright.Nwd.Shared.Reports.Storage;
+using Bimwright.Nwd.Shared.Security;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Xunit;
@@ -115,6 +116,26 @@ namespace Bimwright.Nwd.Tests
             Assert.Null(docs[0]["path"]);
             Assert.Equal("Site", docs[1].Value<string>("match_name"));
             Assert.Contains(@"\[REDACTED\](x)", root["report"].Value<string>("body"));
+        }
+
+        // RC-SHR-03: ReportShareFile delegates to SecretMasker.MaskStructured, sharing prefixed-token parity with SecretMasker.Mask without mangling PascalCase identifiers.
+        [Theory]
+        [InlineData("sk-live1234567890abcdef", "sk-live1234567890")]
+        [InlineData("AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNN7EXAMPLE")]
+        [InlineData("ASIAIOSFODNN7EXAMPLE", "ASIAIOSFODNN7EXAMPLE")]
+        [InlineData("ghp_12345678901234567890abcd", "ghp_1234567890")]
+        [InlineData("github_pat_12345678901234567890abcd", "github_pat_1234567890")]
+        [InlineData("-----BEGIN RSA PRIVATE KEY-----", "BEGIN RSA PRIVATE KEY")]
+        [InlineData("\"auth_token\": \"sessionSecret999\"", "sessionSecret999")]
+        [InlineData("Authorization: Bearer tok_1234567890", "tok_1234567890")]
+        public void MaskSecretText_shares_structured_credential_coverage_with_SecretMasker(string sample, string rawFragment)
+        {
+            var masked = ReportShareFile.MaskSecretText(sample + " ComponentOccurrencesEnumerator");
+            Assert.Equal(SecretMasker.MaskStructured(sample + " ComponentOccurrencesEnumerator"), masked);
+            Assert.DoesNotContain(rawFragment, masked, StringComparison.Ordinal);
+            Assert.Contains("ComponentOccurrencesEnumerator", masked, StringComparison.Ordinal);
+            if (!sample.StartsWith("Authorization:", StringComparison.Ordinal))
+                Assert.DoesNotContain(rawFragment, SecretMasker.Mask(sample), StringComparison.Ordinal);
         }
 
         // RC-SHR-03, RC-MAT-03: Navisworks empty-title fallback path in calls[].document_title never leaks directories and still matches by filename.

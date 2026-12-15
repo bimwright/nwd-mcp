@@ -289,6 +289,12 @@ internal static class ReportsWindowTests
             var over = NewDragEventArgs(DragDrop.PreviewDragOverEvent, wide.Body, new[] { exportedPath });
             wide.Body.RaiseEvent(over);
             Check(over.Handled && over.Effects == DragDropEffects.Copy, "PreviewDragOver over ReportBodyView must accept FileDrop.");
+            var textPreview = NewDataDragEventArgs(DragDrop.PreviewDragOverEvent, wide.Body, new DataObject(DataFormats.UnicodeText, "note"));
+            wide.Body.RaiseEvent(textPreview);
+            Check(!textPreview.Handled, "PreviewDragOver must leave non-file drags unhandled for child controls.");
+            var textBubble = NewDataDragEventArgs(DragDrop.DragOverEvent, wide.Body, new DataObject(DataFormats.UnicodeText, "note"));
+            wide.Body.RaiseEvent(textBubble);
+            Check(textBubble.Handled && textBubble.Effects == DragDropEffects.None, "Bubbling DragOver must reject unhandled non-file drags.");
             var drop = NewDragEventArgs(DragDrop.PreviewDropEvent, wide.Body, new[] { exportedPath });
             wide.Body.RaiseEvent(drop);
             Check(drop.Handled, "PreviewDrop over ReportBodyView must handle FileDrop.");
@@ -349,13 +355,16 @@ internal static class ReportsWindowTests
         Console.WriteLine("PASS: Reports Share, Import, drag-drop over body, Dark Share dialog and Compact chips");
     }
 
-    private static DragEventArgs NewDragEventArgs(RoutedEvent routedEvent, DependencyObject target, string[] files)
+    private static DragEventArgs NewDragEventArgs(RoutedEvent routedEvent, DependencyObject target, string[] files) =>
+        NewDataDragEventArgs(routedEvent, target, new DataObject(DataFormats.FileDrop, files));
+
+    private static DragEventArgs NewDataDragEventArgs(RoutedEvent routedEvent, DependencyObject target, IDataObject data)
     {
         var ctor = typeof(DragEventArgs).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)
             .Single(c => c.GetParameters().Length == 5);
         var args = (DragEventArgs)ctor.Invoke(new object[]
         {
-            new DataObject(DataFormats.FileDrop, files), DragDropKeyStates.None, DragDropEffects.Copy, target, new Point(10, 10)
+            data, DragDropKeyStates.None, DragDropEffects.Copy, target, new Point(10, 10)
         });
         args.RoutedEvent = routedEvent;
         args.Source = target;
