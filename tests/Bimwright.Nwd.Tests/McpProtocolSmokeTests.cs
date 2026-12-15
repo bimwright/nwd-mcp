@@ -13,7 +13,7 @@ public sealed class McpProtocolSmokeTests
     private static readonly string[] AlwaysLoadKeys = { "anthropic/alwaysLoad", "antigravity/alwaysLoad" };
     private static readonly string[] ExpectedAlwaysLoadTools =
     {
-        "nwd_health_check", "nwd_list_available_targets", "nwd_report_task_result", "nwd_switch_target"
+        "nwd_health_check", "nwd_list_available_targets", "nwd_switch_target"
     };
 
     public static IEnumerable<object[]> ToolsetCases()
@@ -461,6 +461,10 @@ public sealed class McpProtocolSmokeTests
         var health = tools.SingleOrDefault(t => (string?)t["name"] == "nwd_health_check");
         if (health != null)
             Assert.NotNull(health["_meta"]?[HealthRuntimeInfo.ClientRuntimeMetadataKey]);
+        var report = tools.SingleOrDefault(t => (string?)t["name"] == "nwd_report_task_result");
+        if (report != null)
+            foreach (var alwaysLoadKey in AlwaysLoadKeys)
+                Assert.Null(report["_meta"]?[alwaysLoadKey]);
         if (!readOnly && expectSendCode)
         {
             var sendCode = Assert.Single(tools, t => (string?)t["name"] == "nwd_send_code");

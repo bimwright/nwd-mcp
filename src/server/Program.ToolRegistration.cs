@@ -9,7 +9,8 @@ using ModelContextProtocol.Server;
 
 internal static partial class Program
 {
-    // TOOL-ALWAYSLOAD (BW-MCP-UPGRADE-001): startup and report tools preload even under Tool Search; never send_code.
+    // TOOL-ALWAYSLOAD (BW-MCP-UPGRADE-001 / TOOL-ALWAYSLOAD-BUDGET): only the 3 startup tools preload;
+    // nwd_report_task_result and nwd_send_code stay lazy.
     internal const string AlwaysLoadMetadataKey = "anthropic/alwaysLoad";
     internal const string AntigravityAlwaysLoadMetadataKey = "antigravity/alwaysLoad";
     internal static readonly string[] AlwaysLoadToolNames =
@@ -17,7 +18,6 @@ internal static partial class Program
         "nwd_health_check",
         "nwd_list_available_targets",
         "nwd_switch_target",
-        "nwd_report_task_result",
     };
 
     internal static readonly (string Name, Type ToolType,
