@@ -3,6 +3,7 @@ using System;
 using System.Runtime.InteropServices;
 using Bimwright.Nwd.Shared.Localization;
 using Bimwright.Nwd.Shared.Config;
+using Bimwright.Nwd.Shared.Logging;
 
 namespace Bimwright.Nwd.Shared.Views.Toast
 {
@@ -78,7 +79,9 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
         public bool ShowBranding => _host.ShowBranding;
         public ActivityHistory History => _host.History;
+        public McpSessionLog SessionLog => _host.SessionLog;
         public void ShowHistory() => _host.ShowHistory();
+        public void RecordSessionCall(McpCallEntry entry) => _host.RecordSessionCall(entry);
 
         public void SetShowBranding(bool show) => _host.SetShowBranding(show);
 

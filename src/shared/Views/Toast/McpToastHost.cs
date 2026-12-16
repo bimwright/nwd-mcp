@@ -4,6 +4,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 using Bimwright.Nwd.Shared.Config;
+using Bimwright.Nwd.Shared.Logging;
 
 namespace Bimwright.Nwd.Shared.Views.Toast
 {
@@ -39,7 +40,34 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
         public ActivityAggregator Aggregator { get; }
         public ActivityHistory History { get; } = new ActivityHistory();
-        private ToastHistoryWindow _history;
+        public McpSessionLog SessionLog { get; }
+        private HistoryWindow _history;
+
+        public void RecordSessionCall(McpCallEntry entry)
+        {
+            if (entry != null)
+                SessionLog.Add(entry);
+        }
+
+        private void MarshalToUi(Action action)
+        {
+            if (action == null || _shutdownRequested)
+                return;
+            var dispatcher = _dispatcher ?? _hostDispatcher ?? Application.Current?.Dispatcher;
+            if (dispatcher == null)
+            {
+                action();
+                return;
+            }
+            if (dispatcher.CheckAccess())
+                action();
+            else if (!dispatcher.HasShutdownStarted)
+            {
+                try { dispatcher.BeginInvoke(action); }
+                catch { }
+            }
+        }
+
         public void ShowHistory()
         {
             Bimwright.Nwd.Shared.Update.UpdateNoticeCoordinator.TriggerFromUi();
@@ -47,11 +75,18 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             {
                 if (_history == null)
                 {
-                    _history = new ToastHistoryWindow(History, _instanceIdentity);
+                    _history = new HistoryWindow(SessionLog, _instanceIdentity);
+                    if (_ownerHandle != IntPtr.Zero)
+                    {
+                        try { new System.Windows.Interop.WindowInteropHelper(_history).Owner = _ownerHandle; }
+                        catch { }
+                    }
                     _history.Closed += (_, __) => _history = null;
-                    _history.Show();
                 }
-                if (_history.WindowState == WindowState.Minimized) _history.WindowState = WindowState.Normal;
+                if (!_history.IsVisible)
+                    _history.Show();
+                if (_history.WindowState == WindowState.Minimized)
+                    _history.WindowState = WindowState.Normal;
                 _history.Activate();
             });
         }
@@ -61,6 +96,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
         public McpToastHost()
         {
+            SessionLog = new McpSessionLog(MarshalToUi);
             _idleSeconds = PluginSettings.LoadToastIdleSeconds();
             _showBranding = PluginSettings.LoadShowBranding();
             _glassOpacity = PluginSettings.LoadToastOpacity();
@@ -359,8 +395,15 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         {
             try
             {
-                _dispatcher?.Invoke(() => _history?.Close(), DispatcherPriority.Send,
-                    CancellationToken.None, TimeSpan.FromSeconds(2));
+                var historyDispatcher = _dispatcher ?? _hostDispatcher;
+                if (historyDispatcher != null && !historyDispatcher.HasShutdownStarted)
+                {
+                    if (historyDispatcher.CheckAccess())
+                        _history?.CloseForShutdown();
+                    else
+                        historyDispatcher.Invoke(() => _history?.CloseForShutdown(), DispatcherPriority.Send,
+                            CancellationToken.None, TimeSpan.FromSeconds(2));
+                }
             }
             catch { }
             // Close windows before flipping the shutdown flag so DismissAll can still run.

@@ -52,6 +52,10 @@ public sealed class PluginClient
     /// <summary>Saved agent reports (FC-RPT-04).</summary>
     internal Reports.ReportStore ReportStore { get; }
 
+    private readonly object _catalogGate = new();
+    private readonly HashSet<string> _pushedCatalogKeys = new(StringComparer.Ordinal);
+    private JObject? _catalogPayload;
+
     public PluginClient(NwdMcpConfig config) : this(config, null, null) { }
 
     /// <param name="probe">Test seam for process identity (PID + start time).</param>
@@ -311,6 +315,8 @@ public sealed class PluginClient
         var envParams = parameters as JObject ?? JObject.FromObject(parameters);
         GateScriptInputs(command, envParams, target);
         var pinned = GateWrite(command, call, envParams);
+        if (!string.Equals(command, "set_tool_catalog", StringComparison.Ordinal))
+            await TryPushToolCatalogAsync(target, ct);
         var clientName = ClientName;
         // MCP Tasks (NwdTaskSupport): the command of a task carries the task id as its envelope id.
         var task = probe is null ? NwdTaskContext.Current : null;
@@ -401,6 +407,63 @@ public sealed class PluginClient
             throw new NwdGatewayException("API_ERROR", "unparseable response: " + ErrorSanitizer.Sanitize(ex));
         }
         return (result, call);
+    }
+
+    internal static bool ShouldSendToolCatalog(TargetDescriptor? target)
+    {
+        if (target == null) return false;
+        if (target.Capabilities != null && target.Capabilities.Contains("tool_catalog", StringComparer.OrdinalIgnoreCase))
+            return true;
+        return target.SchemaVersion >= TargetDescriptor.CurrentSchemaVersion
+            && string.Equals(target.HostApp, "navisworks", StringComparison.OrdinalIgnoreCase)
+            && target.Capabilities != null
+            && target.Capabilities.Contains(Bimwright.Nwd.Shared.Scripting.ScriptProtocol.Capability, StringComparer.Ordinal);
+    }
+
+    private async Task TryPushToolCatalogAsync(TargetDescriptor target, CancellationToken ct)
+    {
+        if (!ShouldSendToolCatalog(target)) return;
+        var key = $"{target.TargetId}|{target.Port}|{target.AuthToken}";
+        lock (_catalogGate)
+        {
+            if (_pushedCatalogKeys.Contains(key)) return;
+        }
+
+        try
+        {
+            var payload = _catalogPayload ??= ToolCatalogBuilder.Build(_config);
+            var env = new NwdCommandEnvelope
+            {
+                Id = Guid.NewGuid(),
+                Command = "set_tool_catalog",
+                Params = (JObject)payload.DeepClone(),
+                TimeoutMs = Math.Min(_config.TimeoutMs, 2000),
+                AuthToken = target.AuthToken,
+                RecordCalls = false
+            };
+            var requestBytes = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(env) + "\n");
+            using var client = new TcpClient();
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(Math.Min(_config.TimeoutMs, 2000));
+            await client.ConnectAsync("127.0.0.1", target.Port, timeoutCts.Token);
+            using var stream = client.GetStream();
+            await stream.WriteAsync(requestBytes, timeoutCts.Token);
+            var response = await ReadResponse(stream, _config.MaxResponseBytes, timeoutCts.Token);
+            var result = JsonConvert.DeserializeObject<NwdCommandResult>(response, ResponseSerializerSettings);
+            if (result != null && result.Ok)
+            {
+                lock (_catalogGate)
+                    _pushedCatalogKeys.Add(key);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // Best-effort catalog sync must never block or fail tool calls.
+        }
     }
 
     private static TargetCall Track(Func<TargetCall> resolve)

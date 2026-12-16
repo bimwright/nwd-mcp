@@ -80,6 +80,16 @@
     <Compile Include="..\..\src\shared\Reports\Model\*.cs" LinkBase="Shared\Reports\Model" />
     <Compile Include="..\..\src\shared\Reports\Presentation\*.cs" LinkBase="Shared\Reports\Presentation" />
     <Compile Include="..\..\src\shared\Reports\Storage\*.cs" LinkBase="Shared\Reports\Storage" />
+    <Compile Include="..\..\src\shared\Logging\McpSessionLog.cs" Link="Logging\McpSessionLog.cs" />
+    <Compile Include="..\..\src\shared\Security\McpResponsePrivacy.cs" Link="Security\McpResponsePrivacy.cs" />
+    <Compile Include="..\..\src\shared\Views\Toast\ToolActivityClassifier.cs" Link="ToolActivityClassifier.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\StatusViewModel.cs" Link="Presentation\History\StatusViewModel.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\ActivityHistoryGrouping.cs" Link="Presentation\History\ActivityHistoryGrouping.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\ActivityRunSummary.cs" Link="Presentation\History\ActivityRunSummary.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\ActivityInputInspector.cs" Link="Presentation\History\ActivityInputInspector.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\ActivityCodeFormatter.cs" Link="Presentation\History\ActivityCodeFormatter.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\IHistoryRuntime.cs" Link="Presentation\History\IHistoryRuntime.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\ActivityHistoryViewModel.cs" Link="Presentation\History\ActivityHistoryViewModel.cs" />
   </ItemGroup>
 
 </Project>

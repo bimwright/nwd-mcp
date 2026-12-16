@@ -14,7 +14,6 @@
     <Compile Include="../../src/shared/Plugin/NwdToastStatusWindow.cs" Link="NwdToastStatusWindow.cs" />
 
     <Compile Include="../../src/shared/Views/Toast/ActivityHistory.cs" Link="ActivityHistory.cs" />
-    <Compile Include="../../src/shared/Views/Toast/ToastHistoryWindow.cs" Link="ToastHistoryWindow.cs" />
 
     <Compile Include="../../src/shared/Views/Toast/ActivityAggregator.Nwd.cs" Link="ActivityAggregator.Nwd.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\ActivityAggregator.cs" Link="ActivityAggregator.cs" />
@@ -45,8 +44,29 @@
     <Compile Include="..\..\src\shared\Reports\**\*.cs" LinkBase="Reports" />
     <Compile Include="..\..\src\shared\Infrastructure\ReportLimits.cs" Link="Infrastructure\ReportLimits.cs" />
     <Compile Include="..\..\src\shared\Logging\LogRetentionPolicy.cs" Link="Logging\LogRetentionPolicy.cs" />
+    <Compile Include="..\..\src\shared\Logging\BoundedLogFile.cs" Link="Logging\BoundedLogFile.cs" />
+    <Compile Include="..\..\src\shared\Logging\NwdCallLog.cs" Link="Logging\NwdCallLog.cs" />
+    <Compile Include="..\..\src\shared\Logging\McpSessionLog.cs" Link="Logging\McpSessionLog.cs" />
+    <Compile Include="..\..\src\shared\Infrastructure\NwdCommandCatalog.cs" Link="Infrastructure\NwdCommandCatalog.cs" />
+    <Compile Include="..\..\src\shared\ToolCatalog\ToolCatalogStore.cs" Link="ToolCatalog\ToolCatalogStore.cs" />
+    <Compile Include="..\..\src\shared\Security\BakeRedactor.cs" Link="Security\BakeRedactor.cs" />
+    <Compile Include="..\..\src\shared\Security\ErrorSanitizer.cs" Link="Security\ErrorSanitizer.cs" />
+    <Compile Include="..\..\src\shared\Security\TextRedactor.cs" Link="Security\TextRedactor.cs" />
+    <Compile Include="..\..\src\shared\Security\McpResponsePrivacy.cs" Link="Security\McpResponsePrivacy.cs" />
+    <Compile Include="..\..\src\shared\Views\Toast\ToolActivityClassifier.cs" Link="ToolActivityClassifier.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\StatusViewModel.cs" Link="Presentation\History\StatusViewModel.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\ActivityHistoryGrouping.cs" Link="Presentation\History\ActivityHistoryGrouping.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\ActivityRunSummary.cs" Link="Presentation\History\ActivityRunSummary.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\ActivityInputInspector.cs" Link="Presentation\History\ActivityInputInspector.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\ActivityCodeFormatter.cs" Link="Presentation\History\ActivityCodeFormatter.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\IHistoryRuntime.cs" Link="Presentation\History\IHistoryRuntime.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\ActivityHistoryViewModel.cs" Link="Presentation\History\ActivityHistoryViewModel.cs" />
+    <Compile Include="..\..\src\shared\Infrastructure\UI\HistoryRuntime.cs" Link="Infrastructure\UI\HistoryRuntime.cs" />
+    <Compile Include="..\..\src\shared\Infrastructure\UI\HistoryDialogs.cs" Link="Infrastructure\UI\HistoryDialogs.cs" />
     <Compile Include="..\..\src\shared\Views\BimwrightStyles.cs" Link="Views\BimwrightStyles.cs" />
     <Compile Include="..\..\src\shared\Views\HistoryChrome.cs" Link="Views\HistoryChrome.cs" />
+    <Compile Include="..\..\src\shared\Views\ActivityHistoryView.cs" Link="Views\ActivityHistoryView.cs" />
+    <Compile Include="..\..\src\shared\Views\HistoryWindow.cs" Link="Views\HistoryWindow.cs" />
     <Compile Include="..\..\src\shared\Views\ReportAssets.cs" Link="Views\ReportAssets.cs" />
     <Compile Include="..\..\src\shared\Views\ScrollBarFadeBehavior.cs" Link="Views\ScrollBarFadeBehavior.cs" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />

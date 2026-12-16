@@ -58,6 +58,7 @@
     <Compile Include="..\shared\Handlers\SearchFilterValidation.cs" LinkBase="Shared\Handlers" />
     <Compile Include="..\shared\Infrastructure\ModelItemId.cs" LinkBase="Shared\Infrastructure" />
     <Compile Include="..\shared\Scripting\ScriptModules.cs" LinkBase="Shared\Scripting" />
+    <Compile Include="..\shared\ToolCatalog\ToolCatalogStore.cs" LinkBase="Shared\ToolCatalog" />
   </ItemGroup>
 
   <ItemGroup>
