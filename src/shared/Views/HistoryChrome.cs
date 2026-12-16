@@ -2,17 +2,49 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 
 namespace Bimwright.Nwd.Shared.Views
 {
-    /// <summary>
-    /// Eased wheel scrolling and edge fades for the Reports window (the part of dwg-mcp's HistoryChrome it uses).
-    /// </summary>
+    /// <summary>Shared History and Reports window chrome: wrapped tips and eased scrolling.</summary>
     internal static class HistoryChrome
     {
+        internal static ToolTip Tip(string text)
+        {
+            var block = new TextBlock { TextWrapping = TextWrapping.Wrap, MaxWidth = 280 };
+            var source = text ?? "";
+            var index = 0;
+            while (index < source.Length)
+            {
+                var open = source.IndexOf("**", index, StringComparison.Ordinal);
+                if (open < 0)
+                {
+                    block.Inlines.Add(new Run(source.Substring(index)));
+                    break;
+                }
+                if (open > index) block.Inlines.Add(new Run(source.Substring(index, open - index)));
+                var close = source.IndexOf("**", open + 2, StringComparison.Ordinal);
+                if (close < 0)
+                {
+                    block.Inlines.Add(new Run(source.Substring(open)));
+                    break;
+                }
+                block.Inlines.Add(new Run(source.Substring(open + 2, close - open - 2)) { FontWeight = FontWeights.Bold });
+                index = close + 2;
+            }
+            return new ToolTip { Content = block };
+        }
+
+        internal static void Guide(FrameworkElement element, string text)
+        {
+            if (element == null) return;
+            element.ToolTip = Tip(text);
+            ToolTipService.SetShowOnDisabled(element, true);
+        }
         private static readonly DependencyProperty SmoothOffsetProperty = DependencyProperty.RegisterAttached(
             "SmoothOffset", typeof(double), typeof(HistoryChrome),
             new PropertyMetadata(0d, (d, e) => (d as ScrollViewer)?.ScrollToVerticalOffset((double)e.NewValue)));

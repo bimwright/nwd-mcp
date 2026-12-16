@@ -1,5 +1,7 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Markup;
+using System.Windows.Media;
 
 namespace Bimwright.Nwd.Shared.Views
 {
@@ -12,15 +14,35 @@ namespace Bimwright.Nwd.Shared.Views
     {
         public const string ToolbarButtonKey = "BimToolbarButton";
 
-        /// <summary>Square icon button (Segoe MDL2 glyph) used by the Reports window.</summary>
+        /// <summary>Square icon button (Segoe MDL2 glyph) used by the Reports and History windows.</summary>
         public const string IconButtonKey = "BimIconButton";
         public const string PrimaryButtonKey = "BimPrimaryButton";
+        public const string PlaceholderTextKey = "BimPlaceholderText";
 
         // Styles belong to the UI thread that made them: one cache per thread (the Reports thread is made again
         // when the plug-in is reloaded in the same Navisworks session).
         [System.ThreadStatic] private static ResourceDictionary? _dictionary;
 
         public static ResourceDictionary Dictionary => _dictionary ??= Parse();
+
+        /// <summary>
+        /// Selected cells keep the focused highlight after the grid loses focus.
+        /// The brushes stay on the cell style. A window-level SystemColors override
+        /// paints the whole DataGrid, including the empty area.
+        /// </summary>
+        public static void KeepSelectionHighlight(DataGrid grid)
+        {
+            var selected = new Trigger { Property = DataGridCell.IsSelectedProperty, Value = true };
+            selected.Setters.Add(new Setter(Control.BackgroundProperty, SystemColors.HighlightBrush));
+            selected.Setters.Add(new Setter(Control.ForegroundProperty, SystemColors.HighlightTextBrush));
+            selected.Setters.Add(new Setter(Control.BorderBrushProperty, SystemColors.HighlightBrush));
+            var style = new Style(typeof(DataGridCell));
+            style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+            style.Setters.Add(new Setter(Control.BorderBrushProperty, Brushes.Transparent));
+            style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+            style.Triggers.Add(selected);
+            grid.CellStyle = style;
+        }
 
         private static ResourceDictionary Parse()
         {
@@ -45,6 +67,13 @@ namespace Bimwright.Nwd.Shared.Views
     <!-- Font family (Segoe UI) for common controls -->
     <Style TargetType=""{x:Type TextBlock}"">
         <Setter Property=""FontFamily"" Value=""Segoe UI""/>
+    </Style>
+    <Style x:Key=""BimPlaceholderText"" TargetType=""{x:Type TextBlock}"" BasedOn=""{StaticResource {x:Type TextBlock}}"">
+        <Setter Property=""FontStyle"" Value=""Italic""/>
+        <Setter Property=""Foreground"" Value=""#FF94A3B8""/>
+        <Setter Property=""TextTrimming"" Value=""CharacterEllipsis""/>
+        <Setter Property=""VerticalAlignment"" Value=""Center""/>
+        <Setter Property=""IsHitTestVisible"" Value=""False""/>
     </Style>
     <Style TargetType=""{x:Type TextBox}"">
         <Setter Property=""FontFamily"" Value=""Segoe UI""/>
@@ -71,24 +100,26 @@ namespace Bimwright.Nwd.Shared.Views
         <Setter Property=""Template"">
             <Setter.Value>
                 <ControlTemplate TargetType=""{x:Type Button}"">
-                    <Border x:Name=""ButtonBorder""
-                            Background=""{TemplateBinding Background}""
-                            BorderThickness=""{TemplateBinding BorderThickness}""
-                            CornerRadius=""6""
-                            RenderTransformOrigin=""0.5,0.5"">
-                        <Border.BorderBrush>
-                            <SolidColorBrush x:Name=""AnimatedBorderBrush"" Color=""#FFE0E0E0""/>
-                        </Border.BorderBrush>
-                        <Border.Effect>
-                            <DropShadowEffect Color=""#20000000"" Direction=""270"" ShadowDepth=""1"" BlurRadius=""6"" Opacity=""0.35""/>
-                        </Border.Effect>
-                        <Border.RenderTransform>
+                    <Grid RenderTransformOrigin=""0.5,0.5"" SnapsToDevicePixels=""True"" UseLayoutRounding=""True"">
+                        <Grid.RenderTransform>
                             <ScaleTransform x:Name=""PressScale"" ScaleX=""1"" ScaleY=""1""/>
-                        </Border.RenderTransform>
+                        </Grid.RenderTransform>
+                        <Border x:Name=""ButtonBorder""
+                                Background=""{TemplateBinding Background}""
+                                BorderThickness=""{TemplateBinding BorderThickness}""
+                                CornerRadius=""6""
+                                SnapsToDevicePixels=""True"">
+                            <Border.BorderBrush>
+                                <SolidColorBrush x:Name=""AnimatedBorderBrush"" Color=""#FFD0D7DE""/>
+                            </Border.BorderBrush>
+                            <Border.Effect>
+                                <DropShadowEffect Color=""#18000000"" Direction=""270"" ShadowDepth=""1"" BlurRadius=""3"" Opacity=""0.25""/>
+                            </Border.Effect>
+                        </Border>
                         <ContentPresenter HorizontalAlignment=""Center""
                                           VerticalAlignment=""Center""
                                           Margin=""{TemplateBinding Padding}""/>
-                    </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property=""IsMouseOver"" Value=""True"">
                             <Trigger.EnterActions>
@@ -172,24 +203,26 @@ namespace Bimwright.Nwd.Shared.Views
         <Setter Property=""Template"">
             <Setter.Value>
                 <ControlTemplate TargetType=""{x:Type Button}"">
-                    <Border x:Name=""ButtonBorder""
-                            Background=""{TemplateBinding Background}""
-                            BorderThickness=""{TemplateBinding BorderThickness}""
-                            CornerRadius=""6""
-                            RenderTransformOrigin=""0.5,0.5"">
-                        <Border.BorderBrush>
-                            <SolidColorBrush x:Name=""AnimatedBorderBrush"" Color=""#FF005A9E""/>
-                        </Border.BorderBrush>
-                        <Border.Effect>
-                            <DropShadowEffect Color=""#20000000"" Direction=""270"" ShadowDepth=""1"" BlurRadius=""6"" Opacity=""0.35""/>
-                        </Border.Effect>
-                        <Border.RenderTransform>
+                    <Grid RenderTransformOrigin=""0.5,0.5"" SnapsToDevicePixels=""True"" UseLayoutRounding=""True"">
+                        <Grid.RenderTransform>
                             <ScaleTransform x:Name=""PressScale"" ScaleX=""1"" ScaleY=""1""/>
-                        </Border.RenderTransform>
+                        </Grid.RenderTransform>
+                        <Border x:Name=""ButtonBorder""
+                                Background=""{TemplateBinding Background}""
+                                BorderThickness=""{TemplateBinding BorderThickness}""
+                                CornerRadius=""6""
+                                SnapsToDevicePixels=""True"">
+                            <Border.BorderBrush>
+                                <SolidColorBrush x:Name=""AnimatedBorderBrush"" Color=""#FF005A9E""/>
+                            </Border.BorderBrush>
+                            <Border.Effect>
+                                <DropShadowEffect Color=""#18000000"" Direction=""270"" ShadowDepth=""1"" BlurRadius=""3"" Opacity=""0.25""/>
+                            </Border.Effect>
+                        </Border>
                         <ContentPresenter HorizontalAlignment=""Center""
                                           VerticalAlignment=""Center""
                                           Margin=""{TemplateBinding Padding}""/>
-                    </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property=""IsMouseOver"" Value=""True"">
                             <Trigger.EnterActions>

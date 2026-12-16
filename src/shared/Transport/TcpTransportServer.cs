@@ -10,6 +10,7 @@ using Bimwright.Nwd.Shared.Infrastructure;
 using Bimwright.Nwd.Shared.Logging;
 using Bimwright.Nwd.Shared.Plugin;
 using Bimwright.Nwd.Shared.Security;
+using Bimwright.Nwd.Shared.ToolCatalog;
 using Bimwright.Nwd.Shared.Views.Toast;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -81,6 +82,9 @@ public sealed class TcpTransportServer : IDisposable
     /// <summary>Command name, response JSON, success, error message. Skips health_check.</summary>
     public Action<string, string, bool, string?>? CommandCompleted { get; set; }
 
+    /// <summary>Rich call record for in-memory History Activities UI. Skips health_check and set_tool_catalog.</summary>
+    public Action<McpCallEntry>? SessionCallRecorded { get; set; }
+
     /// <summary>
     /// The gateway's client_name for each authorized command, health checks included, so the toast title always names
     /// the latest agent (null from older gateways).
@@ -145,6 +149,7 @@ public sealed class TcpTransportServer : IDisposable
             workers = new Thread[_clients.Count];
             _clients.Values.CopyTo(workers, 0);
             TargetDescriptorWriter.Delete(_descriptorDir, _options.NavisworksYear, Process.GetCurrentProcess().Id, _authToken);
+            ToolCatalogStore.Clear();
         }
         // UI marshaling is cancellable, so unload never waits for its own UI queue.
         // Work already executing in the host is not forcibly interrupted or retried.
@@ -254,6 +259,14 @@ public sealed class TcpTransportServer : IDisposable
                         {
                             responseJson = ErrorJson("INVALID_ARGUMENT", "timeout_ms must be positive.");
                         }
+                        else if (string.Equals(env.Command?.Trim(), "set_tool_catalog", StringComparison.Ordinal))
+                        {
+                            var catalogError = ToolCatalogStore.AcceptJson(env.Params);
+                            var catalogResult = catalogError == null
+                                ? NwdCommandResult.Success(env.Id, new JObject { ["accepted"] = true, ["count"] = ToolCatalogStore.Snapshot().Length }, BusyMeta())
+                                : NwdCommandResult.Fail(env.Id, "INVALID_ARGUMENT", catalogError, BusyMeta());
+                            responseJson = JsonConvert.SerializeObject(catalogResult);
+                        }
                         else
                         {
                             using var requestStop = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
@@ -357,16 +370,28 @@ public sealed class TcpTransportServer : IDisposable
                             {
                                 TouchLastCommand();
                                 responseJson = JsonConvert.SerializeObject(result);
-                                NotifyCompleted(cmd, responseJson, result != null && result.Ok, result?.Error?.Message);
                                 clock.Stop();
-                                NwdCallLog.Record(cmd, paramsJson, result != null && result.Ok, clock.ElapsedMilliseconds, result?.Error?.Message, responseJson, recordCalls);
+                                var ok = result != null && result.Ok;
+                                var errMsg = result?.Error?.Message;
+                                NotifyCompleted(cmd, responseJson, ok, errMsg);
+                                NotifySessionCall(cmd, paramsJson, result?.Data, responseJson, ok, clock.ElapsedMilliseconds, errMsg, env.ClientName);
+                                NwdCallLog.Record(cmd, paramsJson, ok, clock.ElapsedMilliseconds, errMsg, responseJson, recordCalls);
                             }
                         }
                     }
                     catch (OperationCanceledException)
                     {
                         // Commands that never started return HOST_BUSY above; this one started (FC-BUSY-04).
-                        responseJson = ErrorJson("TIMEOUT", HostBusyPolicy.StartedTimeoutMessage(commandName ?? "command", timeoutMs));
+                        clock.Stop();
+                        var timeoutMsg = HostBusyPolicy.StartedTimeoutMessage(commandName ?? "command", timeoutMs);
+                        responseJson = ErrorJson("TIMEOUT", timeoutMsg);
+                        if (commandName != null)
+                        {
+                            TouchLastCommand();
+                            NotifyCompleted(commandName, responseJson, false, timeoutMsg);
+                            NotifySessionCall(commandName, paramsJson, null, responseJson, false, clock.ElapsedMilliseconds, timeoutMsg, env?.ClientName);
+                            NwdCallLog.Record(commandName, paramsJson, false, clock.ElapsedMilliseconds, timeoutMsg, responseJson, recordCalls);
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -377,6 +402,7 @@ public sealed class TcpTransportServer : IDisposable
                         {
                             TouchLastCommand();
                             NotifyCompleted(commandName, responseJson, false, safeMessage);
+                            NotifySessionCall(commandName, paramsJson, null, responseJson, false, clock.ElapsedMilliseconds, safeMessage, env?.ClientName);
                             NwdCallLog.Record(commandName, paramsJson, false, clock.ElapsedMilliseconds, safeMessage, responseJson, recordCalls);
                         }
                     }
@@ -408,6 +434,70 @@ public sealed class TcpTransportServer : IDisposable
         try
         {
             CommandCompleted?.Invoke(command!, responseJson, success, errorMessage);
+        }
+        catch
+        {
+        }
+    }
+
+    private void NotifySessionCall(
+        string? command,
+        string? paramsJson,
+        object? resultData,
+        string responseJson,
+        bool success,
+        long durationMs,
+        string? errorMessage,
+        string? clientName)
+    {
+        if (SessionCallRecorded == null || !ToastCommands.ShouldToast(command))
+            return;
+        try
+        {
+            var dataJson = resultData != null ? JsonConvert.SerializeObject(resultData, Formatting.None) : null;
+            var effectiveSuccess = success;
+            var effectiveError = errorMessage;
+            if (effectiveSuccess && !string.IsNullOrEmpty(dataJson))
+            {
+                try
+                {
+                    if (JToken.Parse(dataJson!) is JObject dataObj)
+                    {
+                        var innerOk = dataObj["ok"] ?? dataObj["success"];
+                        if (innerOk != null && innerOk.Type == JTokenType.Boolean && !innerOk.Value<bool>())
+                        {
+                            effectiveSuccess = false;
+                            effectiveError ??= dataObj["error"]?.ToString();
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            var catalogEntry = ToolCatalogStore.FindTool(command);
+            var toolDesc = catalogEntry?.Description;
+            var toastSummary = ToastContentBuilder.BuildCompleted(
+                command!, responseJson, effectiveSuccess, effectiveError, toolDesc);
+            bool? isReadOnly = NwdCommandCatalog.TryGet(command!, out var cmdInfo)
+                ? cmdInfo.IsReadOnly
+                : (bool?)null;
+
+            SessionCallRecorded.Invoke(new McpCallEntry
+            {
+                ToolName = command!,
+                Success = effectiveSuccess,
+                DurationMs = durationMs,
+                ParamsJson = paramsJson,
+                ResultJson = dataJson,
+                ErrorMessage = effectiveError,
+                Summary = toastSummary?.Body,
+                ToolDescription = toolDesc,
+                ServerDescription = catalogEntry?.FullDescriptionEn,
+                IsReadOnly = isReadOnly,
+                ClientName = clientName
+            });
         }
         catch
         {
@@ -496,7 +586,7 @@ public sealed class TcpTransportServer : IDisposable
             Pid = _processId,
             ProcessStartUtc = _processStartUtc,
             Transport = "tcp",
-            Capabilities = new[] { DocumentTargetPolicy.Protocol, Bimwright.Nwd.Shared.Scripting.ScriptProtocol.Capability },
+            Capabilities = new[] { DocumentTargetPolicy.Protocol, Bimwright.Nwd.Shared.Scripting.ScriptProtocol.Capability, "tool_catalog" },
             TargetId = _targetId,
             NavisworksYear = _options.NavisworksYear,
             ProcessId = _processId,

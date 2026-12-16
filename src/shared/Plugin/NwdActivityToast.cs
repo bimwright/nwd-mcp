@@ -145,6 +145,7 @@ internal static class NwdActivityToast
         {
         }
         server.CommandCompleted = OnCommandCompleted;
+        server.SessionCallRecorded = entry => _notifier?.RecordSessionCall(entry);
         server.ClientNameSeen = name => _notifier?.SetAgent(name);
         TryAttachOwner();
     }
@@ -173,6 +174,7 @@ internal static class NwdActivityToast
         if (_server != null)
         {
             _server.CommandCompleted = null;
+            _server.SessionCallRecorded = null;
             _server.ClientNameSeen = null;
         }
         try { _status?.Close(); } catch { }

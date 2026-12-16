@@ -74,7 +74,7 @@ public static class NwdCallLog
             };
             var dir = DirectoryPath;
             var path = Path.Combine(dir, fileName);
-            var line = entry.ToString(Formatting.None) + "\n";
+            var line = JsonConvert.SerializeObject(entry, Formatting.None) + "\n";
             BoundedLogFile.Append(path, line);
         }
         catch
@@ -83,14 +83,18 @@ public static class NwdCallLog
     }
 
     internal static JToken SafeParams(string command, string? paramsJson)
+        => SafeParams(command, paramsJson, MaxParamsLength);
+
+    internal static JToken SafeParams(string command, string? paramsJson, int maxLength)
     {
+        var cap = maxLength < 0 ? 0 : maxLength;
         if (paramsJson == null || paramsJson.Trim().Length == 0)
             return JValue.CreateNull();
         JObject? obj = null;
         try { obj = JToken.Parse(paramsJson) as JObject; }
         catch { obj = null; }
         if (obj == null)
-            return TextToken(Truncate(paramsJson, MaxParamsLength));
+            return TextToken(Truncate(paramsJson, cap));
 
         if (string.Equals(command, "send_code", StringComparison.Ordinal) ||
             string.Equals(command, "nwd_send_code", StringComparison.Ordinal))
@@ -109,7 +113,7 @@ public static class NwdCallLog
                 if (data == null) continue;
                 obj.Remove(key);
                 if (data.Type == JTokenType.Null) continue;
-                var dataText = data.Type == JTokenType.String ? data.Value<string>()! : data.ToString(Formatting.None);
+                var dataText = data.Type == JTokenType.String ? data.Value<string>()! : JsonConvert.SerializeObject(data, Formatting.None);
                 obj[key + "_bytes"] = Encoding.UTF8.GetByteCount(dataText);
                 obj[key + "_sha256"] = Sha256Hex(dataText);
             }
@@ -129,10 +133,10 @@ public static class NwdCallLog
             RedactText(obj, "description");
         }
 
-        var text = obj.ToString(Formatting.None);
-        if (text.Length <= MaxParamsLength)
+        var text = JsonConvert.SerializeObject(obj, Formatting.None);
+        if (text.Length <= cap)
             return obj;
-        return TextToken(Truncate(text, MaxParamsLength));
+        return TextToken(Truncate(text, cap));
     }
 
     /// <summary>Replaces a text field with its length and SHA-256.</summary>
