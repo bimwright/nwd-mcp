@@ -177,12 +177,32 @@ namespace Bimwright.Nwd.Shared.Presentation.History
                     var defaultDisplay = hasDefault ? FormatValueCompact(defaultToken) : null;
                     var description = ReadString(sp.Schema, "description");
 
-                    JProperty? passedProp;
-                    if (!passedMap.TryGetValue(sp.Name, out passedProp))
+                    JProperty? passedProp = null;
+                    if (passedMap.TryGetValue(sp.Name, out var exactProp) && !matchedKeys.Contains(exactProp.Name))
+                    {
+                        passedProp = exactProp;
+                    }
+                    else
                     {
                         var norm = NormalizeKey(sp.Name);
                         if (passedNormalizedMap.TryGetValue(norm, out var candidate) && !matchedKeys.Contains(candidate.Name))
+                        {
                             passedProp = candidate;
+                        }
+                        else if (sp.Name.EndsWith("Json", StringComparison.OrdinalIgnoreCase) && sp.Name.Length > 4)
+                        {
+                            var stripped = sp.Name.Substring(0, sp.Name.Length - 4);
+                            if (passedMap.TryGetValue(stripped, out var strippedExact) && !matchedKeys.Contains(strippedExact.Name))
+                            {
+                                passedProp = strippedExact;
+                            }
+                            else
+                            {
+                                var strippedNorm = NormalizeKey(stripped);
+                                if (passedNormalizedMap.TryGetValue(strippedNorm, out var strippedNormProp) && !matchedKeys.Contains(strippedNormProp.Name))
+                                    passedProp = strippedNormProp;
+                            }
+                        }
                     }
 
                     if (passedProp != null)

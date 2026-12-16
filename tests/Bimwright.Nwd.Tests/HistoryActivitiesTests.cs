@@ -218,6 +218,239 @@ public sealed class HistoryActivitiesTests : IDisposable
     }
 
     [Fact]
+    public void ActivityInputInspector_matches_trailing_Json_stripped_wire_keys_without_IsExtra()
+    {
+        var schema = "{\"type\":\"object\",\"properties\":{\"filtersJson\":{\"type\":\"string\",\"description\":\"Search filter\"},\"maxItems\":{\"type\":\"integer\",\"default\":500}},\"required\":[\"filtersJson\"]}";
+        var paramsJson = "{\"filters\":{\"category\":\"Item\",\"property\":\"Name\",\"operator\":\"contains\",\"value\":\"Pipe\"},\"max_items\":5}";
+
+        var model = ActivityInputInspector.Inspect(schema, paramsJson);
+        Assert.False(model.ParseFailed);
+        Assert.DoesNotContain(model.Parameters, p => p.IsExtra);
+        Assert.Contains(model.Parameters, p => p.Name == "filters" && !p.IsExtra && p.IsRequired && p.Description == "Search filter" && p.State == ActivityInputValueState.Passed);
+        Assert.Contains(model.Parameters, p => p.Name == "max_items" && !p.IsExtra && p.State == ActivityInputValueState.Passed);
+    }
+
+    [Fact]
+    public void McpSessionLog_preserves_10k_params_as_valid_json_caps_at_64k_and_keeps_disk_log_at_4k()
+    {
+        var itemIds = Enumerable.Range(0, 1400).Select(i => $"0:{i}:0").ToArray();
+        var batchParams = new JObject
+        {
+            ["item_ids"] = new JArray(itemIds),
+            ["max_items"] = 1400
+        }.ToString(Newtonsoft.Json.Formatting.None);
+        Assert.True(batchParams.Length >= 10_000 && batchParams.Length < McpSessionLog.MaxParamsJsonLength);
+
+        var bakedParams = new JObject
+        {
+            ["name"] = "my_baked",
+            ["params"] = new JObject { ["payload"] = new string('a', 10_000) },
+            ["tool_record"] = new JObject { ["name"] = "my_baked", ["handler_tool"] = "get_model_tree" }
+        }.ToString(Newtonsoft.Json.Formatting.None);
+
+        var log = new McpSessionLog();
+        var batchEntry = new McpCallEntry { ToolName = "batch_get_properties", Success = true, ParamsJson = batchParams };
+        var bakedEntry = new McpCallEntry { ToolName = "run_baked_tool", Success = true, ParamsJson = bakedParams };
+        log.Add(batchEntry);
+        log.Add(bakedEntry);
+
+        Assert.False(batchEntry.ParamsTruncated);
+        Assert.Equal(1400, ((JArray)JObject.Parse(batchEntry.ParamsJson!)["item_ids"]!).Count);
+
+        Assert.False(bakedEntry.ParamsTruncated);
+        Assert.Equal(10_000, ((string)JObject.Parse(bakedEntry.ParamsJson!)["params"]!["payload"]!).Length);
+
+        // Over 64 KiB sets ParamsTruncated == true for both non-send_code and send_code entries.
+        var hugeNonSendCode = new JObject { ["payload"] = new string('b', McpSessionLog.MaxParamsJsonLength + 1024) }.ToString(Newtonsoft.Json.Formatting.None);
+        var hugeEntry = new McpCallEntry { ToolName = "find_items_by_name", Success = true, ParamsJson = hugeNonSendCode };
+        log.Add(hugeEntry);
+        Assert.True(hugeEntry.ParamsTruncated);
+
+        var hugeModules = Enumerable.Range(0, 300)
+            .Select(i => new JObject
+            {
+                ["name"] = $"mod_{i:D3}_" + new string('m', 180),
+                ["code"] = "public static class C" + i + " {}",
+                ["hash"] = new string('0', 64)
+            });
+        var hugeSendCode = new JObject
+        {
+            ["code"] = "return 1;",
+            ["resolved_modules"] = new JArray(hugeModules)
+        }.ToString(Newtonsoft.Json.Formatting.None);
+        var hugeSendCodeEntry = new McpCallEntry { ToolName = "send_code", Success = true, ParamsJson = hugeSendCode };
+        log.Add(hugeSendCodeEntry);
+        Assert.True(hugeSendCodeEntry.ParamsTruncated);
+
+        // Disk JSONL SafeParams (2-arg) still caps at 4,000 chars.
+        var diskToken = NwdCallLog.SafeParams("batch_get_properties", batchParams);
+        Assert.Equal(JTokenType.String, diskToken.Type);
+        Assert.Contains("…[truncated,", diskToken.Value<string>());
+    }
+
+    [Fact]
+    public async Task PluginClient_ShouldSendToolCatalog_requires_tool_catalog_capability_and_caps_retries_at_3()
+    {
+        var onlySendCodeV2 = new TargetDescriptor
+        {
+            SchemaVersion = TargetDescriptor.CurrentSchemaVersion,
+            HostApp = "navisworks",
+            TargetId = "navis-2025-1",
+            Capabilities = new[] { DocumentTargetPolicy.Protocol, Bimwright.Nwd.Shared.Scripting.ScriptProtocol.Capability },
+            Port = 12345,
+            AuthToken = "tok"
+        };
+        Assert.False(PluginClient.ShouldSendToolCatalog(onlySendCodeV2));
+
+        var withToolCatalog = new TargetDescriptor
+        {
+            SchemaVersion = TargetDescriptor.CurrentSchemaVersion,
+            HostApp = "navisworks",
+            TargetId = "navis-2025-2",
+            Capabilities = new[] { DocumentTargetPolicy.Protocol, "tool_catalog" },
+            Port = 12345,
+            AuthToken = "tok"
+        };
+        Assert.True(PluginClient.ShouldSendToolCatalog(withToolCatalog));
+
+        // Verify TryPushToolCatalogAsync stops retrying after 3 failed attempts.
+        var dir = CreateTempDir();
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        var catalogAttempts = 0;
+        using var cts = new CancellationTokenSource();
+        var acceptTask = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                System.Net.Sockets.TcpClient peer;
+                try { peer = await listener.AcceptTcpClientAsync(cts.Token); }
+                catch { break; }
+                _ = Task.Run(async () =>
+                {
+                    using (peer)
+                    using (var sr = new StreamReader(peer.GetStream(), System.Text.Encoding.UTF8))
+                    using (var sw = new StreamWriter(peer.GetStream(), new System.Text.UTF8Encoding(false)) { AutoFlush = true })
+                    {
+                        var line = await sr.ReadLineAsync();
+                        if (line == null) return;
+                        var env = Newtonsoft.Json.JsonConvert.DeserializeObject<NwdCommandEnvelope>(line)!;
+                        if (env.Command == "set_tool_catalog")
+                        {
+                            Interlocked.Increment(ref catalogAttempts);
+                            await sw.WriteLineAsync(Newtonsoft.Json.JsonConvert.SerializeObject(
+                                NwdCommandResult.Fail(env.Id, "CATALOG_FAIL", "fail", new NwdResponseMeta())));
+                        }
+                        else
+                        {
+                            await sw.WriteLineAsync(Newtonsoft.Json.JsonConvert.SerializeObject(
+                                NwdCommandResult.Success(env.Id, new JObject { ["ok"] = true }, new NwdResponseMeta())));
+                        }
+                    }
+                });
+            }
+        });
+
+        var pid = System.Diagnostics.Process.GetCurrentProcess().Id;
+        File.WriteAllText(Path.Combine(dir, $"navis-2025-{pid}.json"), new JObject
+        {
+            ["schema_version"] = TargetDescriptor.CurrentSchemaVersion,
+            ["host_app"] = "navisworks",
+            ["host_year"] = 2025,
+            ["pid"] = pid,
+            ["capabilities"] = new JArray(DocumentTargetPolicy.Protocol, "tool_catalog"),
+            ["target_id"] = $"navis-2025-{pid}",
+            ["navisworks_year"] = 2025,
+            ["process_id"] = pid,
+            ["host_product"] = "Manage",
+            ["port"] = port,
+            ["auth_token"] = "tok",
+            ["last_heartbeat_utc"] = DateTimeOffset.UtcNow.ToString("O")
+        }.ToString(Newtonsoft.Json.Formatting.None));
+
+        var client = new PluginClient(new NwdMcpConfig
+        {
+            DescriptorDirectory = dir,
+            TargetId = "auto",
+            TimeoutMs = 3000
+        });
+
+        for (var i = 0; i < 5; i++)
+            await client.SendAsync("get_document_info", new JObject(), CancellationToken.None);
+
+        cts.Cancel();
+        listener.Stop();
+        try { await acceptTask; } catch { }
+
+        Assert.Equal(3, Volatile.Read(ref catalogAttempts));
+    }
+
+    [Fact]
+    public async Task TcpTransportServer_records_started_timeout_in_session_log_and_call_log()
+    {
+        var dir = CreateTempDir();
+        var logDir = CreateTempDir();
+        NwdCallLog.DirectoryOverride = logDir;
+        NavisworksUiThreadInvoker.Override = a => a();
+
+        var sessionLog = new McpSessionLog();
+        using var server = new TcpTransportServer(new PluginOptions(2025, false, 0), dir);
+        server.SessionCallRecorded = entry => sessionLog.Add(entry);
+        server.Start(new Dictionary<string, INwdCommand>
+        {
+            ["get_document_info"] = new BlockingTimeoutCmd()
+        });
+
+        using var peer = new System.Net.Sockets.TcpClient();
+        await peer.ConnectAsync("127.0.0.1", server.Port);
+        var env = new NwdCommandEnvelope
+        {
+            Id = Guid.NewGuid(),
+            AuthToken = server.AuthToken,
+            Command = "get_document_info",
+            Params = new JObject { ["probe"] = "timeout-check" },
+            TimeoutMs = 1500,
+            RecordCalls = true,
+            ClientName = "claude-code"
+        };
+        var bytes = System.Text.Encoding.UTF8.GetBytes(Newtonsoft.Json.JsonConvert.SerializeObject(env) + "\n");
+        await peer.GetStream().WriteAsync(bytes);
+
+        using var reader = new StreamReader(peer.GetStream(), System.Text.Encoding.UTF8);
+        var line = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotNull(line);
+        var response = JObject.Parse(line!);
+        Assert.False(response.Value<bool>("ok"));
+        Assert.Equal("TIMEOUT", (string?)response["error"]?["code"]);
+
+        var entry = Assert.Single(sessionLog.Entries);
+        Assert.Equal("get_document_info", entry.ToolName);
+        Assert.False(entry.Success);
+        Assert.Contains("did not finish within 1500 ms", entry.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("claude-code", entry.ClientName);
+
+        var logPath = Path.Combine(logDir, NwdCallLog.FileName);
+        Assert.True(File.Exists(logPath));
+        var diskLine = JObject.Parse(File.ReadAllLines(logPath).Single());
+        Assert.Equal("get_document_info", diskLine.Value<string>("tool"));
+        Assert.False(diskLine.Value<bool>("ok"));
+        Assert.Contains("did not finish within 1500 ms", diskLine.Value<string>("error"), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class BlockingTimeoutCmd : INwdCommand
+    {
+        public string Name => "get_document_info";
+        public bool IsReadOnly => true;
+        public NwdCommandResult Execute(NwdCommandContext ctx, JObject parameters)
+        {
+            ctx.CancellationToken.WaitHandle.WaitOne(TimeSpan.FromSeconds(5));
+            ctx.CancellationToken.ThrowIfCancellationRequested();
+            return NwdCommandResult.Success(Guid.Empty, new JObject(), new NwdResponseMeta());
+        }
+    }
+
+    [Fact]
     public void ActivityCodeFormatter_formats_sql_safely_skips_empty_table_rows_and_validates_spill_paths()
     {
         var formattedSql = ActivityCodeFormatter.FormatSqlClauses(

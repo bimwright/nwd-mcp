@@ -154,7 +154,7 @@ namespace Bimwright.Nwd.Shared.Logging
 
             if (!isSendCode)
             {
-                var safeParamsToken = NwdCallLog.SafeParams(entry.ToolName ?? string.Empty, entry.ParamsJson);
+                var safeParamsToken = NwdCallLog.SafeParams(entry.ToolName ?? string.Empty, entry.ParamsJson, int.MaxValue);
                 if (safeParamsToken.Type != JTokenType.Null)
                 {
                     var normalizedParams = safeParamsToken.Type == JTokenType.String
@@ -176,12 +176,13 @@ namespace Bimwright.Nwd.Shared.Logging
             catch { }
 
             var rawCode = ExtractCodeBody(entry.ParamsJson, entry.CodeSnippet);
-            var safeSendCodeParams = NwdCallLog.SafeParams(entry.ToolName ?? "send_code", entry.ParamsJson);
+            var safeSendCodeParams = NwdCallLog.SafeParams(entry.ToolName ?? "send_code", entry.ParamsJson, int.MaxValue);
             var safeJson = safeSendCodeParams.Type == JTokenType.Null
                 ? "{}"
                 : safeSendCodeParams.Type == JTokenType.String
                     ? safeSendCodeParams.Value<string>() ?? "{}"
                     : JsonConvert.SerializeObject(safeSendCodeParams, Formatting.None);
+            safeJson = McpResponsePrivacy.RedactText(safeJson) ?? "{}";
 
             if (safeJson.Length > MaxParamsJsonLength)
             {

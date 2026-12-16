@@ -52,8 +52,10 @@ public sealed class PluginClient
     /// <summary>Saved agent reports (FC-RPT-04).</summary>
     internal Reports.ReportStore ReportStore { get; }
 
+    private const int MaxCatalogAttempts = 3;
     private readonly object _catalogGate = new();
     private readonly HashSet<string> _pushedCatalogKeys = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _catalogAttempts = new(StringComparer.Ordinal);
     private JObject? _catalogPayload;
 
     public PluginClient(NwdMcpConfig config) : this(config, null, null) { }
@@ -410,15 +412,8 @@ public sealed class PluginClient
     }
 
     internal static bool ShouldSendToolCatalog(TargetDescriptor? target)
-    {
-        if (target == null) return false;
-        if (target.Capabilities != null && target.Capabilities.Contains("tool_catalog", StringComparer.OrdinalIgnoreCase))
-            return true;
-        return target.SchemaVersion >= TargetDescriptor.CurrentSchemaVersion
-            && string.Equals(target.HostApp, "navisworks", StringComparison.OrdinalIgnoreCase)
-            && target.Capabilities != null
-            && target.Capabilities.Contains(Bimwright.Nwd.Shared.Scripting.ScriptProtocol.Capability, StringComparer.Ordinal);
-    }
+        => target?.Capabilities != null
+           && target.Capabilities.Contains("tool_catalog", StringComparer.OrdinalIgnoreCase);
 
     private async Task TryPushToolCatalogAsync(TargetDescriptor target, CancellationToken ct)
     {
@@ -427,8 +422,11 @@ public sealed class PluginClient
         lock (_catalogGate)
         {
             if (_pushedCatalogKeys.Contains(key)) return;
+            if (_catalogAttempts.TryGetValue(key, out var attempts) && attempts >= MaxCatalogAttempts)
+                return;
         }
 
+        var succeeded = false;
         try
         {
             var payload = _catalogPayload ??= ToolCatalogBuilder.Build(_config);
@@ -451,10 +449,7 @@ public sealed class PluginClient
             var response = await ReadResponse(stream, _config.MaxResponseBytes, timeoutCts.Token);
             var result = JsonConvert.DeserializeObject<NwdCommandResult>(response, ResponseSerializerSettings);
             if (result != null && result.Ok)
-            {
-                lock (_catalogGate)
-                    _pushedCatalogKeys.Add(key);
-            }
+                succeeded = true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -463,6 +458,19 @@ public sealed class PluginClient
         catch
         {
             // Best-effort catalog sync must never block or fail tool calls.
+        }
+
+        lock (_catalogGate)
+        {
+            if (succeeded)
+            {
+                _pushedCatalogKeys.Add(key);
+                _catalogAttempts.Remove(key);
+            }
+            else
+            {
+                _catalogAttempts[key] = _catalogAttempts.TryGetValue(key, out var prev) ? prev + 1 : 1;
+            }
         }
     }
 

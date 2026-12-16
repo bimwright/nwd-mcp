@@ -26,7 +26,7 @@ public sealed class TcpTransportLifecycleTests : IDisposable
 
         var descriptor = JObject.Parse(File.ReadAllText(Assert.Single(Directory.GetFiles(_dir, "*.json"))));
 
-        Assert.Equal(new[] { "document_target_v1", "send_code_v2" }, ((JArray)descriptor["capabilities"]!).Values<string>());
+        Assert.Equal(new[] { "document_target_v1", "send_code_v2", "tool_catalog" }, ((JArray)descriptor["capabilities"]!).Values<string>());
     }
 
     [Fact]

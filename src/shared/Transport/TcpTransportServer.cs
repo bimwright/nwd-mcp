@@ -382,7 +382,16 @@ public sealed class TcpTransportServer : IDisposable
                     catch (OperationCanceledException)
                     {
                         // Commands that never started return HOST_BUSY above; this one started (FC-BUSY-04).
-                        responseJson = ErrorJson("TIMEOUT", HostBusyPolicy.StartedTimeoutMessage(commandName ?? "command", timeoutMs));
+                        clock.Stop();
+                        var timeoutMsg = HostBusyPolicy.StartedTimeoutMessage(commandName ?? "command", timeoutMs);
+                        responseJson = ErrorJson("TIMEOUT", timeoutMsg);
+                        if (commandName != null)
+                        {
+                            TouchLastCommand();
+                            NotifyCompleted(commandName, responseJson, false, timeoutMsg);
+                            NotifySessionCall(commandName, paramsJson, null, responseJson, false, clock.ElapsedMilliseconds, timeoutMsg, env?.ClientName);
+                            NwdCallLog.Record(commandName, paramsJson, false, clock.ElapsedMilliseconds, timeoutMsg, responseJson, recordCalls);
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -577,7 +586,7 @@ public sealed class TcpTransportServer : IDisposable
             Pid = _processId,
             ProcessStartUtc = _processStartUtc,
             Transport = "tcp",
-            Capabilities = new[] { DocumentTargetPolicy.Protocol, Bimwright.Nwd.Shared.Scripting.ScriptProtocol.Capability },
+            Capabilities = new[] { DocumentTargetPolicy.Protocol, Bimwright.Nwd.Shared.Scripting.ScriptProtocol.Capability, "tool_catalog" },
             TargetId = _targetId,
             NavisworksYear = _options.NavisworksYear,
             ProcessId = _processId,
