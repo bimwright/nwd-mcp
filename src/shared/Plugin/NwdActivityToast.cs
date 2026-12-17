@@ -78,7 +78,7 @@ internal static class NwdActivityToast
         _reports.ShowOrFocus(reportId);
     }
 
-    /// <summary>Glass opacity of the toast (70-100 %, step 2; default 80).</summary>
+    /// <summary>Glass opacity of the toast (50-100 %, step 2; default 80).</summary>
     public static int GlassOpacity => _notifier?.GlassOpacity ?? PluginSettings.LoadToastOpacity();
 
     /// <summary>Status window slider: previews on the card while it moves (the window saves on release).</summary>

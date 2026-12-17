@@ -11,7 +11,7 @@ using Bimwright.Nwd.Shared.Config;
 
 /// <summary>
 /// Interactive preview with sample data, never Navisworks calls (--demo): the optical glass card, Light/Dark theme,
-/// 70-100 % glass opacity, drag (on by default, across monitors), report rows, Pause for today and the footer gear.
+/// 50-100 % glass opacity, drag (on by default, across monitors), report rows, Pause for today and the footer gear.
 /// </summary>
 internal static class ToastPreview
 {

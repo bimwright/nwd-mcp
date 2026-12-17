@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.6.0 - 2026-12-15
+## v2.6.0 - 2026-12-17
 
 MCP SDK 2.4.1, the family installer contract (BW-INSTALL-001), and the security hardening, argument validation, Roslyn reference caching and public docs standardization prepared as v2.5.3. v2.5.3 was not published; its changes ship here.
 
@@ -54,7 +54,7 @@ Brings the Navisworks toast to the rvt-mcp glass card. Update the server and plu
 - The card is optical glass that rests as one row and expands on a deliberate hover. Its dock counts Success, Failed, Capture and Report; a click on a counter filters the recent results. Agent reports appear as rows, and a click on a report row opens the Reports window at that report. The expanded footer has **Pause for today** on the left and a gear on the right that opens Status and keeps the card open.
 - When a new activity card opens, the resting 1-row capsule briefly shows the host identity (`nwd-mcp <year>`, without agent or PID) and rolls it upward into the latest tool name (skipped on status cards and reduced motion, cancelled immediately on hover or drag); the left status orb reflects the latest call's outcome (`✓` emerald vs `✕` crimson) while the red failed counter keeps the card's total failure count.
 - **Behavior change:** a card that holds an agent report keeps the normal idle time; the extra 30 s hold is gone. A click on the card no longer opens History; use History in Status.
-- Appearance: `toastTheme` is `light` (default) or `dark`; a legacy `auto` or any other value reads as light. The same setting themes the toast and the Reports window, and both follow a change at once. `toastOpacity` sets the glass opacity, 70-100 % in 2 % steps (default 80 %). Status has an Appearance choice and a Glass opacity slider that previews while it moves and saves when released. A failed save shows an error and keeps the file unchanged.
+- Appearance: `toastTheme` is `light` (default) or `dark`; a legacy `auto` or any other value reads as light. The same setting themes the toast and the Reports window, and both follow a change at once. `toastOpacity` sets the glass opacity, 50-100 % in 2 % steps (default 80 %). Status has an Appearance choice and a Glass opacity slider that previews while it moves and saves when released. A failed save shows an error and keeps the file unchanged.
 - New read-only **Reports** window over the reports the server saves in `%LOCALAPPDATA%\Bimwright\nwd-mcp\reports`: list by day, Open document or All documents filter, detail with the Markdown body and the recorded writes, Copy text, and Delete with a confirm step. It has no item or 3D links. Open it from **Reports** in Status or from a report row. Its size, place, view mode and text size are saved as `reportsWindow`. `nwd_report_task_result` now saves the report before it shows the card and sends its `report_id` to the plug-in; an older plug-in ignores it.
 - The Reports window does less work on a large report folder. A reload reads only reports that are new or changed since the last load. A report file over 8 MiB is skipped. A hidden window no longer reloads on every new report; it reloads once when shown again. A reload no longer waits forever when Navisworks shuts down during it.
 - **Behavior change:** dragging is on by default (`toastDragEnabled` is `true` unless the file sets `false`). A drag that loses the mouse capture or misses the mouse-up keeps the new place. While dragging, the card is not replaced, parked or resized, does not animate and stops its hover timers; a bottom-anchored card no longer jumps when its rows collapse.
@@ -67,6 +67,12 @@ Brings the Navisworks toast to the rvt-mcp glass card. Update the server and plu
 ### Report sharing
 
 - The Reports window can **Share** a report as a `.bwreport` file (sender, optional note) and **Import** such files, by button or drag and drop: up to 20 files at a time, 2 MiB each. Shared files keep only the agent-written body (omitting the adapter-appended `Recorded writes` section and raw `calls[]`), derive normalized document match names without local directories/tokens, set `source` and `changes` to `null` and `links` to `[]`, and mask structured credentials (`SecretMasker.MaskStructured`) in summary, body, sender and note. A file from another bimwright product, a newer format, or one that fails the report limits is refused and changes nothing. Imported reports live under `reports\imported\` (at most 200), show `Shared` / `From` chips and the plain-text sender note, match the active model by normalized filename for the **Open document** filter, and are never read by `nwd_get_report_history` or deleted by server `Prune()`. Navisworks reports do not carry element deep links in v1, so no rebind skill is added. See [docs/host-ui.md](docs/host-ui.md).
+
+### History: Activities tab
+
+- Redesign the History **Activities** tab ([#37](https://github.com/bimwright/nwd-mcp/pull/37)), as in rvt-mcp: commands are grouped into bursts, and each call shows WHAT (the tool's full description), INPUT (highlighted C# for `nwd_send_code`, typed parameters, baked-tool view), RUN (status, duration, estimated tokens, input and output sizes) and OUTPUT (highlighted JSON, a Table view for row arrays and the local spill receipt). It replaces the previous toast History window.
+- A call that times out is now recorded as `TIMEOUT` in History and in the call log.
+- History opens only spill files inside the local spill folder (no UNC, relative, out-of-root or reparse paths).
 
 ### Argument validation, queries, scripting, and UI
 

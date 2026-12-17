@@ -120,7 +120,7 @@ internal static class StatusVisualTests
     }
 
     /// <summary>
-    /// Q11-Toast: Appearance (Light/Dark) saves at once and previews live; Glass opacity runs 70-100 % in 2 % steps from
+    /// Q11-Toast: Appearance (Light/Dark) saves at once and previews live; Glass opacity runs 50-100 % in 2 % steps from
     /// 80 %, previews while the slider moves and saves on release. A legacy "auto" reads as Light, other preferences
     /// stay, and a failed save shows the error without touching the file.
     /// </summary>
@@ -143,10 +143,10 @@ internal static class StatusVisualTests
             var opacity = Field<Slider>(window, "_opacity");
             var value = Field<TextBlock>(window, "_opacityValue");
             var error = Field<TextBlock>(window, "_appearanceError");
-            if (theme.SelectedIndex != 0 || opacity.Value != 80 || value.Text != "80%" || opacity.Minimum != 70
+            if (theme.SelectedIndex != 0 || opacity.Value != 80 || value.Text != "80%" || opacity.Minimum != 50
                 || opacity.Maximum != 100 || opacity.TickFrequency != 2 || !opacity.IsSnapToTickEnabled
                 || error.Visibility == Visibility.Visible)
-                throw new Exception("A legacy auto theme must read as Light, and Glass opacity must start at 80 % on a 70-100 % slider in 2 % steps.");
+                throw new Exception("A legacy auto theme must read as Light, and Glass opacity must start at 80 % on a 50-100 % slider in 2 % steps.");
 
             theme.SelectedIndex = 1;
             var saved = JObject.Parse(File.ReadAllText(path));

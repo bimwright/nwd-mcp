@@ -91,7 +91,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         /// <summary>The expanded card's footer gear opens the toast settings; the card stays open.</summary>
         public void SetSettingsOpenHandler(Action handler) => _host.SetSettingsOpenHandler(handler);
 
-        /// <summary>Current frosted glass background opacity percentage (70-100, step 2).</summary>
+        /// <summary>Current frosted glass background opacity percentage (50-100, step 2).</summary>
         public int GlassOpacity => _host.GlassOpacity;
 
         /// <summary>
