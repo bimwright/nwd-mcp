@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.6.0 - 2026-12-15
+## v2.6.0 - 2026-12-17
 
 MCP SDK 2.4.1, the family installer contract (BW-INSTALL-001), and the security hardening, argument validation, Roslyn reference caching and public docs standardization prepared as v2.5.3. v2.5.3 was not published; its changes ship here.
 
@@ -67,6 +67,12 @@ Brings the Navisworks toast to the rvt-mcp glass card. Update the server and plu
 ### Report sharing
 
 - The Reports window can **Share** a report as a `.bwreport` file (sender, optional note) and **Import** such files, by button or drag and drop: up to 20 files at a time, 2 MiB each. Shared files keep only the agent-written body (omitting the adapter-appended `Recorded writes` section and raw `calls[]`), derive normalized document match names without local directories/tokens, set `source` and `changes` to `null` and `links` to `[]`, and mask structured credentials (`SecretMasker.MaskStructured`) in summary, body, sender and note. A file from another bimwright product, a newer format, or one that fails the report limits is refused and changes nothing. Imported reports live under `reports\imported\` (at most 200), show `Shared` / `From` chips and the plain-text sender note, match the active model by normalized filename for the **Open document** filter, and are never read by `nwd_get_report_history` or deleted by server `Prune()`. Navisworks reports do not carry element deep links in v1, so no rebind skill is added. See [docs/host-ui.md](docs/host-ui.md).
+
+### History: Activities tab
+
+- Redesign the History **Activities** tab ([#37](https://github.com/bimwright/nwd-mcp/pull/37)), as in rvt-mcp: commands are grouped into bursts, and each call shows WHAT (the tool's full description), INPUT (highlighted C# for `nwd_send_code`, typed parameters, baked-tool view), RUN (status, duration, estimated tokens, input and output sizes) and OUTPUT (highlighted JSON, a Table view for row arrays and the local spill receipt). It replaces the previous toast History window.
+- A call that times out is now recorded as `TIMEOUT` in History and in the call log.
+- History opens only spill files inside the local spill folder (no UNC, relative, out-of-root or reparse paths).
 
 ### Argument validation, queries, scripting, and UI
 
