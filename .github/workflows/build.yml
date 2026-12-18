@@ -124,7 +124,7 @@ jobs:
     # under Windows PowerShell 5.1 and PowerShell 7.
     name: installer-${{ matrix.shell }}
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -141,17 +141,48 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/InstallerContract.Tests.ps1 -ResultPath artifacts/installer-contract-${{ matrix.shell }}.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Inno Setup 6 is part of the windows-latest image.
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/WindowsSetup.Tests.ps1 -ResultPath artifacts/installer-windows-setup-${{ matrix.shell }}.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: installer-${{ matrix.shell }}
           path: artifacts/installer-*.json
 
+  # Builds the real package, so a packaging error shows before a release, and installs and removes the Windows Setup in a
+  # disposable profile. No Autodesk software is needed: the plug-ins compile against NuGet reference assemblies.
+  client-setup:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: client-setup
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build the Setup ZIP
+        shell: pwsh
+        run: ./scripts/package-client-setup.ps1 -Config Release
+      - name: Build and verify the Windows Setup from the same stage
+        shell: pwsh
+        run: |
+          ./scripts/package-windows-setup.ps1
+          ./tests/installer/verify-windows-setup.ps1 -Setup (Get-Item build/client-setup/NwdMcp.Setup-*-win-x64.exe).FullName
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nwd-mcp-setup
+          path: |
+            build/client-setup/NwdMcp.Setup-*-win-x64.*
+          retention-days: 14
+
   # The one required check for master: green when every job passed or was skipped for a docs-only PR.
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, docs-contract, server-tests, plugin-builds, toast-wpf, installer]
+    needs: [changes, docs-contract, server-tests, plugin-builds, toast-wpf, installer, client-setup]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
