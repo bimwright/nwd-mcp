@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Clash Detective
+
+- New `clash` toolset: `nwd_list_clash_tests` lists the document's clash tests (type, status, tolerance, last run, result counts per status) and `nwd_get_clash_results` pages through one test's results (status filter, distance, center, the two clashing item ids, assignee, description).
+- New `clash_write` toolset: `nwd_run_clash_test` runs one existing test and reports the counts before and after; `nwd_update_clash_results` sets status, assignee, description and/or adds a comment on up to 500 results, checking every id before it changes anything. Both are destructive and hidden under `--read-only`.
+- Navisworks 2026 and 2027 use `Assignee` objects and 2027 dropped `DocumentClashTests.Tests`; the plug-in reads tests through `TestsData.Value.TestsRoot` in every year and handles the assignee change per year.
+- Catalog counts: default / `--toolsets all` **44** tools, `--read-only` **28** tools, `--disable-send-code` **41** tools (were 40 / 26 / 37).
+
 ## v2.6.0 - 2026-12-15
 
 MCP SDK 2.4.1, the family installer contract (BW-INSTALL-001), and the security hardening, argument validation, Roslyn reference caching and public docs standardization prepared as v2.5.3. v2.5.3 was not published; its changes ship here.

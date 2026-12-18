@@ -138,7 +138,7 @@ public sealed class ClientNameWireTests : IDisposable
             Assert.Equal(Program.ServerInformationalVersion, claude.ServerInfo?.Version);
 
             var tools = await claude.ListToolsAsync(cancellationToken: cts.Token);
-            Assert.Equal(40, tools.Count);
+            Assert.Equal(44, tools.Count);
             var health = Assert.Single(tools, t => t.Name == "nwd_health_check");
             Assert.True(health.ProtocolTool.Meta?[Program.AlwaysLoadMetadataKey]?.GetValue<bool>() == true);
             Assert.True(health.ProtocolTool.Meta?[Program.AntigravityAlwaysLoadMetadataKey]?.GetValue<bool>() == true);

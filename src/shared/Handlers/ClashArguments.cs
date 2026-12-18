@@ -1,0 +1,64 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Bimwright.Nwd.Shared.Handlers;
+
+/// <summary>
+/// Argument rules for the Clash Detective tools. No Navisworks API: the server checks a call before it is sent and
+/// the plug-in checks it again, so both give the same INVALID_ARGUMENT message.
+/// </summary>
+public static class ClashArguments
+{
+    /// <summary>Clash result statuses in Navisworks order, as the tools spell them.</summary>
+    public static readonly string[] ResultStatuses = { "new", "active", "reviewed", "approved", "resolved" };
+
+    public const int DefaultMaxResults = 100;
+    public const int MaxResultsLimit = 1000;
+    public const int MaxUpdateIds = 500;
+    public const int MaxTextLength = 2000;
+
+    /// <summary>The canonical status for <paramref name="value"/> (case-insensitive), or null when it is not one.</summary>
+    public static string? CanonicalStatus(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var trimmed = value!.Trim();
+        return ResultStatuses.FirstOrDefault(s => string.Equals(s, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Null when the results query is valid, otherwise the error message.</summary>
+    public static string? ValidateResultsQuery(string? testId, IReadOnlyList<string>? statuses, int maxItems, int offset)
+    {
+        if (string.IsNullOrWhiteSpace(testId)) return "testId must not be blank.";
+        if (maxItems < 1 || maxItems > MaxResultsLimit) return $"maxItems must be between 1 and {MaxResultsLimit}.";
+        if (offset < 0) return "offset must not be negative.";
+        return ValidateStatuses(statuses);
+    }
+
+    /// <summary>Null when the update is valid, otherwise the error message.</summary>
+    public static string? ValidateUpdate(string? testId, IReadOnlyList<string>? resultIds, string? status,
+        string? assignedTo, string? description, string? comment)
+    {
+        if (string.IsNullOrWhiteSpace(testId)) return "testId must not be blank.";
+        if (resultIds is null || resultIds.Count == 0) return "resultIds must list at least one result id.";
+        if (resultIds.Count > MaxUpdateIds) return $"resultIds lists more than {MaxUpdateIds} ids; split the update.";
+        if (resultIds.Any(string.IsNullOrWhiteSpace)) return "resultIds must not contain blank ids.";
+        if (status is null && assignedTo is null && description is null && comment is null)
+            return "Give at least one of status, assignedTo, description or comment.";
+        if (status is not null && CanonicalStatus(status) is null)
+            return "status must be one of: " + string.Join(", ", ResultStatuses) + ".";
+        if (comment is not null && string.IsNullOrWhiteSpace(comment)) return "comment must not be blank.";
+        foreach (var (name, text) in new[] { ("assignedTo", assignedTo), ("description", description), ("comment", comment) })
+            if (text is not null && text.Length > MaxTextLength) return $"{name} is longer than {MaxTextLength} characters.";
+        return null;
+    }
+
+    private static string? ValidateStatuses(IReadOnlyList<string>? statuses)
+    {
+        if (statuses is null) return null;
+        foreach (var s in statuses)
+            if (CanonicalStatus(s) is null)
+                return "statuses must contain only: " + string.Join(", ", ResultStatuses) + ".";
+        return null;
+    }
+}

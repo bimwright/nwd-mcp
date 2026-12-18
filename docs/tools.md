@@ -1,6 +1,6 @@
-# Tool Reference (40 Tools)
+# Tool Reference (44 Tools)
 
-`nwd-mcp` exposes **40 tools** across **13 toolsets**. A default launch enables all 13 toolsets (40 tools). Passing `--read-only` (or `BIMWRIGHT_NWD_READ_ONLY=1`) filters tools by their `ReadOnly` annotation and registers **26 tools**. With `nwd_send_code` off (`--disable-send-code`), the code toolset is removed: 37 tools.
+`nwd-mcp` exposes **44 tools** across **15 toolsets**. A default launch enables all 15 toolsets (44 tools). Passing `--read-only` (or `BIMWRIGHT_NWD_READ_ONLY=1`) filters tools by their `ReadOnly` annotation and registers **28 tools**. With `nwd_send_code` off (`--disable-send-code`), the code toolset is removed: 41 tools.
 
 Every tool uses the `nwd_*` prefix. Lengths are reported in the model's display units.
 
@@ -76,28 +76,44 @@ Both tools change transient UI selection state rather than the saved model, so t
 | `nwd_get_selection_set_items` | Yes | Retrieve item IDs inside a saved selection set or search set |
 | `nwd_execute_search_set` | Yes | Resolve a saved selection set or search set (a search set runs now) and optionally select matches (`select=true`) |
 
-## 8. View Toolset (2 tools, default-on, 2 read-only)
+## 8. Clash Toolset (2 tools, default-on, 2 read-only)
+
+| Tool | Read-only | Purpose |
+|---|---:|---|
+| `nwd_list_clash_tests` | Yes | List Clash Detective tests, including those in folders: id, name, folder, type, status, tolerance (document units), `last_run`, `result_count` and counts per result status |
+| `nwd_get_clash_results` | Yes | List the results of one test (`testId`: id or name), groups flattened: status, distance and center (document units), `item1_id`/`item2_id`, assignee, description, comment count; `statuses` filter, `maxItems` 1-1000 (default 100) and `offset` paging |
+
+## 9. Clash Write Toolset (2 tools, default-on, 0 read-only)
+
+| Tool | Read-only | Purpose |
+|---|---:|---|
+| `nwd_run_clash_test` | No | Run one existing clash test and return its status, `last_run`, `elapsed_ms` and result counts before and after; Navisworks re-marks earlier results (clashes no longer found turn resolved); 300 s timeout (destructive) |
+| `nwd_update_clash_results` | No | Set status, `assignedTo` (empty clears), description and/or add a comment on up to 500 results of one test; every id is checked first and nothing changes if one is unknown or ambiguous (destructive) |
+
+Result statuses are `new`, `active`, `reviewed`, `approved` and `resolved`. Both write tools change the open document only; save it to keep the change. On Navisworks 2026 and later, a status change and a new comment record the Windows user name. Creating or editing test definitions (selections A/B, tolerance, rules) is not covered yet; use `nwd_send_code` for that.
+
+## 10. View Toolset (2 tools, default-on, 2 read-only)
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
 | `nwd_list_viewpoints` | Yes | Enumerate saved viewpoints and viewpoint folders, including nested ones |
 | `nwd_get_current_viewpoint` | Yes | Retrieve current viewport camera and display state |
 
-## 9. View Write Toolset (2 tools, default-on, 1 read-only)
+## 11. View Write Toolset (2 tools, default-on, 1 read-only)
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
 | `nwd_goto_viewpoint` | Yes | Move the viewport camera to a saved viewpoint ID (transient UI change; stays in `--read-only`) |
 | `nwd_save_viewpoint` | No | Save the active viewport state under a given viewpoint name (a blank name is refused) |
 
-## 10. Visibility Toolset (2 tools, default-on, 0 read-only)
+## 12. Visibility Toolset (2 tools, default-on, 0 read-only)
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
 | `nwd_hide_items` | No | Hide (or show when `hide=false`) specified item IDs in the model view (destructive); `hidden_count` counts each item once and `not_found` lists ids that match no item |
 | `nwd_unhide_all` | No | Show every hidden item in the model view without preserving the previous hidden set (destructive) |
 
-## 11. Code Toolset (3 tools, default-on, 0 read-only)
+## 13. Code Toolset (3 tools, default-on, 0 read-only)
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
@@ -107,7 +123,7 @@ Both tools change transient UI selection state rather than the saved model, so t
 
 `compile_only` and `modules` need a plug-in of the same release (descriptor capability `send_code_v2`); an older plug-in gets `SCRIPT_INPUTS_UNSUPPORTED` and nothing is sent. Modules are stored in `%LOCALAPPDATA%\Bimwright\nwd-mcp\modules\<name>.json`; source that looks like a credential is refused (`SCRIPT_SOURCE_NOT_STORABLE`). The save and delete tools are hidden under `--read-only` and when `nwd_send_code` is off on the server; `nwd_list_code_modules` stays, because it only reads local storage. `BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE=0` in Navisworks still blocks every script, including the compile check of a module save.
 
-## 12. ToolBaker Toolset (3 tools, default-on, 3 read-only)
+## 14. ToolBaker Toolset (3 tools, default-on, 3 read-only)
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
@@ -115,7 +131,7 @@ Both tools change transient UI selection state rather than the saved model, so t
 | `nwd_list_bake_suggestions` | Yes | List active suggestions in the local bake store; this version does not record tool usage yet, so it creates no new suggestions |
 | `nwd_create_bake_issue_draft` | Yes | Generate a draft GitHub issue for a requested reusable tool |
 
-## 13. ToolBaker Write Toolset (3 tools, default-on, 0 read-only)
+## 15. ToolBaker Write Toolset (3 tools, default-on, 0 read-only)
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
