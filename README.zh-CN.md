@@ -69,7 +69,11 @@
 Check the current version of Navisworks Manage in this PC and install the BIMwright nwd-mcp latest release for me
 ```
 
-### 方式 2：手动安装（PowerShell Setup ZIP）
+### 方式 2：手动安装（Windows 安装程序或 PowerShell ZIP）
+
+**Windows 安装程序（.exe，自 v2.6.1 起）：** 从 [GitHub Releases](https://github.com/bimwright/nwd-mcp/releases/latest) 下载 `NwdMcp.Setup-<tag>-win-x64.exe`，关闭 Navisworks Manage 后运行，然后选择 Navisworks 版本和要连接的 AI 应用。无需管理员权限。该文件尚未进行代码签名，如果 Windows 在运行前提示确认，请先与 `.sha256` 文件核对。如需卸载，请打开 **Windows 设置 -> 应用 -> 安装的应用 -> nwd-mcp**。
+
+**PowerShell Setup ZIP：**
 
 1. **下载最新版本：** 打开 [GitHub Releases](https://github.com/bimwright/nwd-mcp/releases/latest)，下载 `NwdMcp.Setup-<tag>-win-x64.zip` 并解压到任意文件夹。
 2. **运行安装脚本：** 关闭 Navisworks Manage，在解压目录打开 PowerShell，先用 `-WhatIf` 预览再执行安装：
