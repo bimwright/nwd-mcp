@@ -6,6 +6,7 @@
 - `uninstall-all.ps1` also removes the Windows Setup's `setup\` folder and Installed apps entry once everything else is gone (an incomplete removal keeps both, so it can be repeated from there), and `install.ps1` keeps the version shown there up to date. `-Inspect` now gives the reason when a detected client cannot be configured (for example `codex CLI not on PATH`).
 - Fix `uninstall-all.ps1 -Purge` stopping at the first file that is in use: it now deletes the rest of the data folder where it can, and the result lists what is left in `data.remaining` instead of an empty list.
 - Find the Claude Desktop config where version 19 keeps it on Windows: `%LOCALAPPDATA%\Claude-Data\<package>\`. The installer still read the file that the app left behind, so it could report an old `nwd-mcp` entry that no longer counts, and miss or not remove the real one.
+- Fix the plug-in keeping the "downloaded from the internet" mark when the Setup ZIP was downloaded in a browser and extracted with File Explorer. Navisworks could then refuse to load it (`0x80131515`). The installer already cleared the mark from the server and now clears it from the plug-in too. To repair an existing install, run the installer again.
 
 ## v2.6.0 - 2026-12-17
 
