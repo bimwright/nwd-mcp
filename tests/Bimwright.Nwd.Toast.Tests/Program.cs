@@ -19,6 +19,11 @@ internal static class Program
                 LightweightContractTests.Run();
                 return 0;
             }
+            if (args.Length == 1 && args[0] == "--delivery")
+            {
+                LiveDeliveryTests.Run();
+                return 0;
+            }
             if (args.Length > 0 && args[0] == "--settings")
             {
                 StatusVisualTests.Run();
@@ -102,6 +107,7 @@ internal static class Program
             StatusVisualTests.RunAppearance();
             ReportsWindowTests.Run();
             LightweightContractTests.Run();
+            LiveDeliveryTests.Run();
             Console.WriteLine("PASS: single-card activity manager and WPF guards");
             return 0;
         }

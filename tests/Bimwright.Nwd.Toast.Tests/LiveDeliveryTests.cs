@@ -1,0 +1,406 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Bimwright.Nwd.Shared.Config;
+using Bimwright.Nwd.Shared.Update;
+using Bimwright.Nwd.Shared.Views.Toast;
+using Bimwright.Nwd.Shared.Views.Update;
+using Microsoft.Win32;
+
+/// <summary>
+/// The lightweight card inside this add-in: live results through the real notifier and host on both kinds of toast
+/// thread, the display-change subscription, and the scroll-bar styles shared with the update notice.
+/// </summary>
+internal static class LiveDeliveryTests
+{
+    private const int BurstIntervalMs = 60;
+
+    internal static void Run()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "nwd-toast-delivery-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var previousPath = PluginSettings.FilePathOverride;
+        PluginSettings.FilePathOverride = Path.Combine(directory, "settings.json"); // never the user's own settings
+        try
+        {
+            CheckDisplayChangeIsMarshalled();
+            CheckUpdateNoticeSharesScrollBarStyles(Path.Combine(directory, "update-check.json"));
+            CheckParkedResultsFlushAtOnce();
+            CheckLiveResults(dedicatedThread: false);
+            // Last: the fallback thread creates the process's only WPF Application.
+            CheckLiveResults(dedicatedThread: true);
+        }
+        finally
+        {
+            PluginSettings.FilePathOverride = previousPath;
+            try { Directory.Delete(directory, recursive: true); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// LW-08: 50 results that each reach the toast thread on their own are coalesced and end in the right state; a
+    /// status card does not wait for the burst interval; closing never hangs or brings a card back.
+    /// </summary>
+    private static void CheckLiveResults(bool dedicatedThread)
+    {
+        var mode = dedicatedThread ? "dedicated toast thread" : "Navisworks dispatcher";
+        var host = new McpToastHost();
+        if (dedicatedThread)
+        {
+            if (Application.Current != null)
+                throw new Exception("The fallback thread needs a process without a WPF Application.");
+        }
+        else
+        {
+            host.SetHostDispatcher(Dispatcher.CurrentDispatcher);
+        }
+        var notifier = new McpToastNotifier(host, () => true);
+        McpToastManager manager;
+        try
+        {
+            Complete(notifier, "first_tool", true);
+            var dispatcher = Field<Dispatcher>(host, "_dispatcher");
+            manager = Field<McpToastManager>(host, "_manager");
+            if (dispatcher.CheckAccess() == dedicatedThread)
+                throw new Exception(mode + ": the host chose the other thread.");
+            T On<T>(Func<T> read) => dispatcher.Invoke(read, DispatcherPriority.Send);
+            void Drain() => dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            McpToastWindow Window() => Field<McpToastWindow>(manager, "_window");
+            string Text(string field) => On(() => Window() == null ? null : Field<TextBlock>(Window(), field).Text);
+
+            Drain();
+            if (Text("_toolText") != "First Tool")
+                throw new Exception(mode + ": the first result must show at once, got '" + Text("_toolText") + "'.");
+
+            var repaints = 0;
+            var title = On(() => Field<TextBlock>(Window(), "_toolText"));
+            var property = DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock));
+            EventHandler onText = (_, __) => repaints++;
+            On(() => { property.AddValueChanged(title, onText); return true; });
+            var clock = Stopwatch.StartNew();
+            for (var i = 1; i <= 50; i++)
+            {
+                Complete(notifier, "burst_tool_" + i, i % 10 != 0);
+                Drain(); // the toast thread is idle again before the next result, so only the manager can coalesce
+            }
+            WaitUntil(() => Text("_toolText") == "Burst Tool 50", 1500, mode + ": the last result never reached the card");
+            var elapsed = clock.ElapsedMilliseconds;
+            On(() => { property.RemoveValueChanged(title, onText); return true; });
+
+            var allowed = elapsed / BurstIntervalMs + 2; // one per interval, plus the leading and the trailing repaint
+            if (repaints > allowed)
+                throw new Exception($"{mode}: 50 results repainted {repaints} times in {elapsed} ms, expected at most {allowed}.");
+            if (Text("_miniSuccessText") != "46" || Text("_miniFailText") != "5")
+                throw new Exception($"{mode}: final counters are {Text("_miniSuccessText")}/{Text("_miniFailText")}, expected 46/5.");
+            if (notifier.History.Snapshot().Length != 51)
+                throw new Exception(mode + ": coalescing repaints must not drop calls from History.");
+
+            // Right after a live repaint a further live result would wait for the burst interval; a status does not.
+            const string statusTitle = "Toast notifications enabled";
+            var burstTimer = Field<DispatcherTimer>(manager, "_burstTimer");
+            Wait(2 * BurstIntervalMs);
+            Complete(notifier, "before_status", true);
+            Drain();
+            if (Text("_toolText") != "Before Status")
+                throw new Exception(mode + ": a result after an idle gap must show at once.");
+            notifier.OnToastEnabledChanged(true);
+            Drain();
+            if (Text("_toolText") != statusTitle || On(() => burstTimer.IsEnabled))
+                throw new Exception($"{mode}: the status card must show at once, got '{Text("_toolText")}'.");
+
+            // A status raised while a live repaint is already waiting shows with that repaint, never later.
+            Complete(notifier, "leading_result", true);
+            Drain();
+            Complete(notifier, "waiting_result", true);
+            Drain();
+            notifier.OnToastEnabledChanged(true);
+            WaitUntil(() => Text("_toolText") == statusTitle && !On(() => burstTimer.IsEnabled), 1000,
+                mode + ": a status raised during a burst never reached the card");
+
+            // Closing with a repaint waiting: the card stays closed after the burst interval has passed.
+            Complete(notifier, "after_status", true);
+            Drain();
+            Complete(notifier, "waiting_at_dismiss", true);
+            notifier.DismissAll();
+            Drain();
+            if (On(() => Window() != null || burstTimer.IsEnabled))
+                throw new Exception(mode + ": DismissAll left the card or its waiting repaint behind.");
+            Wait(3 * BurstIntervalMs);
+            if (On(() => Window() != null))
+                throw new Exception(mode + ": a dismissed card was painted again.");
+
+            // Shutdown with a card open, a repaint waiting and another result still queued.
+            Complete(notifier, "before_shutdown", true);
+            Drain();
+            Complete(notifier, "waiting_at_shutdown", true);
+            var thread = Field<Thread>(host, "_thread");
+            if (!IsSubscribed(manager))
+                throw new Exception(mode + ": the running manager must follow display changes.");
+            clock.Restart();
+            notifier.Shutdown();
+            if (clock.ElapsedMilliseconds > 1500)
+                throw new Exception($"{mode}: Shutdown took {clock.ElapsedMilliseconds} ms.");
+            if (thread != null && thread.IsAlive)
+                throw new Exception(mode + ": the fallback thread outlived Shutdown.");
+            Complete(notifier, "after_shutdown", true); // a call that was finishing on the socket thread
+            Wait(3 * BurstIntervalMs);
+            if (Window() != null)
+                throw new Exception(mode + ": a card was painted after Shutdown.");
+            if (IsSubscribed(manager))
+                throw new Exception(mode + ": Shutdown must release the process-wide display subscription.");
+            Console.WriteLine($"PASS: LW-08 {mode}: 50 live results -> {repaints} repaints in {elapsed} ms, status at once, clean dismiss and shutdown");
+        }
+        finally { host.Shutdown(); }
+    }
+
+    /// <summary>LW-08: results counted while the Navisworks frame was unusable show on the flush itself.</summary>
+    private static void CheckParkedResultsFlushAtOnce()
+    {
+        var owner = new Window
+        {
+            Width = 400, Height = 300, Left = -4000, Top = 100, ShowActivated = false, ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.Manual
+        };
+        var host = new McpToastHost();
+        host.SetHostDispatcher(Dispatcher.CurrentDispatcher);
+        var notifier = new McpToastNotifier(host, () => true);
+        try
+        {
+            notifier.SetOwnerHandle(new WindowInteropHelper(owner).EnsureHandle()); // created but not visible
+            Complete(notifier, "parked_one", true);
+            Complete(notifier, "parked_two", false);
+            notifier.FlushPendingIfUsable();
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            var started = Field<McpToastManager>(host, "_manager");
+            if (started != null && Field<McpToastWindow>(started, "_window") != null)
+                throw new Exception("A hidden Navisworks frame must keep the card parked.");
+
+            owner.Show();
+            notifier.FlushPendingIfUsable();
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            var window = Field<McpToastWindow>(Field<McpToastManager>(host, "_manager"), "_window");
+            if (window == null || Field<TextBlock>(window, "_toolText").Text != "Parked Two"
+                || Field<TextBlock>(window, "_miniSuccessText").Text != "1" || Field<TextBlock>(window, "_miniFailText").Text != "1")
+                throw new Exception("The flush must show every parked result at once.");
+        }
+        finally
+        {
+            notifier.Shutdown();
+            owner.Close();
+        }
+        Console.WriteLine("PASS: LW-08 results parked behind a hidden frame show on the flush");
+    }
+
+    /// <summary>
+    /// LW-10: the event is raised through SystemEvents on a foreign thread. That thread must not touch the position
+    /// cache; the toast thread clears it, and Dispose ends the subscription.
+    /// </summary>
+    private static void CheckDisplayChangeIsMarshalled()
+    {
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        var activity = new ActivityAggregator(() => 60);
+        // Without a captured context SystemEvents calls the handler directly on the raising thread.
+        var context = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        McpToastManager manager;
+        try { manager = new McpToastManager(dispatcher, activity, motionEnabled: () => false); }
+        finally { SynchronizationContext.SetSynchronizationContext(context); }
+        object Cache() => Field<object>(manager, "_cachedMonitorsPx");
+        void Drain() => dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+        try
+        {
+            activity.RecordResult("Find Items", "Done", true, false, true);
+            manager.Render();
+            Drain();
+            var before = Cache();
+            if (before == null)
+                throw new Exception("Placing the card must cache the monitor work areas.");
+
+            RaiseDisplaySettingsChangedOnForeignThread(); // this thread is blocked, so nothing is dispatched yet
+            if (!ReferenceEquals(before, Cache()))
+                throw new Exception("A foreign thread changed the toast's position cache.");
+            Drain();
+            if (ReferenceEquals(before, Cache()))
+                throw new Exception("The display change never cleared the position cache on the toast thread.");
+
+            manager.ApplyPosition();
+            Drain();
+            manager.DismissAllImmediate();
+            manager.Dispose();
+            if (IsSubscribed(manager))
+                throw new Exception("Dispose must release the display subscription.");
+            var afterDispose = Cache();
+            RaiseDisplaySettingsChangedOnForeignThread();
+            Drain();
+            if (!ReferenceEquals(afterDispose, Cache()))
+                throw new Exception("A disposed manager still reacted to a display change.");
+        }
+        finally
+        {
+            manager.DismissAllImmediate();
+            manager.Dispose();
+        }
+        Console.WriteLine("PASS: LW-10 a display change on a foreign thread is applied on the toast thread and Dispose unsubscribes");
+    }
+
+    /// <summary>The update notice and the card take their scroll bars from one dictionary per thread.</summary>
+    private static void CheckUpdateNoticeSharesScrollBarStyles(string statePath)
+    {
+        var cursor = new Point(-500, -500);
+        var activity = new ActivityAggregator(() => 60);
+        McpToastManager NewCard()
+        {
+            var created = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => false,
+                cursorPosition: () => cursor);
+            for (var i = 1; i <= 12; i++) activity.RecordResult("Tool " + i, "Done", true, false, true);
+            created.Render();
+            var window = Field<McpToastWindow>(created, "_window");
+            cursor = new Point(28, 14);
+            window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseEnterEvent });
+            cursor = new Point(34, 16);
+            window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseMoveEvent });
+            WaitUntil(() => window.HasExpandedRows && CardViewer(created)?.ScrollableHeight > 0, 2500, "the card did not expand");
+            return created;
+        }
+        UpdateNoticeWindow NewNotice()
+        {
+            var created = new UpdateNoticeWindow(new UpdateInfo
+            {
+                CurrentVersion = "1.0.0", LatestVersion = "1.0.1", ReleaseUrl = "https://example.invalid/",
+                ReleaseNotes = string.Join("\n", Enumerable.Range(1, 60).Select(i => "Note " + i))
+            }, statePath);
+            created.Show();
+            WaitUntil(() => NoticeViewer(created)?.ScrollableHeight > 0, 2500, "the update notice did not open");
+            return created;
+        }
+
+        McpToastManager card = null;
+        UpdateNoticeWindow notice = null;
+        try
+        {
+            card = NewCard();
+            notice = NewNotice();
+            AssertScrollBar(CardViewer(card), "card beside the notice");
+            AssertScrollBar(NoticeViewer(notice), "notice beside the card");
+
+            notice.Close();
+            notice = null;
+            AssertScrollBar(CardViewer(card), "card after the notice closed");
+
+            notice = NewNotice();
+            card.DismissAllImmediate();
+            card.Dispose();
+            card = null;
+            AssertScrollBar(NoticeViewer(notice), "notice after the card closed");
+
+            cursor = new Point(-500, -500);
+            card = NewCard();
+            AssertScrollBar(CardViewer(card), "new card beside the open notice");
+        }
+        finally
+        {
+            notice?.Close();
+            card?.DismissAllImmediate();
+            card?.Dispose();
+        }
+        Console.WriteLine("PASS: the update notice and an expanded card share scroll-bar styles; closing either keeps the other working");
+    }
+
+    private static ScrollViewer CardViewer(McpToastManager manager) =>
+        Tree(Field<ToastActivityPanel>(Field<McpToastWindow>(manager, "_window"), "_detailsPanel"))
+            .OfType<ListBox>().SelectMany(Tree).OfType<ScrollViewer>().FirstOrDefault();
+
+    private static ScrollViewer NoticeViewer(Window notice) =>
+        Tree(notice).OfType<TextBox>().Where(box => box.IsVisible).SelectMany(Tree).OfType<ScrollViewer>().FirstOrDefault();
+
+    private static void AssertScrollBar(ScrollViewer viewer, string state)
+    {
+        void Settle() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+        viewer.ScrollToTop();
+        Settle();
+        var bar = Tree(viewer).OfType<ScrollBar>().FirstOrDefault(b => b.Orientation == Orientation.Vertical && b.IsVisible);
+        if (bar == null) throw new Exception(state + ": no visible scroll bar.");
+        var thin = (Style)ToastScrollBarStyles.Create()["ToastThinScrollBar"];
+        if (!ReferenceEquals(bar.Style, thin)) throw new Exception(state + ": the scroll bar lost the thin toast style.");
+        var thumb = Tree(bar).OfType<Thumb>().FirstOrDefault();
+        if (thumb == null || thumb.ActualHeight <= 0) throw new Exception(state + ": the scroll bar has no thumb.");
+        var top = thumb.TranslatePoint(new Point(), bar).Y;
+        viewer.ScrollToEnd();
+        Settle();
+        if (viewer.VerticalOffset <= 0 || thumb.TranslatePoint(new Point(), bar).Y <= top)
+            throw new Exception(state + ": the thumb does not follow the content.");
+    }
+
+    private static void Complete(McpToastNotifier notifier, string tool, bool success) =>
+        notifier.OnCompleted(tool, success ? "{\"ok\":true,\"data\":{}}" : null, success, success ? null : "Refused", null);
+
+    private static void RaiseDisplaySettingsChangedOnForeignThread()
+    {
+        var raise = typeof(SystemEvents).GetMethod("RaiseEvent", BindingFlags.Static | BindingFlags.NonPublic, null,
+            new[] { typeof(object), typeof(object[]) }, null);
+        var key = typeof(SystemEvents).GetField("OnDisplaySettingsChangedEvent", BindingFlags.Static | BindingFlags.NonPublic);
+        Exception error = null;
+        var thread = new Thread(() =>
+        {
+            try { raise.Invoke(null, new[] { key.GetValue(null), new object[] { null, EventArgs.Empty } }); }
+            catch (Exception ex) { error = ex; }
+        }) { IsBackground = true };
+        thread.Start();
+        if (!thread.Join(5000)) throw new Exception("Raising DisplaySettingsChanged blocked the foreign thread.");
+        if (error != null) throw new Exception("DisplaySettingsChanged handler failed: " + error, error);
+    }
+
+    /// <summary>Reads the .NET Framework's own handler table: the event is static, so a leaked handler keeps its manager alive.</summary>
+    private static bool IsSubscribed(McpToastManager manager)
+    {
+        var table = (IDictionary)typeof(SystemEvents).GetField("_handlers", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        if (table == null) return false;
+        foreach (IEnumerable handlers in table.Values)
+            foreach (var handler in handlers)
+                if (ReferenceEquals(Field<Delegate>(handler, "_delegate").Target, manager)) return true;
+        return false;
+    }
+
+    private static IEnumerable<DependencyObject> Tree(DependencyObject root)
+    {
+        yield return root;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var child in Tree(VisualTreeHelper.GetChild(root, i)))
+                yield return child;
+    }
+
+    private static T Field<T>(object owner, string name) =>
+        (T)owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(owner);
+
+    private static void WaitUntil(Func<bool> condition, int maxMilliseconds, string failure)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (clock.ElapsedMilliseconds > maxMilliseconds) throw new Exception(failure);
+            Wait(10);
+        }
+    }
+
+    private static void Wait(int milliseconds)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+        timer.Tick += (_, __) => { timer.Stop(); frame.Continue = false; };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+    }
+}

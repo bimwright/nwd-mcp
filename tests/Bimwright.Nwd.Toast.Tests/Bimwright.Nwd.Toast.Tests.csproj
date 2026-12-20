@@ -70,6 +70,10 @@
     <Compile Include="..\..\src\shared\Views\HistoryWindow.cs" Link="Views\HistoryWindow.cs" />
     <Compile Include="..\..\src\shared\Views\ReportAssets.cs" Link="Views\ReportAssets.cs" />
     <Compile Include="..\..\src\shared\Views\ScrollBarFadeBehavior.cs" Link="Views\ScrollBarFadeBehavior.cs" />
+    <!-- The update notice shares the toast's scroll-bar styles. Its coordinator (GitHub, Navisworks) stays a stub. -->
+    <Compile Include="..\..\src\shared\Update\UpdateCheck.cs" Link="Update\UpdateCheck.cs" />
+    <Compile Include="..\..\src\shared\Views\Update\UpdateNoticeWindow.cs" Link="Views\Update\UpdateNoticeWindow.cs" />
+    <Reference Include="System.Net.Http" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageReference Include="IsExternalInit" Version="1.0.3">
       <PrivateAssets>all</PrivateAssets>
