@@ -32,6 +32,7 @@ internal static class LiveDeliveryTests
     internal static void Run() => WithPrivateSettings(directory =>
     {
         CheckDisplayChangeIsMarshalled();
+        CheckCardFollowsOwnerAndWorkArea();
         CheckUpdateNoticeSharesScrollBarStyles(Path.Combine(directory, "update-check.json"));
         CheckParkedResultsFlushAtOnce();
         CheckLiveResults(dedicatedThread: false);
@@ -209,8 +210,8 @@ internal static class LiveDeliveryTests
     }
 
     /// <summary>
-    /// LW-10: the event is raised through SystemEvents on a foreign thread. That thread must not touch the position
-    /// cache; the toast thread clears it, and Dispose ends the subscription.
+    /// LW-10: the event is raised through SystemEvents on a foreign thread. That thread must not touch the cached
+    /// monitors or the last placement; the toast thread clears both, and Dispose ends the subscription.
     /// </summary>
     private static void CheckDisplayChangeIsMarshalled()
     {
@@ -223,22 +224,27 @@ internal static class LiveDeliveryTests
         try { manager = new McpToastManager(dispatcher, activity, motionEnabled: () => false); }
         finally { SynchronizationContext.SetSynchronizationContext(context); }
         object Cache() => Field<object>(manager, "_cachedMonitorsPx");
+        object Placed() => Field<object>(manager, "_lastPosWindow");
+        var owner = ShowOwner();
         void Drain() => dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
         try
         {
+            manager.SetOwnerHandle(new WindowInteropHelper(owner).Handle);
             activity.RecordResult("Find Items", "Done", true, false, true);
             manager.Render();
             Drain();
+            manager.Tick(frameUsable: true);
+            Field<DispatcherTimer>(manager, "_timer").Stop(); // the next tick would fill both again
             var before = Cache();
-            if (before == null)
-                throw new Exception("Placing the card must cache the monitor work areas.");
+            if (before == null || Placed() == null)
+                throw new Exception("Placing the card must remember the monitor work areas and the placement.");
 
             RaiseDisplaySettingsChangedOnForeignThread(); // this thread is blocked, so nothing is dispatched yet
-            if (!ReferenceEquals(before, Cache()))
+            if (!ReferenceEquals(before, Cache()) || Placed() == null)
                 throw new Exception("A foreign thread changed the toast's position cache.");
             Drain();
-            if (ReferenceEquals(before, Cache()))
-                throw new Exception("The display change never cleared the position cache on the toast thread.");
+            if (Cache() != null || Placed() != null)
+                throw new Exception("The display change must clear the cached monitors and the last placement on the toast thread.");
 
             manager.ApplyPosition();
             Drain();
@@ -256,8 +262,74 @@ internal static class LiveDeliveryTests
         {
             manager.DismissAllImmediate();
             manager.Dispose();
+            owner.Close();
         }
         Console.WriteLine("PASS: LW-10 a display change on a foreign thread is applied on the toast thread and Dispose unsubscribes");
+    }
+
+    /// <summary>LW-11: the card follows its owner window, and a work area that changes without a display event.</summary>
+    private static void CheckCardFollowsOwnerAndWorkArea()
+    {
+        var activity = new ActivityAggregator(() => 60);
+        var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => false);
+        var owner = ShowOwner();
+        try
+        {
+            manager.SetOwnerHandle(new WindowInteropHelper(owner).Handle);
+            activity.RecordResult("Find Items", "Done", true, false, true);
+            manager.Render();
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            manager.Tick(frameUsable: true);
+            var window = Field<McpToastWindow>(manager, "_window");
+            Point Card()
+            {
+                if (!window.TryGetWindowDeviceRect(out var topLeft, out _)) throw new Exception("The card has no window.");
+                return topLeft;
+            }
+            void ExpectCard(Point expected, string failure)
+            {
+                manager.Tick(frameUsable: true);
+                if ((Card() - expected).Length > 1.5) throw new Exception($"{failure} The card is at {Card()}, expected {expected}.");
+            }
+
+            var ownerBefore = owner.PointToScreen(new Point());
+            var cardBefore = Card();
+            owner.Left += 60;
+            owner.Top += 40;
+            var moved = owner.PointToScreen(new Point()) - ownerBefore;
+            if (moved.Length < 20) throw new Exception("The owner window did not move.");
+            ExpectCard(cardBefore + moved, "The card did not follow its owner window.");
+
+            // As if a docked bar had reserved the top of the screen when the card was placed and is gone now: the card
+            // and everything remembered about it belong to the smaller work area, and no display event arrives.
+            var current = Card();
+            var shrunk = Field<IReadOnlyList<ToastBounds>>(manager, "_cachedMonitorsPx")
+                .Select(area => new ToastBounds(area.Left, area.Top + 300, area.Width, area.Height - 300)).ToList();
+            Set(manager, "_cachedMonitorsPx", shrunk.AsReadOnly());
+            Set(manager, "_lastTargetTopPx", (int)current.Y + 100);
+            window.SetPositionPixels((int)current.X, (int)current.Y + 100);
+            if (Math.Abs(Card().Y - current.Y - 100) > 1.5) throw new Exception("The card was not at its old place.");
+            ExpectCard(current, "The card stayed in a work area that no longer exists.");
+        }
+        finally
+        {
+            manager.DismissAllImmediate();
+            manager.Dispose();
+            owner.Close();
+        }
+        Console.WriteLine("PASS: LW-11 the card follows its owner window and a work area that changes without a display event");
+    }
+
+    private static Window ShowOwner()
+    {
+        var work = SystemParameters.WorkArea;
+        var owner = new Window
+        {
+            Width = 600, Height = 400, Left = work.Left + 120, Top = work.Top + 80, ShowActivated = false,
+            ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual
+        };
+        owner.Show();
+        return owner;
     }
 
     /// <summary>
@@ -437,6 +509,9 @@ internal static class LiveDeliveryTests
 
     private static T Field<T>(object owner, string name) =>
         (T)owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(owner);
+
+    private static void Set(object owner, string name, object value) =>
+        owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(owner, value);
 
     private static void WaitUntil(Func<bool> condition, int maxMilliseconds, string failure)
     {

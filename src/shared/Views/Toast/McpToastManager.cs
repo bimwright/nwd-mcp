@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -616,6 +617,10 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
             if (_geometry == null && TryGetOwnerGeometryPx(out var ownerPx, out var ownerWorkPx, out var ownerDipPerPx))
             {
+                // A taskbar or docked bar changes only the work area, and that raises no display event. The owner's
+                // work area is read on every call, so a cache that lacks it is out of date.
+                if (_cachedMonitorsPx != null && !_cachedMonitorsPx.Contains(ownerWorkPx))
+                    ForgetMonitorLayout();
                 PositionWindowPixels(window, options, ownerPx, ownerWorkPx, ownerDipPerPx, animate);
                 return;
             }
