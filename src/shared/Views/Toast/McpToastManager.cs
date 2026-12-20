@@ -129,7 +129,9 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             };
             _burstTimer.Tick += OnBurstTimerTick;
             // Last, so a failed constructor leaves nothing attached to this process-wide event.
-            SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+            // Best-effort: without this event the owner's work area and a drag still refresh the cached bounds.
+            try { SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged; }
+            catch (Exception) { }
         }
 
         public void SetOwnerHandle(IntPtr hwnd)
