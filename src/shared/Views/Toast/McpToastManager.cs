@@ -1,10 +1,12 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using Bimwright.Nwd.Shared.Localization;
 using Bimwright.Nwd.Shared.Config;
 
@@ -18,6 +20,9 @@ namespace Bimwright.Nwd.Shared.Views.Toast
     internal sealed class McpToastManager
     {
         private const int TickMilliseconds = 100;
+        // Live tool bursts coalesce to at most ~16 Hz (~60 ms) while single/idle calls render immediately (0 ms delay).
+        private const int BurstRenderIntervalMs = 60;
+        private static readonly long BurstRenderIntervalTicks = (long)(BurstRenderIntervalMs / 1000.0 * System.Diagnostics.Stopwatch.Frequency);
 
         private readonly Dispatcher _dispatcher;
         private readonly ActivityAggregator _aggregator;
@@ -30,6 +35,9 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private readonly Func<string> _instanceIdentity;
         private readonly Func<bool> _motionEnabled;
         private readonly DispatcherTimer _timer;
+        private readonly DispatcherTimer _burstTimer;
+        private long _lastRenderTimestamp;
+        private bool _burstRenderPending;
         private McpToastWindow _window;
         private IntPtr _ownerHandle;
         private readonly Func<ToastPositionOptions> _positionOptions;
@@ -43,7 +51,22 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private bool _growUp;
         private IReadOnlyList<ToastBounds> _dragWorkAreas;
         private IReadOnlyList<ToastBounds> _dragMonitorsPx;
+        private IReadOnlyList<ToastBounds> _cachedMonitorsPx;
         private bool _renderDeferredDuringDrag;
+        private McpToastWindow _lastPosWindow;
+        private ToastBounds _lastPosOwnerPx;
+        private double _lastPosWidthPx;
+        private double _lastPosHeightPx;
+        private double _lastPosBasisPx;
+        private double _lastPosDipPerPx;
+        private bool _lastPosGrowUp;
+        private bool _lastPosRight;
+        private bool _lastPosBottom;
+        private bool _lastPosDragEnabled;
+        private double? _lastPosOffsetX;
+        private double? _lastPosOffsetY;
+        private int _lastTargetLeftPx;
+        private int _lastTargetTopPx;
 
         /// <param name="isFrameUsable">
         /// Returns whether the owner frame can display an activity card. The callback is
@@ -100,6 +123,15 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 Interval = TimeSpan.FromMilliseconds(TickMilliseconds)
             };
             _timer.Tick += OnTimerTick;
+            _burstTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(BurstRenderIntervalMs)
+            };
+            _burstTimer.Tick += OnBurstTimerTick;
+            // Last, so a failed constructor leaves nothing attached to this process-wide event.
+            // Best-effort: without this event the owner's work area and a drag still refresh the cached bounds.
+            try { SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged; }
+            catch (Exception) { }
         }
 
         public void SetOwnerHandle(IntPtr hwnd)
@@ -141,6 +173,36 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         }
 
         /// <summary>
+        /// Coalesces high-frequency live tool bursts to ~16 Hz (60 ms) so Navisworks's UI thread never repaints
+        /// 50+ times/second during batch agent calls. Idle or first calls render immediately with 0 ms delay,
+        /// and every burst's final state is guaranteed to render on the trailing edge.
+        /// </summary>
+        public void ScheduleRender()
+        {
+            EnsureDispatcher();
+            var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_window == null || _lastRenderTimestamp == 0 || now - _lastRenderTimestamp >= BurstRenderIntervalTicks)
+            {
+                Render();
+                return;
+            }
+            _burstRenderPending = true;
+            if (!_burstTimer.IsEnabled)
+                _burstTimer.Start();
+        }
+
+        private void OnBurstTimerTick(object sender, EventArgs e)
+        {
+            _burstTimer.Stop();
+            if (!_burstRenderPending)
+                return;
+            _burstRenderPending = false;
+            // Like the work McpToastHost posts: a failed repaint must not reach Navisworks' dispatcher.
+            try { Render(); }
+            catch (Exception) { }
+        }
+
+        /// <summary>
         /// Reconciles the single WPF window to the aggregator's current render state.
         /// Call this after a mutator returns true. Calling it more often is safe because
         /// <see cref="ActivityAggregator.TakeRender"/> always reads current state.
@@ -148,6 +210,10 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         public void Render()
         {
             EnsureDispatcher();
+            _burstRenderPending = false;
+            if (_burstTimer.IsEnabled)
+                _burstTimer.Stop();
+            _lastRenderTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
 
             var render = _aggregator.TakeRender();
             if (_window != null && _window.IsDragging)
@@ -206,8 +272,11 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             EnsureDispatcher();
 
             _timer.Stop();
+            _burstTimer.Stop();
+            _burstRenderPending = false;
             _dragWorkAreas = null;
             _dragMonitorsPx = null;
+            _lastPosWindow = null;
             _renderDeferredDuringDrag = false;
             var window = _window;
             _window = null; // Ignore the close callback from this forced close.
@@ -227,11 +296,35 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _aggregator.TakeRender();
         }
 
-        /// <summary>Detach the global localization subscription before the host dies.</summary>
+        /// <summary>Detach global localization and display subscriptions before the host dies.</summary>
         public void Dispose()
         {
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             if (_dispatcher.CheckAccess())
+            {
                 _timer.Stop();
+                _burstTimer.Stop();
+            }
+        }
+
+        /// <summary>
+        /// Windows may raise this event on a thread that does not own the card. The position cache belongs to the toast
+        /// dispatcher, so it is only cleared there.
+        /// </summary>
+        private void OnDisplaySettingsChanged(object sender, EventArgs e)
+        {
+            if (_dispatcher.HasShutdownStarted)
+                return;
+            if (_dispatcher.CheckAccess())
+                ForgetMonitorLayout();
+            else
+                _dispatcher.BeginInvoke(new Action(ForgetMonitorLayout));
+        }
+
+        private void ForgetMonitorLayout()
+        {
+            _cachedMonitorsPx = null;
+            _lastPosWindow = null;
         }
 
         private void ReconcileVisible(ActivitySnapshot card)
@@ -299,15 +392,23 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 instanceIdentity: _instanceIdentity(),
                 isPaused: _isPaused,
                 setPaused: _setPaused,
-                onOpenSettings: _onOpenSettings != null ? (Action)OnSettingsClicked : null);
+                onOpenSettings: _onOpenSettings != null ? (Action)OnSettingsClicked : null,
+                isDark: _darkTheme(),
+                glassOpacity: _glassOpacity(),
+                showBranding: _showBranding());
 
             _window = window;
-            window.SetShowBranding(_showBranding());
-            window.SetDarkTheme(_darkTheme());
-            window.SetGlassOpacity(_glassOpacity());
-            var surface = (FrameworkElement)window.Content;
-            surface.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            _compactHeight = window.CompactHeight > 0 ? window.CompactHeight : surface.DesiredSize.Height;
+            _lastPosWindow = null;
+            if (window.CompactHeight > 0)
+            {
+                _compactHeight = window.CompactHeight;
+            }
+            else
+            {
+                var surface = (FrameworkElement)window.Content;
+                surface.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                _compactHeight = surface.DesiredSize.Height;
+            }
             _growUp = _positionOptions().Bottom;
             window.PrepareExpansion = extra => PrepareExpansion(window, extra);
             window.DragStarted = () => OnDragStarted(window);
@@ -378,6 +479,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             window.SizeChanged -= OnWindowSizeChanged;
             _dragWorkAreas = null;
             _dragMonitorsPx = null;
+            _lastPosWindow = null;
             _renderDeferredDuringDrag = false;
             _window = null;
             _aggregator.CardClosed(cardId);
@@ -417,6 +519,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _window = null;
             _dragWorkAreas = null;
             _dragMonitorsPx = null;
+            _lastPosWindow = null;
             _renderDeferredDuringDrag = false;
             window.SizeChanged -= OnWindowSizeChanged;
             try { window.CloseImmediate(); }
@@ -518,6 +621,10 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
             if (_geometry == null && TryGetOwnerGeometryPx(out var ownerPx, out var ownerWorkPx, out var ownerDipPerPx))
             {
+                // A taskbar or docked bar changes only the work area, and that raises no display event. The owner's
+                // work area is read on every call, so a cache that lacks it is out of date.
+                if (_cachedMonitorsPx != null && !_cachedMonitorsPx.Contains(ownerWorkPx))
+                    ForgetMonitorLayout();
                 PositionWindowPixels(window, options, ownerPx, ownerWorkPx, ownerDipPerPx, animate);
                 return;
             }
@@ -565,8 +672,23 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             var basisDip = _compactHeight > 0 ? _compactHeight : WindowHeight(window);
             var basisPx = basisDip * winPxPerDip;
 
+            if (!animate && !window.IsPositionAnimating && window.IsVisible
+                && ReferenceEquals(_lastPosWindow, window)
+                && _lastPosOwnerPx.Left == ownerPx.Left && _lastPosOwnerPx.Top == ownerPx.Top
+                && _lastPosOwnerPx.Width == ownerPx.Width && _lastPosOwnerPx.Height == ownerPx.Height
+                && Math.Abs(_lastPosWidthPx - widthPx) < 0.5 && Math.Abs(_lastPosHeightPx - heightPx) < 0.5
+                && Math.Abs(_lastPosBasisPx - basisPx) < 0.5 && Math.Abs(_lastPosDipPerPx - ownerDipPerPx) < 1e-6
+                && _lastPosGrowUp == _growUp
+                && _lastPosRight == options.Right && _lastPosBottom == options.Bottom
+                && _lastPosDragEnabled == options.DragEnabled
+                && _lastPosOffsetX == options.OffsetX && _lastPosOffsetY == options.OffsetY)
+            {
+                window.SetPositionPixels(_lastTargetLeftPx, _lastTargetTopPx);
+                return;
+            }
+
             var rawAnchorPx = AnchorPx(ownerPx, widthPx, basisPx, ownerPxPerDip, options);
-            var allMonitorsPx = GetAllMonitorWorkAreasPx();
+            var allMonitorsPx = GetCachedMonitorWorkAreasPx();
             var destWorkPx = ToastPlacement.NearestWorkArea(rawAnchorPx, allMonitorsPx, ownerWorkPx);
             var anchorPx = ToastPlacement.Clamp(rawAnchorPx, destWorkPx);
             var boundsPx = ToastPlacement.Clamp(new ToastBounds(anchorPx.Left,
@@ -574,6 +696,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
             if ((animate || window.IsPositionAnimating) && window.IsVisible)
             {
+                _lastPosWindow = null;
                 var source = PresentationSource.FromVisual(window);
                 if (source?.CompositionTarget != null)
                 {
@@ -585,7 +708,23 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
             if (window.IsVisible)
             {
-                window.SetPositionPixels((int)Math.Round(boundsPx.Left), (int)Math.Round(boundsPx.Top));
+                var targetLeftPx = (int)Math.Round(boundsPx.Left);
+                var targetTopPx = (int)Math.Round(boundsPx.Top);
+                _lastPosWindow = window;
+                _lastPosOwnerPx = ownerPx;
+                _lastPosWidthPx = widthPx;
+                _lastPosHeightPx = heightPx;
+                _lastPosBasisPx = basisPx;
+                _lastPosDipPerPx = ownerDipPerPx;
+                _lastPosGrowUp = _growUp;
+                _lastPosRight = options.Right;
+                _lastPosBottom = options.Bottom;
+                _lastPosDragEnabled = options.DragEnabled;
+                _lastPosOffsetX = options.OffsetX;
+                _lastPosOffsetY = options.OffsetY;
+                _lastTargetLeftPx = targetLeftPx;
+                _lastTargetTopPx = targetTopPx;
+                window.SetPositionPixels(targetLeftPx, targetTopPx);
             }
             else
             {
@@ -621,7 +760,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             {
                 var winPxPerDip = GetWindowPxPerDip(window, ownerDipPerPx > 0 ? 1.0 / ownerDipPerPx : 1.0);
                 var currentPx = new ToastBounds(topLeftPx.X, topLeftPx.Y, sizePx.Width, sizePx.Height);
-                var destWorkPx = ToastPlacement.NearestWorkArea(currentPx, GetAllMonitorWorkAreasPx(), ownerWorkPx);
+                var destWorkPx = ToastPlacement.NearestWorkArea(currentPx, GetCachedMonitorWorkAreasPx(), ownerWorkPx);
                 _growUp = ToastPlacement.GrowUp(currentPx, destWorkPx, extra * winPxPerDip, _positionOptions().Bottom);
                 PositionWindow(window);
                 return;
@@ -637,8 +776,13 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         {
             if (!ReferenceEquals(window, _window))
                 return;
+            _lastPosWindow = null;
             if (_geometry == null)
-                _dragMonitorsPx = GetAllMonitorWorkAreasPx();
+            {
+                // Refresh monitor bounds on drag start so plug/unplug mid-session is always seen.
+                _cachedMonitorsPx = GetAllMonitorWorkAreasPx();
+                _dragMonitorsPx = _cachedMonitorsPx;
+            }
             else
                 _dragWorkAreas = GetWorkAreasDip(GetGeometry().Item2);
         }
@@ -666,7 +810,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
         private Point ConstrainDragPixels(McpToastWindow window, Point pointPx, Point pointerPx)
         {
-            var monitors = _dragMonitorsPx ?? GetAllMonitorWorkAreasPx();
+            var monitors = _dragMonitorsPx ?? GetCachedMonitorWorkAreasPx();
             var fallback = monitors.Count > 0 ? monitors[0] : PrimaryWorkAreaPx();
             double widthPx, heightPx;
             if (window.TryGetWindowDeviceRect(out _, out var sizePx))
@@ -729,7 +873,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             if (_geometry != null)
                 return new[] { fallback };
 
-            var monitorsPx = GetAllMonitorWorkAreasPx();
+            var monitorsPx = GetCachedMonitorWorkAreasPx();
             if (monitorsPx.Count == 0)
                 return new[] { fallback };
             var scale = 1.0;
@@ -783,6 +927,11 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             }
             catch { }
             return fallback > 0 ? fallback : 1.0;
+        }
+
+        private IReadOnlyList<ToastBounds> GetCachedMonitorWorkAreasPx()
+        {
+            return _cachedMonitorsPx ?? (_cachedMonitorsPx = GetAllMonitorWorkAreasPx());
         }
 
         private static IReadOnlyList<ToastBounds> GetAllMonitorWorkAreasPx()

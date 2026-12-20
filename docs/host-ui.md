@@ -11,7 +11,8 @@ Navisworks Manage displays a single non-activating activity card for MCP command
 - **Thumbnails:** Image captures show in a 156 px slot with a thin rounded frame, without cropping or dark side bars.
 - **Appearance:** **Appearance** in Status is **Light** (default) or **Dark** and also themes the Reports window; **Glass opacity** sets the card's glass from 50 % to 100 % in 2 % steps (default 80 %). Both preview live and are saved as `toastTheme` and `toastOpacity`; a legacy `auto` reads as Light.
 - **Title and PID reveal:** The card title shows the Navisworks year and the latest calling agent name (for example `nwd-mcp 2025` plus the client name from `clientInfo.name`). The Navisworks process ID fades in on deliberate hover, with or without branding.
-- **Branding and reduced motion:** The BIMwright wordmark stays off unless **Show branding** (**Toast Brand**) is enabled. Animations respect the Windows reduced-motion setting.
+- **Branding and reduced motion:** The BIMwright wordmark stays off unless **Show branding** (**Toast Brand**) is enabled. Animations respect the Windows reduced-motion setting and are off in a Remote Desktop session.
+- **Bursts:** Results that arrive in quick succession update the card at most once every 60 ms; the last result always shows, and History records every call.
 - **Privacy and memory scope:** Hover summaries live in memory only and are discarded when the card closes or resets. They do not enable call recording or retain raw requests, response JSON, or script source. `nwd_health_check` does not appear on the card.
 
 ## Pause for Today
