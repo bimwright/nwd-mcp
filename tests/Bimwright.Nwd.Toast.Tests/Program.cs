@@ -19,6 +19,11 @@ internal static class Program
                 LightweightContractTests.Run();
                 return 0;
             }
+            if (args.Length == 1 && args[0] == LiveDeliveryTests.FallbackDisplayEventsArgument)
+            {
+                LiveDeliveryTests.RunFallbackDisplayEvents();
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--delivery")
             {
                 LiveDeliveryTests.Run();
