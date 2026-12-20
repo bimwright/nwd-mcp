@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Make the activity toast lighter on Navisworks' UI thread, as in rvt-mcp v2.6.1. Settings, notification text and tools do not change.
+  - The card is drawn without blur, drop-shadow effects or opacity masks. The shadow is now two plain layers in a 12 DIP margin (was 24), the colour wave around the card is now a ripple on its status icon, and the highlight that followed the pointer is gone.
+  - Expanding and then collapsing the card resizes its window at most twice, instead of on every animation frame.
+  - Results that arrive in a burst are painted at most once every 60 ms, and the last one always shows. The first result after a pause, status cards, and turning toasts on or off are painted without that wait. History still records every call.
+  - A new result is added to the open timeline without rebuilding the rows already there, and image previews are read and decoded off the UI thread.
+  - Motion is off in a Remote Desktop session.
+- Fix a toast that could appear after the add-in had shut down its toast, when a call finished at that moment.
+
 ## v2.6.1 - 2026-12-19
 
 Installer fixes and a Windows Setup. The tools are the same as in v2.6.0. If Navisworks did not load the plug-in after an install from a downloaded ZIP, run the v2.6.1 installer over it.
