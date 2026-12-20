@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -29,25 +28,22 @@ internal static class LiveDeliveryTests
 {
     private const int BurstIntervalMs = 60;
 
-    internal static void Run() => WithPrivateSettings(directory =>
-    {
-        CheckDisplayChangeIsMarshalled();
-        CheckCardFollowsOwnerAndWorkArea();
-        CheckUpdateNoticeSharesScrollBarStyles(Path.Combine(directory, "update-check.json"));
-        CheckParkedResultsFlushAtOnce();
-        CheckLiveResults(dedicatedThread: false);
-        CheckDisplayEventsOutliveFallbackThread();
-        // Last: the fallback thread creates the process's only WPF Application.
-        CheckLiveResults(dedicatedThread: true);
-    });
-
-    private static void WithPrivateSettings(Action<string> body)
+    internal static void Run()
     {
         var directory = Path.Combine(Path.GetTempPath(), "nwd-toast-delivery-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var previousPath = PluginSettings.FilePathOverride;
         PluginSettings.FilePathOverride = Path.Combine(directory, "settings.json"); // never the user's own settings
-        try { body(directory); }
+        try
+        {
+            CheckDisplayChangeIsMarshalled();
+            CheckCardFollowsOwnerAndWorkArea();
+            CheckUpdateNoticeSharesScrollBarStyles(Path.Combine(directory, "update-check.json"));
+            CheckParkedResultsFlushAtOnce();
+            CheckLiveResults(dedicatedThread: false);
+            // Last: the fallback thread creates the process's only WPF Application.
+            CheckLiveResults(dedicatedThread: true);
+        }
         finally
         {
             PluginSettings.FilePathOverride = previousPath;
@@ -331,55 +327,6 @@ internal static class LiveDeliveryTests
         owner.Show();
         return owner;
     }
-
-    /// <summary>
-    /// LW-10: the first subscriber of a process decides which thread owns the SystemEvents window, so this runs in a
-    /// process of its own (<see cref="RunFallbackDisplayEvents"/>).
-    /// </summary>
-    private static void CheckDisplayEventsOutliveFallbackThread()
-    {
-        var start = new ProcessStartInfo(typeof(LiveDeliveryTests).Assembly.Location, FallbackDisplayEventsArgument)
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true
-        };
-        using (var child = Process.Start(start))
-        {
-            var error = child.StandardError.ReadToEnd();
-            child.WaitForExit();
-            if (child.ExitCode != 0)
-                throw new Exception("Display events after the fallback thread ended: " + error);
-        }
-        Console.WriteLine("PASS: LW-10 display events keep working in the process after the fallback thread has ended");
-    }
-
-    internal const string FallbackDisplayEventsArgument = "--fallback-display-events";
-
-    /// <summary>Child process: the toast's own thread is the first to need SystemEvents, then it ends.</summary>
-    internal static void RunFallbackDisplayEvents() => WithPrivateSettings(_ =>
-    {
-        var host = new McpToastHost();
-        var notifier = new McpToastNotifier(host, () => true);
-        Complete(notifier, "first_tool", true);
-        var thread = Field<Thread>(host, "_thread");
-        if (thread == null || !IsSubscribed(Field<McpToastManager>(host, "_manager")))
-            throw new Exception("The host did not start its fallback thread.");
-        notifier.Shutdown();
-        if (thread.IsAlive) throw new Exception("The fallback thread outlived Shutdown.");
-
-        using (var seen = new ManualResetEvent(false))
-        {
-            SystemEvents.DisplaySettingsChanged += (_, __) => seen.Set();
-            const BindingFlags any = BindingFlags.Static | BindingFlags.Instance | BindingFlags.NonPublic;
-            var events = typeof(SystemEvents).GetField("systemEvents", any).GetValue(null);
-            var window = (IntPtr)typeof(SystemEvents).GetField("windowHandle", any).GetValue(events);
-            const int displayChange = 0x007E; // WM_DISPLAYCHANGE, to this process's own window only
-            PostMessage(window, displayChange, new IntPtr(32), IntPtr.Zero);
-            if (!seen.WaitOne(5000)) throw new Exception("the SystemEvents window ended with the toast thread.");
-        }
-    });
-
-    [DllImport("user32.dll")]
-    private static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 
     /// <summary>The update notice and the card take their scroll bars from one dictionary per thread.</summary>
     private static void CheckUpdateNoticeSharesScrollBarStyles(string statePath)

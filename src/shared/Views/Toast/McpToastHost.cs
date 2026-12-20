@@ -5,7 +5,6 @@ using System.Windows;
 using System.Windows.Threading;
 using Bimwright.Nwd.Shared.Config;
 using Bimwright.Nwd.Shared.Logging;
-using Microsoft.Win32;
 
 namespace Bimwright.Nwd.Shared.Views.Toast
 {
@@ -287,7 +286,6 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                         }
 
                         _dispatcher = Dispatcher.CurrentDispatcher;
-                        KeepSystemEventsOffThisThread();
                         _manager = CreateManager(_dispatcher);
                         if (_ownerHandle != IntPtr.Zero)
                             _manager.SetOwnerHandle(_ownerHandle);
@@ -336,27 +334,6 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                     _dispatcher = null;
 
             }
-        }
-
-        /// <summary>
-        /// .NET Framework puts the process-wide SystemEvents window on the first subscriber's thread when that thread
-        /// is STA. The fallback thread ends with the toast, and display events would then stop for all of Navisworks.
-        /// A first subscriber that is not STA makes SystemEvents run its own thread instead.
-        /// </summary>
-        private static void KeepSystemEventsOffThisThread()
-        {
-            var subscriber = new Thread(() =>
-            {
-                EventHandler none = (_, __) => { };
-                try
-                {
-                    SystemEvents.DisplaySettingsChanged += none;
-                    SystemEvents.DisplaySettingsChanged -= none;
-                }
-                catch { } // The manager's own subscription reports the failure.
-            }) { IsBackground = true };
-            subscriber.Start();
-            subscriber.Join();
         }
 
         internal void Post(Action<McpToastManager> action)
