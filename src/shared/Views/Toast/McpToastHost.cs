@@ -300,7 +300,11 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                     }
 
                     if (startupError != null)
+                    {
+                        _manager?.Dispose();
+                        _manager = null;
                         return;
+                    }
 
                     try
                     {
@@ -308,6 +312,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                     }
                     finally
                     {
+                        _manager?.Dispose();
                         if (_toastApplication != null)
                         {
                             try { _toastApplication.Shutdown(); }
@@ -414,6 +419,10 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 _shutdownRequested = true;
             }
 
+            // No manager can be created past the flag. Release its process-wide display subscription even when the
+            // dispatcher is already shutting down; Dispose is safe from any thread and may run twice.
+            _manager?.Dispose();
+
             if (!_usesDedicatedThread)
                 return;
 
@@ -460,7 +469,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             if (dispatcher == null || manager == null || dispatcher.HasShutdownStarted)
                 return;
 
-            dispatcher.BeginInvoke(new Action(() =>
+            dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
                 try
                 {
