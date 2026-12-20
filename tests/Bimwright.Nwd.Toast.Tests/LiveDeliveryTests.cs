@@ -431,6 +431,13 @@ internal static class LiveDeliveryTests
             window.SetPositionPixels((int)current.X, (int)current.Y + 100);
             if (Math.Abs(Card().Y - current.Y - 100) > 1.5) throw new Exception("The card was not at its old place.");
             ExpectCard(current, "The card stayed in a work area that no longer exists.");
+
+            // Nothing changed since: idle ticks must keep the cached bounds instead of reading the monitors again.
+            var settled = Field<IReadOnlyList<ToastBounds>>(manager, "_cachedMonitorsPx");
+            manager.Tick(frameUsable: true);
+            manager.Tick(frameUsable: true);
+            if (settled == null || !ReferenceEquals(settled, Field<IReadOnlyList<ToastBounds>>(manager, "_cachedMonitorsPx")))
+                throw new Exception("Idle ticks threw away a work area that is still right.");
         }
         finally
         {
