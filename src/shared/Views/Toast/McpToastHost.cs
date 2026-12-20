@@ -471,6 +471,9 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
             dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
+                // Navisworks' dispatcher outlives this host, so work queued before Shutdown still runs after it.
+                if (_shutdownRequested)
+                    return;
                 try
                 {
                     action(manager);
