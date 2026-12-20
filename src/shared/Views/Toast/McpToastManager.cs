@@ -195,7 +195,9 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             if (!_burstRenderPending)
                 return;
             _burstRenderPending = false;
-            Render();
+            // Like the work McpToastHost posts: a failed repaint must not reach Navisworks' dispatcher.
+            try { Render(); }
+            catch (Exception) { }
         }
 
         /// <summary>

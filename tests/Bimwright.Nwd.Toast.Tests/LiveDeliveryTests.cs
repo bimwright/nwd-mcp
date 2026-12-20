@@ -40,6 +40,8 @@ internal static class LiveDeliveryTests
             CheckCardFollowsOwnerAndWorkArea();
             CheckUpdateNoticeSharesScrollBarStyles(Path.Combine(directory, "update-check.json"));
             CheckParkedResultsFlushAtOnce();
+            CheckDirectPathsDrawAtOnce();
+            CheckFailedBurstPaintIsContained();
             CheckLiveResults(dedicatedThread: false);
             // Last: the fallback thread creates the process's only WPF Application.
             CheckLiveResults(dedicatedThread: true);
@@ -196,6 +198,26 @@ internal static class LiveDeliveryTests
             if (window == null || Field<TextBlock>(window, "_toolText").Text != "Parked Two"
                 || Field<TextBlock>(window, "_miniSuccessText").Text != "1" || Field<TextBlock>(window, "_miniFailText").Text != "1")
                 throw new Exception("The flush must show every parked result at once.");
+
+            // While the user drags the card its window outlives a hidden frame, so here a flush could wait.
+            var manager = Field<McpToastManager>(host, "_manager");
+            StretchBurstInterval(manager);
+            window.IsHitTestVisible = false; // the real cursor must not end the pretended drag
+            Set(window, "_dragPending", true);
+            owner.Hide();
+            Set(manager, "_lastRenderTimestamp", 0L);
+            Complete(notifier, "parked_three", true);
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            if (Field<TextBlock>(window, "_toolText").Text != "Parked Two")
+                throw new Exception("A hidden Navisworks frame must keep a new result off the dragged card.");
+            owner.Show();
+            JustPainted(manager);
+            notifier.FlushPendingIfUsable();
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            var flushed = Field<TextBlock>(window, "_toolText").Text;
+            Set(window, "_dragPending", false);
+            if (flushed != "Parked Three")
+                throw new Exception("The flush waited for the burst interval; the card shows '" + flushed + "'.");
         }
         finally
         {
@@ -204,6 +226,109 @@ internal static class LiveDeliveryTests
         }
         Console.WriteLine("PASS: LW-08 results parked behind a hidden frame show on the flush");
     }
+
+    /// <summary>
+    /// LW-08: pause, on/off, a new status and a preview draw on their own. Each starts right after a paint, where a
+    /// live result waits for the burst interval.
+    /// </summary>
+    private static void CheckDirectPathsDrawAtOnce()
+    {
+        var host = new McpToastHost();
+        host.SetHostDispatcher(Dispatcher.CurrentDispatcher);
+        var notifier = new McpToastNotifier(host, () => true);
+        void Drain() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+        try
+        {
+            Complete(notifier, "first_tool", true);
+            Drain();
+            var manager = Field<McpToastManager>(host, "_manager");
+            StretchBurstInterval(manager);
+            McpToastWindow Window() => Field<McpToastWindow>(manager, "_window");
+            string Text(string field) => Window() == null ? "(closed)" : Field<TextBlock>(Window(), field).Text;
+            void AtOnce(string path, Action trigger, Func<bool> drawn)
+            {
+                JustPainted(manager);
+                trigger();
+                Drain();
+                if (!drawn())
+                    throw new Exception(path + " waited for the burst interval; the card shows '" + Text("_toolText") + "'.");
+            }
+
+            JustPainted(manager);
+            Complete(notifier, "second_tool", true);
+            Drain();
+            if (Text("_toolText") != "First Tool")
+                throw new Exception("A live result right after a paint must wait, or this check proves nothing.");
+            manager.Render();
+
+            AtOnce("Pause for today", () => notifier.PauseForToday(), () => Window() == null);
+            notifier.ResumeFromPause();
+            Complete(notifier, "third_tool", true);
+            Drain();
+            manager.Render();
+            if (Text("_toolText") != "Third Tool") throw new Exception("The result after a pause did not show.");
+            AtOnce("Turning toasts on", () => notifier.OnToastEnabledChanged(true),
+                () => Text("_toolText") == "Toast notifications enabled");
+            AtOnce("A new status", () => notifier.OnPreferenceSaveFailed(), () => Text("_toolText") == "Show branding");
+            AtOnce("An opacity preview", () => notifier.SetGlassOpacity(72, showPreview: true),
+                () => Text("_toolText") == "Glass opacity" && Text("_bodyText") == "72%");
+        }
+        finally { notifier.Shutdown(); }
+        Console.WriteLine("PASS: LW-08 pause, on/off, status and preview draw at once, right after a paint");
+    }
+
+    /// <summary>The waiting repaint of a burst runs from a timer on Navisworks' dispatcher: its failure stays inside.</summary>
+    private static void CheckFailedBurstPaintIsContained()
+    {
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        var activity = new ActivityAggregator(() => 60);
+        var failing = false;
+        var failures = 0;
+        var manager = new McpToastManager(dispatcher, activity, motionEnabled: () => false, instanceIdentity: () =>
+        {
+            if (!failing) return null;
+            failures++;
+            throw new InvalidOperationException("paint failure");
+        });
+        Exception escaped = null;
+        DispatcherUnhandledExceptionEventHandler onEscape = (_, e) => { escaped = e.Exception; e.Handled = true; };
+        dispatcher.UnhandledException += onEscape;
+        try
+        {
+            activity.RecordResult("First", "Done", true, false, true);
+            manager.Render();
+            JustPainted(manager);
+            activity.RecordResult("Second", "Done", true, false, true);
+            manager.ScheduleRender();
+            failing = true;
+            WaitUntil(() => failures > 0, 2000, "the waiting repaint never ran");
+            dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            failing = false;
+            if (escaped != null)
+                throw new Exception("A failed repaint reached the host's dispatcher: " + escaped.Message);
+
+            activity.RecordResult("Third", "Done", true, false, true);
+            manager.Render();
+            if (Field<TextBlock>(Field<McpToastWindow>(manager, "_window"), "_toolText").Text != "Third")
+                throw new Exception("The card did not recover after a failed repaint.");
+        }
+        finally
+        {
+            failing = false;
+            dispatcher.UnhandledException -= onEscape;
+            manager.DismissAllImmediate();
+            manager.Dispose();
+        }
+        Console.WriteLine("PASS: a failed burst repaint stays inside the toast and the next result shows");
+    }
+
+    /// <summary>As if the card was painted a moment ago, however slow this machine is.</summary>
+    private static void JustPainted(McpToastManager manager) =>
+        Set(manager, "_lastRenderTimestamp", Stopwatch.GetTimestamp() + 10 * Stopwatch.Frequency);
+
+    /// <summary>A path that waits for the burst cannot pass by luck within the check.</summary>
+    private static void StretchBurstInterval(McpToastManager manager) =>
+        Field<DispatcherTimer>(manager, "_burstTimer").Interval = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// LW-10: the event is raised through SystemEvents on a foreign thread. That thread must not touch the cached
