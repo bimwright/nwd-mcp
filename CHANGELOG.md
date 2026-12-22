@@ -10,6 +10,7 @@
   - Results that arrive in a burst are painted at most once every 60 ms, and the last one always shows. The first result after a pause, status cards, and turning toasts on or off are painted without that wait, unless a repaint is already waiting; then they show with it. History still records every call.
   - A new result is added to the open timeline without rebuilding the rows already there, and image previews are read and decoded off the UI thread.
   - Motion is off in a Remote Desktop session.
+- Fix the activity toast opening and closing late under the pointer when the computer is busy. The short hover delay waited until Navisworks' UI thread was idle, which could take seconds; it now runs on time.
 - Fix a toast that could appear after the add-in had shut down its toast, when a call finished at that moment.
 
 ## v2.6.1 - 2026-12-19
