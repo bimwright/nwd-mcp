@@ -30,7 +30,7 @@
 | Hạng mục | Chi tiết |
 |---|---|
 | Ứng dụng host | Autodesk Navisworks Manage 2022-2027 (Windows; không hỗ trợ Freedom và Simulate) |
-| Kiến trúc | MCP stdio server .NET 8 + plug-in in-process `net48` cho từng năm Navisworks |
+| Kiến trúc | MCP stdio server .NET 10 + plug-in in-process `net48` cho từng năm Navisworks |
 | Kênh cục bộ | Loopback TCP NDJSON cho mọi năm (2022-2027), xác thực bằng token 32 byte |
 | Bề mặt công cụ | 40 công cụ trên 13 toolset (bật hết mặc định), kèm C# scripting và ToolBaker |
 | Kiểm soát an toàn | Chế độ `--read-only` (26 công cụ chỉ đọc), ghim PID/tài liệu, bảo vệ `HOST_BUSY` |
@@ -104,7 +104,7 @@ Hướng dẫn chi tiết (nâng cấp, gỡ cài đặt, NuGet, Claude Desktop 
 AI Client (Claude / Antigravity / Codex / Grok Build / Pi / OpenCode / ...)
   |  MCP qua stdio
   v
-Bimwright.Nwd.Server (cổng console .NET 8)
+Bimwright.Nwd.Server (cổng console .NET 10)
   |  Loopback TCP NDJSON (2022-2027) + token phiên 32 byte
   v
 Bimwright.Nwd.Plugin.NavisYY (add-in net48 theo từng năm trong Navisworks Manage)
@@ -113,7 +113,7 @@ Bimwright.Nwd.Plugin.NavisYY (add-in net48 theo từng năm trong Navisworks Man
 Autodesk.Navisworks.Api (2022-2027)
 ```
 
-- Hai tiến trình cục bộ: server `.NET 8` không phụ thuộc SDK Navisworks nên có thể build và chạy test trên mọi máy.
+- Hai tiến trình cục bộ: server `.NET 10` không phụ thuộc SDK Navisworks nên có thể build và chạy test trên mọi máy.
 - Thống nhất nền tảng và truyền tải: cả 6 plug-in đều dùng `net48` và giao tiếp qua loopback TCP NDJSON (không tách Named Pipe).
 - Thiết kế đầy đủ, descriptor khám phá phiên và quy tắc kiểm tra trạng thái sống: [ARCHITECTURE.md](ARCHITECTURE.md).
 
