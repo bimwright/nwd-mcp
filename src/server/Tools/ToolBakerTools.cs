@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
 using Bimwright.Nwd.Server;
 using Bimwright.Nwd.Server.Bake;
@@ -92,7 +93,7 @@ public sealed class ToolBakerTools
             "## Suggestion",
             "- id: `" + suggestion.Id + "`",
             "- source: `" + suggestion.Source + "`",
-            "- score: `" + suggestion.Score + "`",
+            "- score: `" + suggestion.Score.ToString(CultureInfo.InvariantCulture) + "`",
             "",
             "## Payload",
             "```json",

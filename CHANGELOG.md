@@ -13,6 +13,7 @@
   - Motion is off in a Remote Desktop session.
 - Fix the activity toast opening and closing late under the pointer when the computer is busy. The short hover delay waited until Navisworks' UI thread was idle, which could take seconds; it now runs on time.
 - Fix a toast that could appear after the add-in had shut down its toast, when a call finished at that moment.
+- Fix the score in a ToolBaker issue draft (`nwd_create_bake_issue_draft`) following the Windows regional format: `4.5` came out as `4,5` on a computer set to Vietnamese, Russian or another format with a decimal comma. It now always uses a dot.
 
 ## v2.6.1 - 2026-12-19
 
