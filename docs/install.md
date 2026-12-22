@@ -4,7 +4,7 @@ Each release has a Windows Setup (`.exe`, see [Windows Setup](#windows-setup-exe
 
 ## Setup ZIP (Recommended)
 
-Download the client setup ZIP from [GitHub Releases](https://github.com/bimwright/nwd-mcp/releases/latest). Each release archive (`NwdMcp.Setup-<tag>-win-x64.zip`) bundles the self-contained `.NET 8` MCP gateway (`nwd-mcp.exe`) and the prebuilt `net48` Navisworks Manage plug-ins for years `2022-2027` (listed in `manifest.json`). Only 2025 and 2027 have been run live; 2022-2024 and 2026 are build-verified against their Autodesk API reference assemblies.
+Download the client setup ZIP from [GitHub Releases](https://github.com/bimwright/nwd-mcp/releases/latest). Each release archive (`NwdMcp.Setup-<tag>-win-x64.zip`) bundles the self-contained `.NET 10` MCP gateway (`nwd-mcp.exe`) and the prebuilt `net48` Navisworks Manage plug-ins for years `2022-2027` (listed in `manifest.json`). Only 2025 and 2027 have been run live; 2022-2024 and 2026 are build-verified against their Autodesk API reference assemblies.
 
 Close Autodesk Navisworks Manage before installing or upgrading because Navisworks locks the add-in DLLs.
 

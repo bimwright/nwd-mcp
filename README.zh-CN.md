@@ -30,7 +30,7 @@
 | 项目 | 说明 |
 |---|---|
 | 宿主应用 | Autodesk Navisworks Manage 2022-2027（Windows；不支持 Freedom 与 Simulate） |
-| 架构 | .NET 8 MCP stdio 服务端 + 按年份编译的 `net48` 进程内插件 |
+| 架构 | .NET 10 MCP stdio 服务端 + 按年份编译的 `net48` 进程内插件 |
 | 本地传输 | 全年份（2022-2027）统一采用回环 TCP NDJSON，32 字节令牌认证 |
 | 工具集 | 13 个工具组共 40 个类型化工具（默认全部启用），附带 C# 脚本与 ToolBaker |
 | 安全控制 | `--read-only` 模式（26 个只读工具）、PID/文档绑定、`HOST_BUSY` 保护 |
@@ -104,7 +104,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-bundle.ps1 -Year 2025
 AI 客户端 (Claude / Antigravity / Codex / Grok Build / Pi / OpenCode / ...)
   |  stdio MCP 协议
   v
-Bimwright.Nwd.Server (.NET 8 控制台网关)
+Bimwright.Nwd.Server (.NET 10 控制台网关)
   |  回环 TCP NDJSON (2022-2027) + 32 字节会话令牌
   v
 Bimwright.Nwd.Plugin.NavisYY (Navisworks Manage 进程内 net48 插件)
@@ -113,7 +113,7 @@ Bimwright.Nwd.Plugin.NavisYY (Navisworks Manage 进程内 net48 插件)
 Autodesk.Navisworks.Api (2022-2027)
 ```
 
-- 双本地进程设计：`.NET 8` 服务端不依赖 Navisworks SDK，可在未安装 Navisworks 的机器上独立构建与测试。
+- 双本地进程设计：`.NET 10` 服务端不依赖 Navisworks SDK，可在未安装 Navisworks 的机器上独立构建与测试。
 - 统一运行时与传输：全部 6 个年份插件均面向 `net48` 并统一使用回环 TCP NDJSON（不拆分 Named Pipe）。
 - 完整架构、会话发现描述符与存活校验规则：[ARCHITECTURE.md](ARCHITECTURE.md)。
 

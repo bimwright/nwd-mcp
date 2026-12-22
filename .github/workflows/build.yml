@@ -60,7 +60,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.404'
       - name: Restore
         run: dotnet restore src/NwdMcp.sln
       - name: Build + test (the test project pulls in the server transitively)
@@ -91,7 +91,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.404'
       - name: Build Navisworks 20${{ matrix.year }} plug-in
         run: dotnet build src/plugin-navis${{ matrix.year }}/Bimwright.Nwd.Plugin.Navis${{ matrix.year }}.csproj -c Release
       - name: No Autodesk binaries in the output
@@ -113,7 +113,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.404'
       - name: WPF toast, Status and Reports windows (net48)
         run: dotnet run --project tests/Bimwright.Nwd.Toast.Tests -c Release
 
@@ -162,7 +162,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.404'
       - name: Build the Setup ZIP
         shell: pwsh
         run: ./scripts/package-client-setup.ps1 -Config Release

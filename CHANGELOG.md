@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Move the server to .NET 10 LTS. The Setup ZIP and the Windows Setup include the runtime, so nothing changes for them; the framework-dependent NuGet tool `Bimwright.Nwd.Server` now needs .NET 10. The plug-ins stay on .NET Framework 4.8.
+- Update `ModelContextProtocol` and its Skills and Tasks extensions from 2.4.1 to 2.5.0, which no longer supports .NET 8.
 - Make the activity toast lighter on Navisworks' UI thread, as in rvt-mcp v2.6.1. Settings, notification text and tools do not change.
   - The card is drawn without blur, drop-shadow effects or opacity masks. The shadow is now two plain layers in a 12 DIP margin (was 24), the colour wave around the card is now a ripple on its status icon, and the highlight that followed the pointer is gone.
   - Expanding and then collapsing the card resizes its window at most twice, instead of on every animation frame.

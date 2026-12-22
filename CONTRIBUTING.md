@@ -7,7 +7,7 @@ Thanks for your interest. Bimwright is a professional-grade MCP gateway for Navi
 ### Prereqs
 
 - Windows 10/11 (Navisworks Manage is Windows-only).
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) — required for the server and tests.
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), 10.0.404 or a later 10.0.4xx patch (`global.json`) — required for the server and tests.
 - .NET Framework 4.8 Developer Pack — required to compile the net48 plugin projects.
 - Visual Studio 2022+ or JetBrains Rider.
 - One or more Navisworks Manage installations (2022–2027) for plugin compile and runtime testing.
@@ -24,7 +24,7 @@ dotnet build src/server/Bimwright.Nwd.Server.csproj -c Debug
 
 **Close every running Navisworks Manage before building the plugin.** Plugin DLLs deploy to `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Nwd.bundle\` as part of the build, and Navisworks holds file locks on loaded plugins.
 
-Build output lands in `src/plugin-navisYY/bin/Debug/` and `src/server/bin/Debug/net8.0/`.
+Build output lands in `src/plugin-navisYY/bin/Debug/` and `src/server/bin/Debug/net10.0/`.
 
 ### Run tests
 
@@ -32,7 +32,7 @@ Build output lands in `src/plugin-navisYY/bin/Debug/` and `src/server/bin/Debug/
 dotnet test tests/Bimwright.Nwd.Tests/Bimwright.Nwd.Tests.csproj -c Debug
 ```
 
-Tests are pure .NET 8 xUnit, no Navisworks dependency — they cover configuration, toolset filtering, transport, dynamic gating, and schema snapshots. Anything that needs a live Navisworks document is tested manually.
+Tests are pure .NET 10 xUnit, no Navisworks dependency — they cover configuration, toolset filtering, transport, dynamic gating, and schema snapshots. Anything that needs a live Navisworks document is tested manually.
 
 ## Project layout
 
@@ -47,7 +47,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the conceptual model. Quick reference
 | `src/shared/Security/` | `SecretMasker`, `ErrorSanitizer` |
 | `src/shared/ToolBaker/` | Roslyn-based self-evolution engine |
 | `src/plugin-navisYY/` | Navisworks version shells (2022-2027) |
-| `tests/Bimwright.Nwd.Tests/` | xUnit tests (pure .NET 8, no Navisworks API) |
+| `tests/Bimwright.Nwd.Tests/` | xUnit tests (pure .NET 10, no Navisworks API) |
 | `scripts/` | `install-bundle.ps1`, `PackageContents.template.xml` |
 
 ## Adding a new MCP tool
