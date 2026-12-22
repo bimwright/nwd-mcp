@@ -39,7 +39,7 @@ From v2.6.1, `NwdMcp.Setup-v<version>-win-x64.exe` is the same package with a wi
 
 1. Compare the file with its `.sha256` asset: `Get-FileHash .\NwdMcp.Setup-v<version>-win-x64.exe`. The file is not code-signed yet, so Windows SmartScreen may show a warning.
 2. Close Navisworks Manage and run the file as your normal Windows user. It needs no administrator rights.
-3. Choose the Navisworks versions. A version that already has nwd-mcp is always updated with the rest, because every installed Navisworks version must match the server.
+3. Choose the Navisworks versions to add or update. A version you leave unticked stays as it is. If it already has nwd-mcp, its older plug-in then runs with the newer server, and some tools may not work there until you update it too.
 4. Tick the AI apps to connect. None is ticked for you, and an app that already starts this server needs no tick. Claude Desktop uses the [`.mcpb` extension](#claude-desktop-extension-mcpb) instead.
 5. Check the plan and click **Install**. Nothing changes before that. The last page says what is left to do; "installed" does not mean that Navisworks and your AI app are connected yet, so finish with the verification step of the [README quick start](../README.md#quick-start).
 
@@ -52,7 +52,7 @@ Switches for an unattended run, for example by an IT administrator for the signe
 | Command | Effect |
 |---|---|
 | `NwdMcp.Setup-v<version>-win-x64.exe /VERYSILENT /SUPPRESSMSGBOXES` | Install for every detected Navisworks version; connect no AI app |
-| `... /YEARS=2025,2026` | Only these Navisworks versions (plus those that already have nwd-mcp) |
+| `... /YEARS=2025,2026` | Only these Navisworks versions; another one that already has nwd-mcp stays as it is |
 | `... /CLIENTS=codex,vscode` | Also connect these AI apps, with the names `install.ps1 -Client` takes |
 | `... /LOG="C:\path\setup.log"` | Write the log there instead of `%TEMP%` |
 | `"%LOCALAPPDATA%\Bimwright\nwd-mcp\setup\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES` | Remove nwd-mcp and keep user data; add `/PURGE` to delete user data too |
@@ -67,7 +67,7 @@ Update the gateway and the Navisworks plug-in together from the same Setup ZIP r
 2. Run `install.ps1 -WhatIf` and then `install.ps1` from the new Setup ZIP. A failed upgrade restores the previous bundle and server together (exit 50).
 3. Restart Navisworks Manage and reconnect your MCP client, then verify `initialize`, `tools/list`, and `nwd_health_check`.
 
-An upgrade preserves user settings (`nwdmcp.config.json`), call logs, saved reports, and ToolBaker data under `%LOCALAPPDATA%\Bimwright\nwd-mcp\`. Every Navisworks year already installed is updated with it; a year the new package no longer ships is removed and reported. A server copy an MCP client still runs is kept whole and removed by a later install. Older versioned copies under `server\<version>\` stay untouched; `-Inspect` reports clients that still point at them (`REPOINT_CLIENT`), and `-PruneOldServers` removes them.
+An upgrade preserves user settings (`nwdmcp.config.json`), call logs, saved reports, and ToolBaker data under `%LOCALAPPDATA%\Bimwright\nwd-mcp\`. Every Navisworks year already installed is updated with it, and a year the new package no longer ships is removed and reported; with `-Years` only those years change and the others stay as they are. A server copy an MCP client still runs is kept whole and removed by a later install. Older versioned copies under `server\<version>\` stay untouched; `-Inspect` reports clients that still point at them (`REPOINT_CLIENT`), and `-PruneOldServers` removes them.
 
 ## Uninstall
 

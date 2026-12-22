@@ -41,7 +41,7 @@ $leftoverPattern = '^current\.nwdmcp-rollback-[0-9a-f]{32}$|^current\.backup-[0-
 # running with --sleep, the way a client keeps the server exe in use. While it
 # runs it holds its own exe open (read, share read+delete) like the .NET
 # single-file host of the real server: the exe can be renamed, its folder cannot.
-New-Item -ItemType Directory -Path $testRoot, $env:TEMP -Force | Out-Null
+New-Item -ItemType Directory -Path $testRoot, $env:TEMP, "$env:USERPROFILE\AppData\Local" -Force | Out-Null
 $stubExe = Join-Path $testRoot 'stub.exe'
 $stubSource = Join-Path $testRoot 'stub.cs'
 [IO.File]::WriteAllText($stubSource, 'class P { static int Main(string[] a) { if (a.Length > 0 && a[0] == "--sleep") { using (new System.IO.FileStream(System.Reflection.Assembly.GetEntryAssembly().Location, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read | System.IO.FileShare.Delete)) System.Threading.Thread.Sleep(120000); } return 0; } }')
@@ -64,7 +64,8 @@ function Test([string]$Name, [scriptblock]$Body) {
 
 function Reset-Sandbox {
     if (Test-Path -LiteralPath $profileRoot) { Remove-Item -LiteralPath $profileRoot -Recurse -Force }
-    foreach ($dir in $env:APPDATA, $env:LOCALAPPDATA, $env:USERPROFILE, $env:TEMP, $env:ProgramData) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    # AppData\Local: without it Windows PowerShell writes its module cache into the current folder.
+    foreach ($dir in $env:APPDATA, $env:LOCALAPPDATA, "$env:USERPROFILE\AppData\Local", $env:TEMP, $env:ProgramData) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 }
 
 # A setup folder shaped like the client setup ZIP. version.txt in server\ and
@@ -154,6 +155,35 @@ try {
         Assert ($run.Output -notmatch 'In use\s*:') 'In-use copy reported although none was running'
     }
 
+    Test 'IC-YRS-02 -Years changes only those years; without it every installed year follows the package' {
+        # Both packages ship 2025 and 2027.
+        $setups = foreach ($version in '1.0.0', '2.0.0', '3.0.0') {
+            $setup = New-Setup $version
+            Copy-Item -LiteralPath "$setup\bundle\Contents\2025" -Destination "$setup\bundle\Contents\2027" -Recurse
+            Move-Item -LiteralPath "$setup\bundle\Contents\2027\Bimwright.Nwd.Plugin.Navis25.dll" -Destination "$setup\bundle\Contents\2027\Bimwright.Nwd.Plugin.Navis27.dll"
+            Save-BundleManifest -OutPath "$setup\bundle\PackageContents.xml" -CoverYears @(2025, 2027) -TemplatePath (Join-Path $productRepo 'scripts/PackageContents.template.xml')
+            Write-ProductManifest $setup
+            $json = Get-Content -LiteralPath "$setup\manifest.json" -Raw | ConvertFrom-Json
+            foreach ($field in 'packedYears', 'supportedYears', 'packedNavisworksYears', 'supportedNavisworksYears') { $json.$field = @(2025, 2027) }
+            [IO.File]::WriteAllText("$setup\manifest.json", ($json | ConvertTo-Json -Depth 10))
+            $setup
+        }
+        $installed = { @(2025, 2027 | ForEach-Object { (Get-Content -LiteralPath "$bundleDir\Contents\$_\version.txt" -Raw).Trim() }) -join ',' }
+        $run = Invoke-Setup "$($setups[0])\install.ps1" @('-Years', '2025,2027')
+        Assert ($run.ExitCode -eq 0 -and (& $installed) -eq '1.0.0,1.0.0') "First install: $($run.Output)"
+        # Mark the installed 2027 entry, so a copy from the package shows.
+        $xmlPath = "$bundleDir\PackageContents.xml"
+        [IO.File]::WriteAllText($xmlPath, [IO.File]::ReadAllText($xmlPath).Replace('SeriesMax="Nw24"', 'SeriesMax="Nw99"'))
+        $run = Invoke-Setup "$($setups[1])\install.ps1" @('-Years', '2025')
+        Assert ($run.ExitCode -eq 0 -and (& $installed) -eq '2.0.0,1.0.0') "2025 only: $(& $installed) $($run.Output)"
+        Assert ((@($run.Result.plugins | ForEach-Object { "$($_.year) $($_.action)" }) -join ', ') -eq '2025 updated, 2027 unchanged') "Plugins: $($run.Result.plugins | ConvertTo-Json -Compress)"
+        Assert (@($run.Result.warnings | Where-Object { $_.code -eq 'MANAGED_YEAR_KEPT' -and $_.message -match '2027' }).Count -eq 1) 'No warning about 2027'
+        [xml]$xml = [IO.File]::ReadAllText($xmlPath)
+        $entries = @($xml.ApplicationPackage.Components | ForEach-Object { '{0} {1}' -f $_.ComponentEntry.AppName, $_.RuntimeRequirements.SeriesMax } | Sort-Object) -join '; '
+        Assert ($entries -eq 'Bimwright.Nwd.Plugin.Navis25 Nw22; Bimwright.Nwd.Plugin.Navis27 Nw99') "PackageContents.xml: $entries"
+        $run = Invoke-Setup "$($setups[2])\install.ps1"
+        Assert ($run.ExitCode -eq 0 -and (& $installed) -eq '3.0.0,3.0.0') "Without -Years: $(& $installed) $($run.Output)"
+    }
     Test 'IC-HST-03 Upgrade while the old server runs exits 0, keeps the old copy whole and reports it; next install sweeps it' {
         Assert-Ok (Install $v1) 'install v1'
         $proc = Start-Stub "$currentDir\nwd-mcp.exe"

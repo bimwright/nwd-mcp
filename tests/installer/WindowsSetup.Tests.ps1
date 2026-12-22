@@ -202,6 +202,25 @@ try {
         Assert ($code -ne 0) 'Setup left out a requested Navisworks version and reported success'
         Assert (-not (Test-Path -LiteralPath $script:root) -and -not (Test-Path -LiteralPath $installedApps)) 'Setup changed something'
     }
+    Test 'IC-GUI-04 IC-YRS-02 /YEARS leaves another Navisworks version as it is, and the plan says so' {
+        New-Case
+        $other = $Product.ExtraManagedYear
+        Add-ProductManagedYear $other
+        $keptDir = Get-ProductPluginPath $other
+        $bundleManifest = Join-Path (Get-ProductBundleRoot) 'PackageContents.xml'
+        Write-Text $bundleManifest ('<?xml version="1.0" encoding="utf-8"?><ApplicationPackage SchemaVersion="1.0" ProductCode="{{9B3F7B2D-1C4E-4D5F-9A6B-7E8C9D0F1A2B}}"><Components><ComponentEntry AppName="older release" ModuleName="./Contents/{0}/Bimwright.Nwd.Plugin.Navis{1}.dll" /></Components></ApplicationPackage>' -f $other, ($other - 2000))
+        $before = @(Get-ChildItem -LiteralPath $keptDir -Recurse -File | Get-FileHash | ForEach-Object { $_.Hash }) -join ','
+        $plan = Invoke-Bridge 'Preview' @('-Years', "$year")
+        Assert ((@(Get-Listed $plan.years 'action') -join ',') -eq 'installed,unchanged') "Plan: $(@(Get-Listed $plan.years 'action') -join ',')"
+        $notes = @(Get-Listed $plan.warnings)
+        Assert ($notes.Count -eq 1 -and $notes[0] -match "$other") "Warnings: $($notes -join ' | ')"
+        Install-Exe
+        Assert (Test-Path -LiteralPath (Join-Path (Get-ProductPluginPath $year) $pluginDll)) 'Chosen version not installed'
+        Assert ($before -and (@(Get-ChildItem -LiteralPath $keptDir -Recurse -File | Get-FileHash | ForEach-Object { $_.Hash }) -join ',') -eq $before) 'The other version changed'
+        [xml]$installed = [IO.File]::ReadAllText($bundleManifest)
+        $modules = @($installed.ApplicationPackage.Components | ForEach-Object { [string]$_.ComponentEntry.ModuleName })
+        Assert ($modules.Count -eq 2 -and @($modules -match "/$other/").Count -eq 1 -and @($modules -match "/$year/").Count -eq 1) "Navisworks would not load both versions: $($modules -join ', ')"
+    }
     Test 'IC-GUI-03 An old entry can be ticked only when Setup can update it' {
         New-Case
         $old = (Join-Path $script:root 'server\2.4.0\nwd-mcp.exe').Replace('\', '\\')
