@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `install.ps1 -Years` and the Windows Setup now change only the Navisworks versions you choose, as in rvt-mcp. Until now every version that already had nwd-mcp was updated as well. A version you leave out keeps its plug-in and is reported as `unchanged`, with the warning `MANAGED_YEAR_KEPT` when it does not match the new server. Without `-Years`, all of them are updated as before.
 - Move the server to .NET 10 LTS. The Setup ZIP and the Windows Setup include the runtime, so nothing changes for them; the framework-dependent NuGet tool `Bimwright.Nwd.Server` now needs .NET 10. The plug-ins stay on .NET Framework 4.8.
 - Update `ModelContextProtocol` and its Skills and Tasks extensions from 2.4.1 to 2.5.0, which no longer supports .NET 8.
 - Make the activity toast lighter on Navisworks' UI thread, as in rvt-mcp v2.6.1. Settings, notification text and tools do not change.
