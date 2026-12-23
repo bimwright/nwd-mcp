@@ -11,6 +11,14 @@
   - Results that arrive in a burst are painted at most once every 60 ms, and the last one always shows. The first result after a pause, status cards, and turning toasts on or off are painted without that wait, unless a repaint is already waiting; then they show with it. History still records every call.
   - A new result is added to the open timeline without rebuilding the rows already there, and image previews are read and decoded off the UI thread.
   - Motion is off in a Remote Desktop session.
+- Finish the look of the activity toast, as in rvt-mcp.
+  - The card always names the app and the agent (`Navisworks 2025 · Claude`), above the tool name. Until now a resting card showed `nwd-mcp 2025` for about a second and then only the tool, so toasts from several Autodesk apps were easy to mix up. The tool name now shows at once. The History window is still titled `nwd-mcp 2025`.
+  - The rounded top stays when the card opens under the pointer. All four corners used to become smaller; now only the two on the far side do.
+  - The card opens downward unless the full card, with a capture, does not fit below it and there is more space above. The place of the card decides, not the corner set in Status, and it is checked again after each drag. A card that opens upward is the mirror image: the header stays under the pointer, and the card no longer flashes too high when it closes.
+  - The mark on the card has the colour of the latest result: a green tick for a success, blue for a capture, violet for an agent report and a red cross for anything that failed. It is drawn stroke by stroke; results that come fast show the finished mark at once.
+  - A thin streak of light runs once around the card in the last 10 seconds before it closes. A new result takes it away, and it is hidden while the pointer is on the card.
+  - The first card slides in from above and out the same way, or from below when it opens upward. It used to slide in from the side.
+  - The light, the slide and the drawing of the mark are off when Windows animations are off or over Remote Desktop.
 - Fix the activity toast opening and closing late under the pointer when the computer is busy. The short hover delay waited until Navisworks' UI thread was idle, which could take seconds; it now runs on time.
 - Fix a toast that could appear after the add-in had shut down its toast, when a call finished at that moment.
 - Fix the score in a ToolBaker issue draft (`nwd_create_bake_issue_draft`) following the Windows regional format: `4.5` came out as `4,5` on a computer set to Vietnamese, Russian or another format with a decimal comma. It now always uses a dot.

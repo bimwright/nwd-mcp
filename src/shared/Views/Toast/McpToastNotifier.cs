@@ -160,8 +160,11 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
         public void SetIdleSeconds(int seconds) => _host.SetIdleSeconds(seconds);
 
-        /// <summary>Card title, for example "nwd-mcp 2024". Applies to the next card.</summary>
-        public void SetInstanceInfo(string info) => _host.SetInstanceIdentity(info);
+        /// <summary>
+        /// Card title, for example "Navisworks 2024" (applies to the next card), and the gateway name in the title of
+        /// the History window, for example "nwd-mcp 2024".
+        /// </summary>
+        public void SetInstanceInfo(string info, string historyInfo) => _host.SetInstanceIdentity(info, historyInfo);
 
         public void SetHostDispatcher(System.Windows.Threading.Dispatcher dispatcher) =>
             _host.SetHostDispatcher(dispatcher);

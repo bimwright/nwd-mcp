@@ -70,6 +70,11 @@ internal static class Program
                 PositionVisualTests.Run();
                 return 0;
             }
+            if (args.Length == 1 && args[0] == "--position-layout")
+            {
+                PositionVisualTests.Run(includeNativeDrag: false);
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--manager")
             {
                 CheckSingleActivityCard();
@@ -143,11 +148,13 @@ internal static class Program
             var root = (Border)typeof(McpToastWindow)
                 .GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic)
                 .GetValue(bad);
-            var icon = (System.Windows.Shapes.Path)typeof(McpToastWindow)
-                .GetField("_iconPath", BindingFlags.Instance | BindingFlags.NonPublic)
+            var mark = (ToastStatusMark)typeof(McpToastWindow)
+                .GetField("_mark", BindingFlags.Instance | BindingFlags.NonPublic)
                 .GetValue(bad);
+            root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            root.Arrange(new Rect(root.DesiredSize));
             if (!ReferenceEquals(root.Background, McpToastTheme.OpticalRimBrush)
-                || !(icon.Stroke is System.Windows.Media.SolidColorBrush ink) || ink.Color != McpToastTheme.Error.Color)
+                || !ToastVisualTests.ShowsOnly(mark, ToastPalette.Light, ToastEventKind.Error))
                 throw new Exception("A failed result must keep the neutral rim and draw its cross in crimson ink.");
         }
         finally { bad.CloseImmediate(); }
@@ -203,6 +210,8 @@ internal static class Program
 
     private static void CheckCompactLayout()
     {
+        int processId;
+        using (var process = System.Diagnostics.Process.GetCurrentProcess()) processId = process.Id;
         double Measure(string body)
         {
             var snapshot = new ActivitySnapshot(1, false, 2, 1, 1, "List Layers", body, true, true);
@@ -225,12 +234,12 @@ internal static class Program
                 var miniPill = (Border)typeof(McpToastWindow).GetField("_miniPill", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 var miniStatusPill = (Border)typeof(McpToastWindow).GetField("_miniStatusPill", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 var counterRow = (Viewbox)typeof(McpToastWindow).GetField("_counterRow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
-                if (PlainText(titleBlock) != ExpectedTitle("nwd-mcp"))
-                    throw new Exception("The activity card must name the product and owning process PID in its title: " + PlainText(titleBlock));
+                if (PlainText(titleBlock) != "Navisworks" || (string)titleBlock.ToolTip != "Navisworks · PID " + processId)
+                    throw new Exception("The resting card must name the app, with the owning process PID in the tooltip: " + PlainText(titleBlock));
                 if (toolBlock.Text != "List Layers")
                     throw new Exception("The primary line must name the latest tool.");
-                if (identityRow.Height != 0 || dockExpandRow.Height != 0 || miniPill.Visibility != Visibility.Visible || miniStatusPill.Visibility != Visibility.Collapsed)
-                    throw new Exception("Resting Dynamic Island must stay a 1-row pill with mini count badge until hover.");
+                if (identityRow.Height != 16 || dockExpandRow.Height != 0 || miniPill.Visibility != Visibility.Visible || miniStatusPill.Visibility != Visibility.Collapsed)
+                    throw new Exception("The resting card must show the app line, the tool line and the mini count badge only.");
                 if (miniPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
                     || miniStatusPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
                     || miniPill.CornerRadius.TopLeft > miniPill.Height / 2.0 + 0.01)
@@ -254,8 +263,8 @@ internal static class Program
                 root.Arrange(new Rect(root.DesiredSize));
                 var compactTotalHeight = root.DesiredSize.Height;
                 var visibleCapsuleHeight = compactTotalHeight - root.Margin.Top - root.Margin.Bottom;
-                if (visibleCapsuleHeight > 52)
-                    throw new Exception($"Resting 1-row Dynamic Island capsule should stay compact (~50 DIP), got {visibleCapsuleHeight:0.#}.");
+                if (visibleCapsuleHeight > 57)
+                    throw new Exception($"The resting two-line card should stay compact (~55 DIP), got {visibleCapsuleHeight:0.#}.");
 
                 // Expand the dock row to verify the unified 4-column counter dock layout (success, failed, capture, report).
                 dockExpandRow.Visibility = Visibility.Visible;
@@ -345,6 +354,7 @@ internal static class Program
 
     private static void CheckBrandingFollowsPreference()
     {
+        const string expectedTitle = "Navisworks";
         var show = false;
         var aggregator = new ActivityAggregator();
         var manager = new McpToastManager(Dispatcher.CurrentDispatcher, aggregator, showBranding: () => show);
@@ -358,13 +368,13 @@ internal static class Program
             if (window == null)
                 throw new Exception("The activity card was not created.");
             var footer = BrandRow(window);
-            if (TitleText(window) != ExpectedTitle("nwd-mcp") || ToolText(window) != "List Layers"
+            if (TitleText(window) != expectedTitle || ToolText(window) != "List Layers"
                 || footer.Visibility != Visibility.Collapsed)
                 throw new Exception("A card opened with branding off must omit the wordmark row.");
             show = true;
             manager.ApplyShowBranding();
             Pump();
-            if (TitleText(window) != ExpectedTitle("nwd-mcp") || ToolText(window) != "List Layers"
+            if (TitleText(window) != expectedTitle || ToolText(window) != "List Layers"
                 || footer.Visibility != Visibility.Collapsed)
                 throw new Exception("Turning branding on keeps the resting Dynamic Island compact until hover.");
         }
@@ -377,16 +387,16 @@ internal static class Program
         var snapshot = new ActivitySnapshot(1, false, 1, 0, 0, "List Layers", "Done", true, false);
 
         var window = new McpToastWindow(snapshot, null, null, null, null, null,
-            instanceIdentity: "nwd-mcp 2024");
+            instanceIdentity: "Navisworks 2027");
         try
         {
-            if (TitleText(window) != ExpectedTitle("nwd-mcp 2024") || ToolText(window) != "List Layers")
-                throw new Exception("The title must carry the supplied instance identity above the tool.");
+            if (TitleText(window) != "Navisworks 2027" || ToolText(window) != "List Layers")
+                throw new Exception("The title must carry the app and year above the tool.");
             window.SetShowBranding(false);
-            if (TitleText(window) != ExpectedTitle("nwd-mcp 2024") || BrandRow(window).Visibility != Visibility.Collapsed)
+            if (TitleText(window) != "Navisworks 2027" || BrandRow(window).Visibility != Visibility.Collapsed)
                 throw new Exception("Turning branding off must keep the title and collapse the wordmark row.");
             window.SetShowBranding(true);
-            if (TitleText(window) != ExpectedTitle("nwd-mcp 2024") || BrandRow(window).Visibility != Visibility.Collapsed)
+            if (TitleText(window) != "Navisworks 2027" || BrandRow(window).Visibility != Visibility.Collapsed)
                 throw new Exception("Turning branding on keeps the resting Dynamic Island collapsed until hover.");
         }
         finally { window.CloseImmediate(); }
@@ -394,8 +404,8 @@ internal static class Program
         var plain = new McpToastWindow(snapshot, null, null, null, null, null);
         try
         {
-            if (TitleText(plain) != ExpectedTitle("nwd-mcp"))
-                throw new Exception("A card without identity must fall back to the product name.");
+            if (TitleText(plain) != "Navisworks")
+                throw new Exception("A card without instance metadata must still name the app.");
         }
         finally { plain.CloseImmediate(); }
         Console.WriteLine("PASS: title names the instance independently of branding");
@@ -462,13 +472,6 @@ internal static class Program
     {
         var title = (TextBlock)typeof(McpToastWindow).GetField("_titleText", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
         return PlainText(title);
-    }
-
-    /// <summary>The full card title: identity, then the PID laid out (transparent until hover).</summary>
-    internal static string ExpectedTitle(string identity)
-    {
-        using (var process = System.Diagnostics.Process.GetCurrentProcess())
-            return identity + " \u00B7 PID " + process.Id;
     }
 
     /// <summary>Text of a TextBlock built from Runs (TextBlock.Text stays empty then).</summary>

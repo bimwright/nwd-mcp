@@ -41,7 +41,7 @@ internal static class ToastPreview
         Window controller = null;
         var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity,
             onOpenReport: id => lastAction.Text = "Report row click: would open the Reports window at " + id + " (preview only).",
-            showBranding: () => branding, instanceIdentity: () => "nwd-mcp · sample preview",
+            showBranding: () => branding, instanceIdentity: () => "Navisworks · sample preview",
             motionEnabled: () => animations, positionOptions: () => position,
             positionChanged: options =>
             {
@@ -182,7 +182,7 @@ internal static class ToastPreview
         Seed(activity);
         var cursor = new Point(10, 10);
         var window = new McpToastWindow(activity.TakeRender().Card, null, null, null, null, null,
-            () => cursor, () => false, "nwd-mcp 2025 · sample");
+            () => cursor, () => false, "Navisworks 2025 · sample");
         try
         {
             window.SetShowBranding(false); window.CapturePointerBaseline();

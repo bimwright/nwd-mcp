@@ -41,6 +41,7 @@ internal static class LiveDeliveryTests
             CheckUpdateNoticeSharesScrollBarStyles(Path.Combine(directory, "update-check.json"));
             CheckParkedResultsFlushAtOnce();
             CheckDirectPathsDrawAtOnce();
+            CheckCardNamesTheAppAndHistoryTheGateway();
             CheckFailedBurstPaintIsContained();
             CheckLiveResults(dedicatedThread: false);
             // Last: the fallback thread creates the process's only WPF Application.
@@ -275,6 +276,39 @@ internal static class LiveDeliveryTests
         }
         finally { notifier.Shutdown(); }
         Console.WriteLine("PASS: LW-08 pause, on/off, status and preview draw at once, right after a paint");
+    }
+
+    /// <summary>The card tells the apps apart; the History window keeps the name of the gateway.</summary>
+    private static void CheckCardNamesTheAppAndHistoryTheGateway()
+    {
+        var host = new McpToastHost();
+        host.SetHostDispatcher(Dispatcher.CurrentDispatcher);
+        var notifier = new McpToastNotifier(host, () => true);
+        void Drain() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+        try
+        {
+            notifier.SetAgent("claude-code");
+            Complete(notifier, "first_tool", true);
+            Drain();
+            var manager = Field<McpToastManager>(host, "_manager");
+            string Title() => Program.PlainText(Field<TextBlock>(Field<McpToastWindow>(manager, "_window"), "_titleText"));
+            if (Title() != "Navisworks \u00B7 Claude")
+                throw new Exception("Before the year is known the card must still name the app: " + Title());
+
+            notifier.SetInstanceInfo("Navisworks 2027", "nwd-mcp 2027");
+            Complete(notifier, "second_tool", true);
+            manager.Render();
+            if (Title() != "Navisworks 2027 \u00B7 Claude")
+                throw new Exception("The card must name the app, its year and the agent: " + Title());
+
+            notifier.ShowHistory();
+            Drain();
+            var history = Field<Window>(host, "_history");
+            if (history == null || !history.IsVisible || !history.Title.StartsWith("nwd-mcp 2027 "))
+                throw new Exception("The History window must keep the gateway name: " + history?.Title);
+        }
+        finally { notifier.Shutdown(); }
+        Console.WriteLine("PASS: the card names the app and agent while the History window names the gateway");
     }
 
     /// <summary>The waiting repaint of a burst runs from a timer on Navisworks' dispatcher: its failure stays inside.</summary>
