@@ -69,6 +69,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the conceptual model. Quick reference
 
 - One logical change per commit. Commit messages start with a short scope prefix (e.g. `handlers:`, `transport:`, `ci:`).
 - Open a PR against `master`. CI must be green.
+- Run `pwsh -NoProfile -File scripts/check-public-tree.ps1` before opening a PR. A new document must be added to its list.
 - Include a short "Tested with" line: which Navisworks Manage year(s) you smoke-tested.
 
 ## Code of Conduct
