@@ -163,6 +163,8 @@ internal static class NwdActivityToast
             PushReportsDocument();
 
         var server = _server;
+        // Before the agent check, so that "Agent connected" replaces this card.
+        notifier.ShowReadyOncePerDay(CardIdentity, server != null && server.Port > 0);
         var now = DateTime.UtcNow;
         var socketOpen = server != null && server.ActiveClientCount > 0;
         if (ClientPresence.Observe(ref _presence, now, socketOpen, server?.LastCommandUtc))

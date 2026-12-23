@@ -16,10 +16,13 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private readonly McpToastHost _host;
         private readonly ActivityAggregator _activity;
         private readonly Func<bool> _isEnabled;
+        private readonly DailyReadyNotice _ready;
         private IntPtr _ownerHwnd;
 
-        public McpToastNotifier(McpToastHost host, Func<bool> isEnabled)
+        /// <param name="ready">Keeps the day of the ready card; null uses the user's own state file.</param>
+        internal McpToastNotifier(McpToastHost host, Func<bool> isEnabled, DailyReadyNotice ready = null)
         {
+            _ready = ready ?? new DailyReadyNotice();
             _host = host ?? throw new ArgumentNullException(nameof(host));
             _activity = host.Aggregator;
             if (isEnabled == null) throw new ArgumentNullException(nameof(isEnabled));
@@ -190,6 +193,17 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             // A saved agent report keeps its id on its row, which opens it in the Reports window.
             Record(vm.Title, vm.Body, vm.Success, vm.Success && imagePath != null, imagePath, vm.DurationMs,
                 ToastReportRoute.ReportIdFrom(toolName, vm.Success, resultJson));
+        }
+
+        /// <summary>"nwd-mcp is ready" in the first Navisworks session of the day; see <see cref="DailyReadyNotice"/>.</summary>
+        public void ShowReadyOncePerDay(string host, bool mcpRunning)
+        {
+            if (!_ready.ShouldShow(mcpRunning, IsOwnerFrameUsable(), _isEnabled))
+                return;
+
+            Func<ActivityStatusText> localize = () => new ActivityStatusText(L.T("toast.connected.summary"), host);
+            var initial = localize();
+            ShowStatus(initial.Title, initial.Body, DailyReadyNotice.Seconds, statusTextProvider: localize);
         }
 
         /// <summary>One-shot connection confirmation. Does not cover an open activity card.</summary>
