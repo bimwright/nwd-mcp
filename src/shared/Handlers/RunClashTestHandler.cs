@@ -38,8 +38,9 @@ public sealed class RunClashTestHandler : INwdCommand
         data.TestsRunTest(test);
         var elapsedMs = (long)(System.DateTime.UtcNow - started).TotalMilliseconds;
 
-        // The run edits the document; read the test again by its guid rather than trust the object read before it.
-        var after = data.ResolveGuid(test.Guid) as NW.Clash.ClashTest ?? test;
+        // The run replaces the test and disposes the object read before it, so find the test again.
+        var after = ClashHelper.ResolveTest(data, testId!)
+            ?? throw new System.InvalidOperationException("the test ran, but it can no longer be found by test_id; list the clash tests again");
         return NwdCommandResult.Success(System.Guid.Empty, new JObject
         {
             ["test_id"] = ClashHelper.ItemId(after),
