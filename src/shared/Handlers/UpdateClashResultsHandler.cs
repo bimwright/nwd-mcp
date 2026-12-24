@@ -10,7 +10,8 @@ using Autodesk.Navisworks.Api.Clash;
 namespace Bimwright.Nwd.Shared.Handlers;
 
 /// <summary>
-/// Edits clash results of one test: status, assignee, description, and a new comment. Each id is resolved to a guid
+/// Edits clash results of one test: status, assignee and a new comment. Not the description: Navisworks matches old
+/// results by it on the next run, so an edited one comes back as a new clash and its approval is lost. Each id is resolved to a guid
 /// first and the result is read again by guid before every edit, because an edit can replace the result object.
 /// </summary>
 public sealed class UpdateClashResultsHandler : INwdCommand
@@ -29,9 +30,8 @@ public sealed class UpdateClashResultsHandler : INwdCommand
         var resultIds = (p["result_ids"] as JArray)?.Select(t => (string)t!).ToList();
         var status = (string?)p["status"];
         var assignedTo = (string?)p["assigned_to"];
-        var description = (string?)p["description"];
         var comment = (string?)p["comment"];
-        var invalid = ClashArguments.ValidateUpdate(testId, resultIds, status, assignedTo, description, comment);
+        var invalid = ClashArguments.ValidateUpdate(testId, resultIds, status, assignedTo, comment);
         if (invalid != null)
             return NwdCommandResult.Fail(Guid.Empty, "INVALID_ARGUMENT", invalid, meta);
 
@@ -81,8 +81,6 @@ public sealed class UpdateClashResultsHandler : INwdCommand
                 ClashHelper.EditStatus(data, Fresh(data, guid), ClashHelper.ParseStatus(canonicalStatus));
             if (assignedTo != null)
                 ClashHelper.EditAssignedTo(data, Fresh(data, guid), assignedTo.Trim());
-            if (description != null)
-                data.TestsEditResultDescription(Fresh(data, guid), description);
             if (comment != null)
                 ClashHelper.AddComment(data, Fresh(data, guid), comment.Trim());
 
@@ -93,7 +91,6 @@ public sealed class UpdateClashResultsHandler : INwdCommand
                 ["name"] = r.DisplayName,
                 ["status"] = ClashHelper.Status(r.Status),
                 ["assigned_to"] = ClashHelper.AssigneeText(r.AssignedTo),
-                ["description"] = string.IsNullOrEmpty(r.Description) ? null : r.Description,
                 ["comment_count"] = r.Comments?.Count ?? 0
             });
         }

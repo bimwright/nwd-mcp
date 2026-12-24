@@ -37,18 +37,18 @@ public static class ClashArguments
 
     /// <summary>Null when the update is valid, otherwise the error message.</summary>
     public static string? ValidateUpdate(string? testId, IReadOnlyList<string>? resultIds, string? status,
-        string? assignedTo, string? description, string? comment)
+        string? assignedTo, string? comment)
     {
         if (string.IsNullOrWhiteSpace(testId)) return "testId must not be blank.";
         if (resultIds is null || resultIds.Count == 0) return "resultIds must list at least one result id.";
         if (resultIds.Count > MaxUpdateIds) return $"resultIds lists more than {MaxUpdateIds} ids; split the update.";
         if (resultIds.Any(string.IsNullOrWhiteSpace)) return "resultIds must not contain blank ids.";
-        if (status is null && assignedTo is null && description is null && comment is null)
-            return "Give at least one of status, assignedTo, description or comment.";
+        if (status is null && assignedTo is null && comment is null)
+            return "Give at least one of status, assignedTo or comment.";
         if (status is not null && CanonicalStatus(status) is null)
             return "status must be one of: " + string.Join(", ", ResultStatuses) + ".";
         if (comment is not null && string.IsNullOrWhiteSpace(comment)) return "comment must not be blank.";
-        foreach (var (name, text) in new[] { ("assignedTo", assignedTo), ("description", description), ("comment", comment) })
+        foreach (var (name, text) in new[] { ("assignedTo", assignedTo), ("comment", comment) })
             if (text is not null && text.Length > MaxTextLength) return $"{name} is longer than {MaxTextLength} characters.";
         return null;
     }

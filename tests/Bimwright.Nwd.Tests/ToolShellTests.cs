@@ -52,7 +52,7 @@ public sealed class ToolShellTests
         new("nwd_list_clash_tests", "list_clash_tests", p => new ClashTools(p.Client).ListClashTests(Ct), "{}"),
         new("nwd_get_clash_results", "get_clash_results", p => new ClashTools(p.Client).GetClashResults("Pipes vs Ducts", new[] { "new", "active" }, 50, 100, Ct), """{"test_id":"Pipes vs Ducts","max_items":50,"offset":100,"statuses":["new","active"]}"""),
         new("nwd_run_clash_test", "run_clash_test", p => new ClashWriteTools(p.Client).RunClashTest("Pipes vs Ducts", Ct), """{"test_id":"Pipes vs Ducts"}""", FileTimeoutMs),
-        new("nwd_update_clash_results", "update_clash_results", p => new ClashWriteTools(p.Client).UpdateClashResults("Pipes vs Ducts", new[] { "Clash1", "Clash2" }, "reviewed", "MEP team", null, "Move duct up 200 mm", Ct), """{"test_id":"Pipes vs Ducts","result_ids":["Clash1","Clash2"],"status":"reviewed","assigned_to":"MEP team","comment":"Move duct up 200 mm"}"""),
+        new("nwd_update_clash_results", "update_clash_results", p => new ClashWriteTools(p.Client).UpdateClashResults("Pipes vs Ducts", new[] { "Clash1", "Clash2" }, "reviewed", "MEP team", "Move duct up 200 mm", Ct), """{"test_id":"Pipes vs Ducts","result_ids":["Clash1","Clash2"],"status":"reviewed","assigned_to":"MEP team","comment":"Move duct up 200 mm"}"""),
         // view / view_write
         new("nwd_list_viewpoints", "list_viewpoints", p => new ViewTools(p.Client).ListViewpoints(Ct), "{}"),
         new("nwd_get_current_viewpoint", "get_current_viewpoint", p => new ViewTools(p.Client).GetCurrentViewpoint(Ct), "{}"),

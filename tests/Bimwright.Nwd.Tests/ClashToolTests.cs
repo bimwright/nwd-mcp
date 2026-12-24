@@ -41,39 +41,46 @@ public sealed class ClashToolTests
 
     [Fact]
     public void UpdateNeedsAtLeastOneField()
-        => Assert.Equal("Give at least one of status, assignedTo, description or comment.",
-            ClashArguments.ValidateUpdate("T", new[] { "Clash1" }, null, null, null, null));
+        => Assert.Equal("Give at least one of status, assignedTo or comment.",
+            ClashArguments.ValidateUpdate("T", new[] { "Clash1" }, null, null, null));
 
     [Fact]
-    public void UpdateAcceptsEmptyAssigneeAndDescriptionToClearThem()
-        => Assert.Null(ClashArguments.ValidateUpdate("T", new[] { "Clash1" }, null, "", "", null));
+    public void UpdateAcceptsEmptyAssigneeToClearIt()
+        => Assert.Null(ClashArguments.ValidateUpdate("T", new[] { "Clash1" }, null, "", null));
 
     [Fact]
     public void UpdateRefusesBlankComment()
         => Assert.Equal("comment must not be blank.",
-            ClashArguments.ValidateUpdate("T", new[] { "Clash1" }, null, null, null, "  "));
+            ClashArguments.ValidateUpdate("T", new[] { "Clash1" }, null, null, "  "));
 
     [Fact]
     public void UpdateRefusesUnknownStatus()
         => Assert.StartsWith("status must be one of:",
-            ClashArguments.ValidateUpdate("T", new[] { "Clash1" }, "fixed", null, null, null));
+            ClashArguments.ValidateUpdate("T", new[] { "Clash1" }, "fixed", null, null));
 
     [Fact]
     public void UpdateRefusesMissingBlankOrTooManyIds()
     {
         Assert.Equal("resultIds must list at least one result id.",
-            ClashArguments.ValidateUpdate("T", Array.Empty<string>(), "new", null, null, null));
+            ClashArguments.ValidateUpdate("T", Array.Empty<string>(), "new", null, null));
         Assert.Equal("resultIds must not contain blank ids.",
-            ClashArguments.ValidateUpdate("T", new[] { "Clash1", " " }, "new", null, null, null));
+            ClashArguments.ValidateUpdate("T", new[] { "Clash1", " " }, "new", null, null));
         var many = Enumerable.Range(0, ClashArguments.MaxUpdateIds + 1).Select(i => "Clash" + i).ToArray();
         Assert.Equal($"resultIds lists more than {ClashArguments.MaxUpdateIds} ids; split the update.",
-            ClashArguments.ValidateUpdate("T", many, "new", null, null, null));
+            ClashArguments.ValidateUpdate("T", many, "new", null, null));
     }
 
     [Fact]
     public void UpdateRefusesTextOverTheLimit()
-        => Assert.Equal($"description is longer than {ClashArguments.MaxTextLength} characters.",
-            ClashArguments.ValidateUpdate("T", new[] { "Clash1" }, null, null, new string('x', ClashArguments.MaxTextLength + 1), null));
+        => Assert.Equal($"comment is longer than {ClashArguments.MaxTextLength} characters.",
+            ClashArguments.ValidateUpdate("T", new[] { "Clash1" }, null, null, new string('x', ClashArguments.MaxTextLength + 1)));
+
+    // Navisworks matches old results by their description on the next run: an edited one comes back as a new clash
+    // and the old one, with its approval, turns resolved. Checked in Navisworks 2025.
+    [Fact]
+    public void UpdateDoesNotOfferTheDescription()
+        => Assert.DoesNotContain(typeof(ClashWriteTools).GetMethod(nameof(ClashWriteTools.UpdateClashResults))!.GetParameters(),
+            p => p.Name == "description");
 
     private static readonly Dictionary<string, Func<FakePlugin, Task<string>>> Refused = new()
     {

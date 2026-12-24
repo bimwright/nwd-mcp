@@ -87,10 +87,10 @@ Both tools change transient UI selection state rather than the saved model, so t
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
-| `nwd_run_clash_test` | No | Run one existing clash test and return its status, `last_run`, `elapsed_ms` and result counts before and after; Navisworks re-marks earlier results (clashes no longer found turn resolved); 300 s timeout (destructive) |
-| `nwd_update_clash_results` | No | Set status, `assignedTo` (empty clears), description and/or add a comment on up to 500 results of one test; every id is checked first and nothing changes if one is unknown or ambiguous (destructive) |
+| `nwd_run_clash_test` | No | Run one existing clash test and return its status, `last_run`, `elapsed_ms` and result counts before and after; assignees, comments and active, reviewed or approved statuses are kept, a clash no longer found turns resolved (or is removed when the test's settings were changed); 300 s timeout (destructive) |
+| `nwd_update_clash_results` | No | Set status, `assignedTo` (empty clears) and/or add a comment on up to 500 results of one test; every id is checked first and nothing changes if one is unknown or ambiguous (destructive) |
 
-Result statuses are `new`, `active`, `reviewed`, `approved` and `resolved`. Both write tools change the open document only; save it to keep the change. On Navisworks 2026 and later, a status change and a new comment record the Windows user name. Creating or editing test definitions (selections A/B, tolerance, rules) is not covered yet; use `nwd_send_code` for that.
+Result statuses are `new`, `active`, `reviewed`, `approved` and `resolved`. The description of a result is read-only here: Navisworks uses it to recognize the clash on the next run, and an edited one comes back as a new clash without its approval. Put notes in a comment. Both write tools change the open document only; save it to keep the change. On Navisworks 2026 and later, a status change and a new comment record the Windows user name. Creating or editing test definitions (selections A/B, tolerance, rules) is not covered yet; use `nwd_send_code` for that.
 
 ## 10. View Toolset (2 tools, default-on, 2 read-only)
 
