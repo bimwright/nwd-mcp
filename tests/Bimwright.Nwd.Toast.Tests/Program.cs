@@ -80,6 +80,11 @@ internal static class Program
                 ReadyCardChecks.Run();
                 return 0;
             }
+            if (args.Length == 1 && args[0] == "--update-notice")
+            {
+                UpdateNoticeChecks.Run();
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--manager")
             {
                 CheckSingleActivityCard();
@@ -117,6 +122,7 @@ internal static class Program
             StatusVisualTests.RunPause();
             StatusVisualTests.RunAppearance();
             ReportsWindowTests.Run();
+            UpdateNoticeChecks.Run();
             LightweightContractTests.Run();
             LiveDeliveryTests.Run();
             Console.WriteLine("PASS: single-card activity manager and WPF guards");

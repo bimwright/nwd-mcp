@@ -20,6 +20,7 @@
   - The first card slides in from above and out the same way, or from below when it opens upward. It used to slide in from the side.
   - The light, the slide and the drawing of the mark are off when Windows animations are off or over Remote Desktop.
 - Show **nwd-mcp is ready** as a toast in the first Navisworks session of each day, on the computer's own clock. It names the Navisworks year and closes after 20 seconds. It does not appear when toasts are off or paused.
+- Make the update window in Navisworks much smaller. It no longer lists the release notes: **What's new** opens the release page. The prompt for your AI agent is now four lines: what to update, the installed and latest version, and the release page. The window keeps its bottom right corner when you open the prompt.
 - Fix the activity toast opening and closing late under the pointer when the computer is busy. The short hover delay waited until Navisworks' UI thread was idle, which could take seconds; it now runs on time.
 - Fix a toast that could appear after the add-in had shut down its toast, when a call finished at that moment.
 - Fix the score in a ToolBaker issue draft (`nwd_create_bake_issue_draft`) following the Windows regional format: `4.5` came out as `4,5` on a computer set to Vietnamese, Russian or another format with a decimal comma. It now always uses a dot.
