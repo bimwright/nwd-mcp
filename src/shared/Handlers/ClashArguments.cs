@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Bimwright.Nwd.Shared.Infrastructure;
 
 namespace Bimwright.Nwd.Shared.Handlers;
 
@@ -14,6 +15,11 @@ public static class ClashArguments
     /// <summary>Clash result statuses in Navisworks order, as the tools spell them.</summary>
     public static readonly string[] ResultStatuses = { "new", "active", "reviewed", "approved", "resolved" };
 
+    /// <summary>Clash test types the tools create, as nwd_list_clash_tests spells them.</summary>
+    public static readonly string[] TestTypes = { "hard", "hardconservative", "clearance", "duplicate" };
+
+    public const double DefaultToleranceMm = 1;
+    public const double MaxToleranceMm = 10000;
     public const int DefaultMaxResults = 100;
     public const int MaxResultsLimit = 1000;
     public const int MaxUpdateIds = 500;
@@ -34,6 +40,30 @@ public static class ClashArguments
         if (maxItems < 1 || maxItems > MaxResultsLimit) return $"maxItems must be between 1 and {MaxResultsLimit}.";
         if (offset < 0) return "offset must not be negative.";
         return ValidateStatuses(statuses);
+    }
+
+    /// <summary>The canonical type for <paramref name="value"/> (hard when omitted), or null when it is not one.</summary>
+    public static string? CanonicalType(string? value)
+        => value is null ? "hard" : TestTypes.FirstOrDefault(t => string.Equals(t, value.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Null when the new test is valid, otherwise the error message.</summary>
+    public static string? ValidateCreate(string? name, IReadOnlyList<string>? selectionA, IReadOnlyList<string>? selectionB,
+        string? type, double? toleranceMm)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "name must not be blank.";
+        foreach (var (label, entries) in new[] { ("selectionA", selectionA), ("selectionB", selectionB) })
+        {
+            if (entries is null || entries.Count == 0) return $"{label} must list at least one set or item id.";
+            if (entries.Any(string.IsNullOrWhiteSpace)) return $"{label} must not contain blank entries.";
+            if (entries.Select(e => ModelItemId.TryParse(e, out _)).Distinct().Count() > 1)
+                return $"{label} mixes saved sets and item ids; use one kind per side.";
+        }
+        var canonical = CanonicalType(type);
+        if (canonical is null) return "type must be one of: " + string.Join(", ", TestTypes) + ".";
+        if (toleranceMm is { } t && !(t >= 0 && t <= MaxToleranceMm)) return $"toleranceMm must be a number from 0 to {MaxToleranceMm}.";
+        if (canonical == "clearance" && !(toleranceMm > 0))
+            return "A clearance test needs toleranceMm above 0: the gap to keep between the two sides.";
+        return null;
     }
 
     /// <summary>Null when the update is valid, otherwise the error message.</summary>

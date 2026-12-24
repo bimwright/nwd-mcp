@@ -107,7 +107,7 @@ public sealed class McpSkillsProtocolTests : IDisposable
     // writable and --read-only, with and without send_code (the resolver Program.cs registers tools with).
     [Theory]
     [InlineData("nwd-review", "nwd_list_clash_tests,nwd_get_clash_results")]
-    [InlineData("nwd-change", "nwd_run_clash_test,nwd_update_clash_results")]
+    [InlineData("nwd-change", "nwd_create_clash_test,nwd_run_clash_test,nwd_update_clash_results")]
     public void SKILL_BUNDLED_a_clash_only_session_gets_the_skill_with_the_clash_steps(string skill, string clashTools)
     {
         var tools = new NwdSkills.RegisteredTools(clashTools.Split(',').Append("nwd_switch_target"));

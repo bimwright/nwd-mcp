@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/nwd-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/nwd-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#phiên-bản-hỗ-trợ"><img src="https://img.shields.io/badge/Navisworks%20Manage-2022--2027-2D9B9B" alt="Navisworks Manage 2022-2027" /></a>
-  <a href="#công-cụ"><img src="https://img.shields.io/badge/MCP-44%20tools-6C47FF" alt="MCP 44 tools" /></a>
+  <a href="#công-cụ"><img src="https://img.shields.io/badge/MCP-45%20tools-6C47FF" alt="MCP 45 tools" /></a>
   <a href="https://github.com/bimwright/nwd-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/nwd-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,7 +32,7 @@
 | Ứng dụng host | Autodesk Navisworks Manage 2022-2027 (Windows; không hỗ trợ Freedom và Simulate) |
 | Kiến trúc | MCP stdio server .NET 10 + plug-in in-process `net48` cho từng năm Navisworks |
 | Kênh cục bộ | Loopback TCP NDJSON cho mọi năm (2022-2027), xác thực bằng token 32 byte |
-| Bề mặt công cụ | 44 công cụ trên 15 toolset (bật hết mặc định), kèm C# scripting và ToolBaker |
+| Bề mặt công cụ | 45 công cụ trên 15 toolset (bật hết mặc định), kèm C# scripting và ToolBaker |
 | Kiểm soát an toàn | Chế độ `--read-only` (28 công cụ chỉ đọc), ghim PID/tài liệu, bảo vệ `HOST_BUSY` |
 | Giao thức MCP | MCP stdio (ModelContextProtocol SDK 2.4.1, MCP 2026-07-28, MCP Skills đóng gói sẵn, MCP Tasks tùy chọn cho `nwd_find_items` và `nwd_import_model`, annotation phân quyền rõ ràng, ngân sách phản hồi) |
 | Giấy phép | Apache-2.0 |
@@ -139,7 +139,7 @@ Chỉ hỗ trợ Autodesk Navisworks Manage (không hỗ trợ Freedom và Simul
 | `selection_write` | Có | 2 | 2 | `nwd_clear_selection`, `nwd_select_items_by_search` |
 | `sets` | Có | 3 | 3 | `nwd_list_sets`, `nwd_get_selection_set_items`, `nwd_execute_search_set` |
 | `clash` | Có | 2 | 2 | `nwd_list_clash_tests`, `nwd_get_clash_results` |
-| `clash_write` | Có | 0 | 2 | `nwd_run_clash_test`, `nwd_update_clash_results` |
+| `clash_write` | Có | 0 | 3 | `nwd_create_clash_test`, `nwd_run_clash_test`, `nwd_update_clash_results` |
 | `view` | Có | 2 | 2 | `nwd_list_viewpoints`, `nwd_get_current_viewpoint` |
 | `view_write` | Có | 1 | 2 | `nwd_goto_viewpoint`, `nwd_save_viewpoint` |
 | `visibility` | Có | 0 | 2 | `nwd_hide_items`, `nwd_unhide_all` |
@@ -147,7 +147,7 @@ Chỉ hỗ trợ Autodesk Navisworks Manage (không hỗ trợ Freedom và Simul
 | `toolbaker` | Có | 3 | 3 | `nwd_list_baked_tools`, `nwd_list_bake_suggestions`, `nwd_create_bake_issue_draft` |
 | `toolbaker_write` | Có | 0 | 3 | `nwd_run_baked_tool`, `nwd_accept_bake_suggestion`, `nwd_dismiss_bake_suggestion` |
 
-Khởi chạy mặc định bật cả 15 toolset (**44 công cụ**). Truyền `--read-only` để lọc theo annotation `ReadOnly` (**28 công cụ**, giữ điều hướng camera/chọn tạm thời và gỡ toàn bộ lệnh ghi cùng `nwd_send_code`).
+Khởi chạy mặc định bật cả 15 toolset (**45 công cụ**). Truyền `--read-only` để lọc theo annotation `ReadOnly` (**28 công cụ**, giữ điều hướng camera/chọn tạm thời và gỡ toàn bộ lệnh ghi cùng `nwd_send_code`).
 Danh mục công cụ đầy đủ: [docs/tools.md](docs/tools.md). Benchmark: [docs/benchmarks/2026-11-16-navisworks-manage-2025.md](docs/benchmarks/2026-11-16-navisworks-manage-2025.md).
 
 ## An toàn và Phân quyền
@@ -167,7 +167,7 @@ Danh mục công cụ đầy đủ: [docs/tools.md](docs/tools.md). Benchmark: [
 | [AGENTS.md](AGENTS.md) | Hướng dẫn cài đặt và vận hành cho AI agent |
 | [docs/install.md](docs/install.md) | Setup ZIP, nâng cấp, gỡ cài đặt, NuGet, Claude Desktop MCPB, build từ mã nguồn |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Cấu hình cho Claude, Antigravity, Codex, Grok Build, Pi, OpenCode, Devin, Kilo, Hermes, OpenClaw |
-| [docs/tools.md](docs/tools.md) | Tài liệu chi tiết cả 44 công cụ MCP trên 15 toolset |
+| [docs/tools.md](docs/tools.md) | Tài liệu chi tiết cả 45 công cụ MCP trên 15 toolset |
 | [docs/configuration.md](docs/configuration.md) | Cờ CLI, biến môi trường, ngân sách phản hồi, tệp spill, ghi log lệnh |
 | [docs/safety.md](docs/safety.md) | Ghim phiên, danh sách 28 công cụ chỉ đọc, phân quyền, C# scripting, health check |
 | [docs/host-ui.md](docs/host-ui.md) | Thẻ toast hoạt động, Pause for today, tab ribbon, lịch sử phiên, báo cáo agent |

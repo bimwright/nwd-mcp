@@ -14,6 +14,18 @@ public sealed class ClashWriteTools
     private readonly PluginClient _client;
     public ClashWriteTools(PluginClient client) => _client = client;
 
+    [McpServerTool(Name = "nwd_create_clash_test", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), Description("Add a clash test between two sides and return its test_id; it is not run, call nwd_run_clash_test next. selectionA and selectionB each list saved sets (id, path or name from nwd_list_sets; the test then follows the sets when they change) or model item ids (from nwd_get_model_tree or nwd_find_items; a file or folder id takes everything in it), not both kinds on one side. type: hard (default, surfaces that cross), hardconservative (reports more, some of them false), clearance (closer than toleranceMm) or duplicate (same shape in the same place). toleranceMm is in millimetres for any model units: the smallest overlap to report for hard (default 1), the gap to keep for clearance (required). Refused when the name is taken or a side has no items. Changes the open document (not the file on disk until it is saved).")]
+    public Task<string> CreateClashTest(string name, string[] selectionA, string[] selectionB, string? type = null,
+        double? toleranceMm = null, CancellationToken ct = default)
+    {
+        var invalid = ClashArguments.ValidateCreate(name, selectionA, selectionB, type, toleranceMm);
+        if (invalid != null) return Task.FromResult(InvalidArgument(invalid));
+        var p = new JObject { ["name"] = name, ["selection_a"] = new JArray(selectionA), ["selection_b"] = new JArray(selectionB) };
+        if (type != null) p["type"] = type;
+        if (toleranceMm != null) p["tolerance_mm"] = toleranceMm;
+        return Call("create_clash_test", p, ct);
+    }
+
     [McpServerTool(Name = "nwd_run_clash_test", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), Description("Run one existing clash test (testId: id from nwd_list_clash_tests, or its name) and return its status, last_run, elapsed_ms and result counts before and after. Navisworks updates the test's results in place: a clash found again keeps its assignee, comments and an active, reviewed or approved status, while new turns active and resolved turns new; a clash no longer found turns resolved, or is removed when the test's settings were changed since its last run. Changes the open document (not the file on disk until it is saved). A large test can take minutes; Navisworks is busy while it runs (timeout 300 s).")]
     public Task<string> RunClashTest(string testId, CancellationToken ct)
         => string.IsNullOrWhiteSpace(testId)

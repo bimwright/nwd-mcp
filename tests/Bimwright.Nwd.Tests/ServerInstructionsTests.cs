@@ -86,7 +86,7 @@ public sealed class ServerInstructionsTests
     [Fact]
     public void EveryToolDescriptionFitsIn4096Chars()
     {
-        Assert.Equal(44, AllTools.Count);
+        Assert.Equal(45, AllTools.Count);
         foreach (var tool in AllTools)
         {
             Assert.False(string.IsNullOrWhiteSpace(tool.Description), $"{tool.Name} has an empty description");

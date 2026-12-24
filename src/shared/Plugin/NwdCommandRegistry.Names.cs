@@ -25,6 +25,7 @@ public static partial class NwdCommandRegistry
         "execute_search_set",
         "list_clash_tests",
         "get_clash_results",
+        "create_clash_test",
         "run_clash_test",
         "update_clash_results",
         "list_viewpoints",

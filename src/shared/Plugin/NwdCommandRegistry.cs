@@ -31,6 +31,7 @@ public static partial class NwdCommandRegistry
         Add(new ExecuteSearchSetHandler());
         Add(new ListClashTestsHandler());
         Add(new GetClashResultsHandler());
+        Add(new CreateClashTestHandler());
         Add(new RunClashTestHandler());
         Add(new UpdateClashResultsHandler());
         Add(new ListViewpointsHandler());

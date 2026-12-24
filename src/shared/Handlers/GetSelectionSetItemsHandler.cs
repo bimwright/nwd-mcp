@@ -36,13 +36,17 @@ public sealed class GetSelectionSetItemsHandler : INwdCommand
 
     internal static NW.ModelItemCollection ResolveNamedSet(NW.Document doc, string name)
     {
+        var set = ResolveSet(doc, name);
+        return set.HasSearch ? set.Search.FindAll(doc, false) : new NW.ModelItemCollection(set.ExplicitModelItems);
+    }
+
+    internal static NW.SelectionSet ResolveSet(NW.Document doc, string name)
+    {
         var hit = SavedItemResolver.Resolve(doc.SelectionSets.RootItem.Children.Cast<NW.SavedItem>(), name,
             x => x.DisplayName, x => x is NW.GroupItem g ? g.Children.Cast<NW.SavedItem>() : Enumerable.Empty<NW.SavedItem>(),
             x => x.Guid);
         if (hit == null) throw new InvalidOperationException($"set '{name}' not found");
-        if (hit is NW.SelectionSet set)
-            return set.HasSearch ? set.Search.FindAll(doc, false) : new NW.ModelItemCollection(set.ExplicitModelItems);
-        throw new InvalidOperationException($"'{name}' is not a selection or search set");
+        return hit as NW.SelectionSet ?? throw new InvalidOperationException($"'{name}' is not a selection or search set");
     }
 }
 #endif
