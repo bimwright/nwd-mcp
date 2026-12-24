@@ -27,6 +27,9 @@
     <Compile Include="..\..\src\shared\Views\Toast\AgentDisplayName.cs" Link="AgentDisplayName.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\ToastSnooze.cs" Link="ToastSnooze.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\RollingToastNumber.cs" Link="RollingToastNumber.cs" />
+    <Compile Include="..\..\src\shared\Views\Toast\ToastRimLight.cs" Link="ToastRimLight.cs" />
+    <Compile Include="..\..\src\shared\Views\Toast\ToastStatusMark.cs" Link="ToastStatusMark.cs" />
+    <Compile Include="..\..\src\shared\Views\Toast\DailyReadyNotice.cs" Link="DailyReadyNotice.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\McpToastManager.cs" Link="McpToastManager.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\McpToastTheme.cs" Link="McpToastTheme.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\McpToastViewModel.cs" Link="McpToastViewModel.cs" />
@@ -70,7 +73,7 @@
     <Compile Include="..\..\src\shared\Views\HistoryWindow.cs" Link="Views\HistoryWindow.cs" />
     <Compile Include="..\..\src\shared\Views\ReportAssets.cs" Link="Views\ReportAssets.cs" />
     <Compile Include="..\..\src\shared\Views\ScrollBarFadeBehavior.cs" Link="Views\ScrollBarFadeBehavior.cs" />
-    <!-- The update notice shares the toast's scroll-bar styles. Its coordinator (GitHub, Navisworks) stays a stub. -->
+    <!-- The real update window. Its coordinator (GitHub, Navisworks) stays a stub. -->
     <Compile Include="..\..\src\shared\Update\UpdateCheck.cs" Link="Update\UpdateCheck.cs" />
     <Compile Include="..\..\src\shared\Views\Update\UpdateNoticeWindow.cs" Link="Views\Update\UpdateNoticeWindow.cs" />
     <Reference Include="System.Net.Http" />

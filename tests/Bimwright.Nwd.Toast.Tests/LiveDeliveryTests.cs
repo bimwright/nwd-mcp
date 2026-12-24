@@ -22,7 +22,7 @@ using Microsoft.Win32;
 
 /// <summary>
 /// The lightweight card inside this add-in: live results through the real notifier and host on both kinds of toast
-/// thread, the display-change subscription, and the scroll-bar styles shared with the update notice.
+/// thread, the display-change subscription, and the scroll bar of an expanded card beside the update window.
 /// </summary>
 internal static class LiveDeliveryTests
 {
@@ -38,9 +38,10 @@ internal static class LiveDeliveryTests
         {
             CheckDisplayChangeIsMarshalled();
             CheckCardFollowsOwnerAndWorkArea();
-            CheckUpdateNoticeSharesScrollBarStyles(Path.Combine(directory, "update-check.json"));
+            CheckCardKeepsItsScrollBarBesideTheUpdateNotice(Path.Combine(directory, "update-check.json"));
             CheckParkedResultsFlushAtOnce();
             CheckDirectPathsDrawAtOnce();
+            CheckCardNamesTheAppAndHistoryTheGateway();
             CheckFailedBurstPaintIsContained();
             CheckLiveResults(dedicatedThread: false);
             // Last: the fallback thread creates the process's only WPF Application.
@@ -277,6 +278,39 @@ internal static class LiveDeliveryTests
         Console.WriteLine("PASS: LW-08 pause, on/off, status and preview draw at once, right after a paint");
     }
 
+    /// <summary>The card tells the apps apart; the History window keeps the name of the gateway.</summary>
+    private static void CheckCardNamesTheAppAndHistoryTheGateway()
+    {
+        var host = new McpToastHost();
+        host.SetHostDispatcher(Dispatcher.CurrentDispatcher);
+        var notifier = new McpToastNotifier(host, () => true);
+        void Drain() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+        try
+        {
+            notifier.SetAgent("claude-code");
+            Complete(notifier, "first_tool", true);
+            Drain();
+            var manager = Field<McpToastManager>(host, "_manager");
+            string Title() => Program.PlainText(Field<TextBlock>(Field<McpToastWindow>(manager, "_window"), "_titleText"));
+            if (Title() != "Navisworks \u00B7 Claude")
+                throw new Exception("Before the year is known the card must still name the app: " + Title());
+
+            notifier.SetInstanceInfo("Navisworks 2027", "nwd-mcp 2027");
+            Complete(notifier, "second_tool", true);
+            manager.Render();
+            if (Title() != "Navisworks 2027 \u00B7 Claude")
+                throw new Exception("The card must name the app, its year and the agent: " + Title());
+
+            notifier.ShowHistory();
+            Drain();
+            var history = Field<Window>(host, "_history");
+            if (history == null || !history.IsVisible || !history.Title.StartsWith("nwd-mcp 2027 "))
+                throw new Exception("The History window must keep the gateway name: " + history?.Title);
+        }
+        finally { notifier.Shutdown(); }
+        Console.WriteLine("PASS: the card names the app and agent while the History window names the gateway");
+    }
+
     /// <summary>The waiting repaint of a burst runs from a timer on Navisworks' dispatcher: its failure stays inside.</summary>
     private static void CheckFailedBurstPaintIsContained()
     {
@@ -460,8 +494,11 @@ internal static class LiveDeliveryTests
         return owner;
     }
 
-    /// <summary>The update notice and the card take their scroll bars from one dictionary per thread.</summary>
-    private static void CheckUpdateNoticeSharesScrollBarStyles(string statePath)
+    /// <summary>
+    /// The card takes its scroll bar from one dictionary per thread. The update window opens and closes beside it on the
+    /// same thread and has no scroll bar of its own.
+    /// </summary>
+    private static void CheckCardKeepsItsScrollBarBesideTheUpdateNotice(string statePath)
     {
         var cursor = new Point(-500, -500);
         var activity = new ActivityAggregator(() => 60);
@@ -483,11 +520,15 @@ internal static class LiveDeliveryTests
         {
             var created = new UpdateNoticeWindow(new UpdateInfo
             {
-                CurrentVersion = "1.0.0", LatestVersion = "1.0.1", ReleaseUrl = "https://example.invalid/",
-                ReleaseNotes = string.Join("\n", Enumerable.Range(1, 60).Select(i => "Note " + i))
+                CurrentVersion = "v1.0.0", LatestVersion = "v1.0.1", ReleaseUrl = "https://example.invalid/"
             }, statePath);
             created.Show();
-            WaitUntil(() => NoticeViewer(created)?.ScrollableHeight > 0, 2500, "the update notice did not open");
+            var prompt = UpdateNoticeChecks.Find<TextBox>(created).Single();
+            WaitUntil(() => created.IsVisible && created.ActualHeight > 0, 2500, "the update window did not open");
+            if (prompt.IsVisible || !UpdateNoticeChecks.NoScrollBar(created))
+                throw new Exception("The update window must open with the prompt folded and without a scroll bar.");
+            UpdateNoticeChecks.Click(UpdateNoticeChecks.Find<Button>(created).Single(b => ((string)b.Content).Contains("Preview agent update prompt")));
+            WaitUntil(() => prompt.IsVisible && prompt.ViewportHeight > 0, 2500, "the prompt did not open");
             return created;
         }
 
@@ -498,7 +539,7 @@ internal static class LiveDeliveryTests
             card = NewCard();
             notice = NewNotice();
             AssertScrollBar(CardViewer(card), "card beside the notice");
-            AssertScrollBar(NoticeViewer(notice), "notice beside the card");
+            AssertWholePrompt(notice, "notice beside the card");
 
             notice.Close();
             notice = null;
@@ -508,7 +549,7 @@ internal static class LiveDeliveryTests
             card.DismissAllImmediate();
             card.Dispose();
             card = null;
-            AssertScrollBar(NoticeViewer(notice), "notice after the card closed");
+            AssertWholePrompt(notice, "notice after the card closed");
 
             cursor = new Point(-500, -500);
             card = NewCard();
@@ -520,15 +561,21 @@ internal static class LiveDeliveryTests
             card?.DismissAllImmediate();
             card?.Dispose();
         }
-        Console.WriteLine("PASS: the update notice and an expanded card share scroll-bar styles; closing either keeps the other working");
+        Console.WriteLine("PASS: an expanded card keeps its scroll bar while the update window opens and closes beside it; that window shows its whole prompt without one");
     }
 
     private static ScrollViewer CardViewer(McpToastManager manager) =>
         Tree(Field<ToastActivityPanel>(Field<McpToastWindow>(manager, "_window"), "_detailsPanel"))
             .OfType<ListBox>().SelectMany(Tree).OfType<ScrollViewer>().FirstOrDefault();
 
-    private static ScrollViewer NoticeViewer(Window notice) =>
-        Tree(notice).OfType<TextBox>().Where(box => box.IsVisible).SelectMany(Tree).OfType<ScrollViewer>().FirstOrDefault();
+    private static void AssertWholePrompt(Window notice, string state)
+    {
+        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+        var prompt = UpdateNoticeChecks.Find<TextBox>(notice).Single();
+        if (!prompt.IsVisible || prompt.Text.Split('\n').Length != 4 || prompt.ExtentHeight > prompt.ViewportHeight + .5)
+            throw new Exception($"{state}: the prompt must show its four lines whole ({prompt.ExtentHeight:0} of {prompt.ViewportHeight:0} DIP): {prompt.Text}");
+        if (!UpdateNoticeChecks.NoScrollBar(notice)) throw new Exception(state + ": the update window must have no scroll bar.");
+    }
 
     private static void AssertScrollBar(ScrollViewer viewer, string state)
     {

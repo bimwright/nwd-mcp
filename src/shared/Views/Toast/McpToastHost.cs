@@ -32,6 +32,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         public event Action<bool> PositionSaved;
         public ToastPositionOptions PositionOptions => _positionOptions;
         private volatile string _instanceIdentity;
+        private volatile string _historyIdentity;
         private volatile string _agentName;
         private volatile Func<bool> _isPaused;
         private volatile Func<bool, bool> _setPaused;
@@ -75,7 +76,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             {
                 if (_history == null)
                 {
-                    _history = new HistoryWindow(SessionLog, _instanceIdentity);
+                    _history = new HistoryWindow(SessionLog, _historyIdentity);
                     if (_ownerHandle != IntPtr.Zero)
                     {
                         try { new System.Windows.Interop.WindowInteropHelper(_history).Owner = _ownerHandle; }
@@ -184,11 +185,13 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         }
 
         /// <summary>
-        /// Card title naming this instance, such as "nwd-mcp 2024". Read when each card is created.
+        /// Card title naming this instance, such as "Navisworks 2024", read when each card is created, and the gateway
+        /// name in the title of the History window, such as "nwd-mcp 2024".
         /// </summary>
-        public void SetInstanceIdentity(string identity)
+        public void SetInstanceIdentity(string identity, string historyIdentity)
         {
             _instanceIdentity = string.IsNullOrWhiteSpace(identity) ? null : identity;
+            _historyIdentity = historyIdentity;
         }
 
         /// <summary>
@@ -200,13 +203,13 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _agentName = string.IsNullOrWhiteSpace(agent) ? null : agent;
         }
 
-        /// <summary>"nwd-mcp 2025 · Claude"; null leaves the card's own product-name fallback.</summary>
+        /// <summary>"Navisworks 2025 · Claude"; null leaves the card's own app-name fallback.</summary>
         private string IdentityTitle()
         {
             var identity = _instanceIdentity;
             var agent = _agentName;
             if (agent == null) return identity;
-            return (identity ?? BrandAssets.ProductName) + " \u00B7 " + agent;
+            return (identity ?? BrandAssets.HostName) + " \u00B7 " + agent;
         }
 
         /// <summary>The expanded card's Pause / Resume. Without handlers the card has no pause button.</summary>

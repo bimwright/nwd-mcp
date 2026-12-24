@@ -62,6 +62,54 @@ public sealed class ActivityAggregatorToastTests
         Assert.False(render.Card.IsStatus);
         Assert.Equal("Get Document Info", render.Card.Title);
     }
+
+    [Fact]
+    public void Idle_progress_runs_from_0_to_1_in_the_last_10_seconds_and_starts_again_with_the_deadline()
+    {
+        var now = TimeSpan.Zero;
+        void At(double seconds) => now = TimeSpan.FromSeconds(seconds);
+        var agg = new ActivityAggregator(() => 20, () => now);
+        Assert.Null(agg.IdleProgress());
+
+        agg.RecordResult("List Sets", "Done", true, false, true);
+        var id = agg.TakeRender().Card!.CardId;
+        Assert.Null(agg.IdleProgress());
+        At(9.9);
+        Assert.Null(agg.IdleProgress());
+        At(10);
+        Assert.Equal(0, agg.IdleProgress()!.Value, 6);
+        At(12.5);
+        Assert.Equal(0.25, agg.IdleProgress()!.Value, 6);
+
+        agg.RecordResult("List Sets", "Done", true, false, true); // a new result
+        Assert.Null(agg.IdleProgress());
+        At(27.5);
+        Assert.Equal(0.5, agg.IdleProgress()!.Value, 6);
+
+        agg.PointerEntered(id); // held open: nothing runs out
+        Assert.Null(agg.IdleProgress());
+        At(100);
+        Assert.Null(agg.IdleProgress());
+        agg.PointerLeft(id);
+        Assert.Null(agg.IdleProgress());
+        At(110);
+        Assert.Equal(0, agg.IdleProgress()!.Value, 6);
+
+        At(130); // past the deadline, before the tick
+        Assert.Equal(1, agg.IdleProgress()!.Value, 6);
+        agg.Tick(true);
+        Assert.Null(agg.IdleProgress());
+    }
+
+    [Fact]
+    public void Idle_progress_of_a_card_shown_for_less_than_10_seconds_uses_all_of_it()
+    {
+        var now = TimeSpan.Zero;
+        var agg = new ActivityAggregator(() => 20, () => now);
+        agg.ShowStatus("Agent connected", "Ready", 6);
+        now = TimeSpan.FromSeconds(3);
+        Assert.Equal(0.5, agg.IdleProgress()!.Value, 6);
+    }
 }
 
 public sealed class ClientPresenceTests
