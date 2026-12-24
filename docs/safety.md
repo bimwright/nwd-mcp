@@ -22,7 +22,7 @@ Strict read-only mode is enforced with `--read-only` or `BIMWRIGHT_NWD_READ_ONLY
 
 Every tool except `nwd_send_code` declares explicit MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). `openWorldHint` is `false` for every annotated tool except `nwd_health_check`, whose optional `check_updates=true` contacts GitHub. Destructive tools (`nwd_open_file`, `nwd_import_model`, `nwd_hide_items`, `nwd_unhide_all`, `nwd_run_baked_tool`, `nwd_accept_bake_suggestion`, `nwd_dismiss_bake_suggestion`) always require approval in clients that honor MCP hints. A tool that deletes or overwrites existing data is marked destructive even when the change can be undone.
 
-For Claude Code auto mode, add the exact 25 read-only tools below to `permissions.allow` in `.claude/settings.json` (replace `nwd-mcp` if your MCP entry uses another name):
+For Claude Code auto mode, add the exact 28 read-only tools below to `permissions.allow` in `.claude/settings.json` (replace `nwd-mcp` if your MCP entry uses another name):
 
 <!-- read-only-allowlist:start -->
 ```json
@@ -35,6 +35,7 @@ For Claude Code auto mode, add the exact 25 read-only tools below to `permission
       "mcp__nwd-mcp__nwd_execute_search_set",
       "mcp__nwd-mcp__nwd_find_items",
       "mcp__nwd-mcp__nwd_find_items_by_name",
+      "mcp__nwd-mcp__nwd_get_clash_results",
       "mcp__nwd-mcp__nwd_get_current_selection",
       "mcp__nwd-mcp__nwd_get_current_target",
       "mcp__nwd-mcp__nwd_get_current_viewpoint",
@@ -49,6 +50,7 @@ For Claude Code auto mode, add the exact 25 read-only tools below to `permission
       "mcp__nwd-mcp__nwd_list_available_targets",
       "mcp__nwd-mcp__nwd_list_bake_suggestions",
       "mcp__nwd-mcp__nwd_list_baked_tools",
+      "mcp__nwd-mcp__nwd_list_clash_tests",
       "mcp__nwd-mcp__nwd_list_code_modules",
       "mcp__nwd-mcp__nwd_list_recent_files",
       "mcp__nwd-mcp__nwd_list_sets",

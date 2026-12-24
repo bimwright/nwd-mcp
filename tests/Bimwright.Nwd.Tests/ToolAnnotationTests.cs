@@ -21,11 +21,14 @@ public sealed class ToolAnnotationTests
     // nwd_import_model changes the open document; merge folds the file into the models already open (owner decision #9).
     // Q9 (BW-PERM-001, rvt-mcp values for the same tools): saving or deleting a code module or a user skill replaces or
     // removes local storage that no undo restores.
+    // Clash: a run re-marks earlier results (gone clashes turn resolved) and an update overwrites status, assignee and
+    // description, so both change existing data.
     private static readonly string[] Destructive =
     {
         "nwd_open_file", "nwd_hide_items", "nwd_unhide_all", "nwd_run_baked_tool", "nwd_dismiss_bake_suggestion",
         "nwd_accept_bake_suggestion", "nwd_import_model",
-        "nwd_save_code_module", "nwd_delete_code_module", "nwd_save_skill", "nwd_delete_skill"
+        "nwd_save_code_module", "nwd_delete_code_module", "nwd_save_skill", "nwd_delete_skill",
+        "nwd_run_clash_test", "nwd_update_clash_results"
     };
 
     internal static IReadOnlyList<Tool> ToolsFor(NwdMcpConfig config)

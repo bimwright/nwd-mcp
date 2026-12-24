@@ -27,6 +27,10 @@ public static class NwdCommandCatalog
         new NwdCommandInfo("list_sets", true),
         new NwdCommandInfo("get_selection_set_items", true),
         new NwdCommandInfo("execute_search_set", true),   // read; select handled in wrapper/handler
+        new NwdCommandInfo("list_clash_tests", true),
+        new NwdCommandInfo("get_clash_results", true),
+        new NwdCommandInfo("run_clash_test", false),
+        new NwdCommandInfo("update_clash_results", false),
         new NwdCommandInfo("list_viewpoints", true),
         new NwdCommandInfo("get_current_viewpoint", true),
         new NwdCommandInfo("goto_viewpoint", true),       // D11, Q4: transient UI state

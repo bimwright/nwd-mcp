@@ -19,7 +19,7 @@ Configuration precedence for every gateway setting is:
 | ToolBaker (plug-in) | (host env only) | `BIMWRIGHT_NWD_PLUGIN_ENABLE_TOOLBAKER` | (none) | `true` (unset = on) |
 | Adaptive bake (server) | `--enable-adaptive-bake` / `--disable-adaptive-bake` | `BIMWRIGHT_NWD_ENABLE_ADAPTIVE_BAKE` | `enableAdaptiveBake` | `true` |
 | Adaptive bake (plug-in) | (host env only) | `BIMWRIGHT_NWD_PLUGIN_ENABLE_ADAPTIVE_BAKE` | (none) | `true` (unset = on) |
-| Toolset filter | `--toolsets <csv>` | `BIMWRIGHT_NWD_TOOLSETS` | `toolsets` | all 13 toolsets |
+| Toolset filter | `--toolsets <csv>` | `BIMWRIGHT_NWD_TOOLSETS` | `toolsets` | all 15 toolsets |
 | Initial target | `--target <selector>` | `BIMWRIGHT_NWD_TARGET` | `target` | auto |
 | Command timeout (ms) | `--timeout-ms <n>` | `BIMWRIGHT_NWD_TIMEOUT_MS` | `timeoutMs` | `30000` (must be >= `1`) |
 | Transport cap (bytes) | `--max-response-bytes <n>` | `BIMWRIGHT_NWD_MAX_RESPONSE_BYTES` | `maxResponseBytes` | `10485760` (10 MiB) |

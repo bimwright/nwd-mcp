@@ -44,7 +44,7 @@ public sealed class McpProtocolSmokeTests
         Assert.NotNull(responses[0]["result"]?["capabilities"]?["tools"]);
         Assert.Equal("nwd-mcp", (string?)responses[0]["result"]?["serverInfo"]?["name"]);
         var tools = Assert.IsAssignableFrom<JArray>(responses[1]["result"]?["tools"]);
-        Assert.Equal(40, tools.Count);
+        Assert.Equal(44, tools.Count);
         Assert.Contains(tools, t => (string?)t["name"] == "nwd_list_available_targets");
     }
 
@@ -56,7 +56,7 @@ public sealed class McpProtocolSmokeTests
     {
         var responses = await RunProtocolHandshake(checkHealth: true, readOnly: readOnly, explicitArgument: explicitArgument);
         var tools = (JArray)responses[1]["result"]!["tools"]!;
-        Assert.Equal(readOnly ? 26 : 40, tools.Count);
+        Assert.Equal(readOnly ? 28 : 44, tools.Count);
         var health = Assert.Single(tools, tool => (string?)tool["name"] == "nwd_health_check");
         Assert.Equal("boolean", (string?)health["inputSchema"]?["properties"]?["check_updates"]?["type"]);
         Assert.DoesNotContain("check_updates", health["inputSchema"]?["required"]?.Values<string>() ?? Array.Empty<string>());
@@ -113,8 +113,8 @@ public sealed class McpProtocolSmokeTests
     // SDK-UPGRADE, SDK-OLD-AND-NEW-CLIENT: MCP 2026-07-28 clients negotiate via server/discover + per-request _meta
     // without calling initialize and still receive instructions, serverInfo, tools/list and tool results.
     [Theory]
-    [InlineData(false, 40)]
-    [InlineData(true, 26)]
+    [InlineData(false, 44)]
+    [InlineData(true, 28)]
     public async Task Modern_2026_07_28_server_discover_and_stateless_requests_work_over_stdio(bool readOnly, int expectedToolCount)
     {
         var serverAssembly = typeof(Program).Assembly.Location;
@@ -221,8 +221,8 @@ public sealed class McpProtocolSmokeTests
 
     // TOOL-ALWAYSLOAD, INSTR-MAX-2KB, INSTR-SAFETY-BLOCK: verify bare default and --disable-send-code launches too.
     [Theory]
-    [InlineData(false, 40)]
-    [InlineData(true, 37)]
+    [InlineData(false, 44)]
+    [InlineData(true, 41)]
     public async Task Default_and_disable_send_code_launches_publish_alwaysLoad_and_bounded_instructions(
         bool disableSendCode, int expectedCount)
     {

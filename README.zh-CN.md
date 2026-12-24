@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/nwd-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/nwd-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#支持版本"><img src="https://img.shields.io/badge/Navisworks%20Manage-2022--2027-2D9B9B" alt="Navisworks Manage 2022-2027" /></a>
-  <a href="#工具"><img src="https://img.shields.io/badge/MCP-40%20tools-6C47FF" alt="MCP 40 tools" /></a>
+  <a href="#工具"><img src="https://img.shields.io/badge/MCP-44%20tools-6C47FF" alt="MCP 44 tools" /></a>
   <a href="https://github.com/bimwright/nwd-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/nwd-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,8 +32,8 @@
 | 宿主应用 | Autodesk Navisworks Manage 2022-2027（Windows；不支持 Freedom 与 Simulate） |
 | 架构 | .NET 10 MCP stdio 服务端 + 按年份编译的 `net48` 进程内插件 |
 | 本地传输 | 全年份（2022-2027）统一采用回环 TCP NDJSON，32 字节令牌认证 |
-| 工具集 | 13 个工具组共 40 个类型化工具（默认全部启用），附带 C# 脚本与 ToolBaker |
-| 安全控制 | `--read-only` 模式（26 个只读工具）、PID/文档绑定、`HOST_BUSY` 保护 |
+| 工具集 | 15 个工具组共 44 个类型化工具（默认全部启用），附带 C# 脚本与 ToolBaker |
+| 安全控制 | `--read-only` 模式（28 个只读工具）、PID/文档绑定、`HOST_BUSY` 保护 |
 | MCP 协议 | MCP stdio（ModelContextProtocol SDK 2.4.1、MCP 2026-07-28、内置 MCP Skills、`nwd_find_items` 和 `nwd_import_model` 的可选 MCP Tasks、显式权限注解、响应体积预算） |
 | 许可证 | Apache-2.0 |
 
@@ -138,6 +138,8 @@ Autodesk.Navisworks.Api (2022-2027)
 | `selection` | 是 | 1 | 1 | `nwd_get_current_selection` |
 | `selection_write` | 是 | 2 | 2 | `nwd_clear_selection`, `nwd_select_items_by_search` |
 | `sets` | 是 | 3 | 3 | `nwd_list_sets`, `nwd_get_selection_set_items`, `nwd_execute_search_set` |
+| `clash` | 是 | 2 | 2 | `nwd_list_clash_tests`, `nwd_get_clash_results` |
+| `clash_write` | 是 | 0 | 2 | `nwd_run_clash_test`, `nwd_update_clash_results` |
 | `view` | 是 | 2 | 2 | `nwd_list_viewpoints`, `nwd_get_current_viewpoint` |
 | `view_write` | 是 | 1 | 2 | `nwd_goto_viewpoint`, `nwd_save_viewpoint` |
 | `visibility` | 是 | 0 | 2 | `nwd_hide_items`, `nwd_unhide_all` |
@@ -145,7 +147,7 @@ Autodesk.Navisworks.Api (2022-2027)
 | `toolbaker` | 是 | 3 | 3 | `nwd_list_baked_tools`, `nwd_list_bake_suggestions`, `nwd_create_bake_issue_draft` |
 | `toolbaker_write` | 是 | 0 | 3 | `nwd_run_baked_tool`, `nwd_accept_bake_suggestion`, `nwd_dismiss_bake_suggestion` |
 
-默认启动会注册全部 13 个工具组（**40 个工具**）。传入 `--read-only` 后按 `ReadOnly` 注解过滤（保留 **26 个工具**，包含仅影响视图/选区的临时 UI 工具，并移除所有写操作与 `nwd_send_code`）。
+默认启动会注册全部 15 个工具组（**44 个工具**）。传入 `--read-only` 后按 `ReadOnly` 注解过滤（保留 **28 个工具**，包含仅影响视图/选区的临时 UI 工具，并移除所有写操作与 `nwd_send_code`）。
 完整工具目录：[docs/tools.md](docs/tools.md)。基准测试：[docs/benchmarks/2026-11-16-navisworks-manage-2025.md](docs/benchmarks/2026-11-16-navisworks-manage-2025.md)。
 
 ## 安全与权限
@@ -154,7 +156,7 @@ Autodesk.Navisworks.Api (2022-2027)
 - 执行写操作前必须显式确认目标 PID 与当前文档（`nwd_switch_target(..., verify=true)`）；遇到模态对话框或 UI 线程繁忙时返回 `HOST_BUSY` 且不启动执行。
 - `--read-only` 在注册阶段即移除所有写工具、目标切换与 `nwd_send_code`。
 - `nwd_send_code` 默认开启，可在服务端（`--disable-send-code` / `BIMWRIGHT_NWD_ENABLE_SEND_CODE=0`）或插件侧（`BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE=0`）任意一侧关闭。
-- 切勿批准通配符 `mcp__nwd-mcp__*`；请使用 [docs/safety.md](docs/safety.md) 中经过测试校验的 26 个只读工具精确白名单。
+- 切勿批准通配符 `mcp__nwd-mcp__*`；请使用 [docs/safety.md](docs/safety.md) 中经过测试校验的 28 个只读工具精确白名单。
 - 完整安全策略、响应预算、调用日志与健康检查说明：[docs/safety.md](docs/safety.md) | [docs/configuration.md](docs/configuration.md)。
 
 ## 文档
@@ -165,9 +167,9 @@ Autodesk.Navisworks.Api (2022-2027)
 | [AGENTS.md](AGENTS.md) | AI Agent 安装与操作规范 |
 | [docs/install.md](docs/install.md) | Setup ZIP、升级、卸载、NuGet、Claude Desktop MCPB 与源码构建 |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Claude、Antigravity、Codex、Grok Build、Pi、OpenCode、Devin、Kilo、Hermes、OpenClaw 配置 |
-| [docs/tools.md](docs/tools.md) | 13 个工具组全部 40 个 MCP 工具完整参考 |
+| [docs/tools.md](docs/tools.md) | 15 个工具组全部 44 个 MCP 工具完整参考 |
 | [docs/configuration.md](docs/configuration.md) | CLI 参数、环境变量、响应预算、落盘文件与调用日志 |
-| [docs/safety.md](docs/safety.md) | 目标绑定、26 个只读工具白名单、权限策略、C# 脚本与健康检查 |
+| [docs/safety.md](docs/safety.md) | 目标绑定、28 个只读工具白名单、权限策略、C# 脚本与健康检查 |
 | [docs/host-ui.md](docs/host-ui.md) | 活动 Toast、今日静音、功能区控件、会话历史与 Agent 报告 |
 | [docs/workflows.md](docs/workflows.md) | 推荐 BIM 协调工作流与手动冒烟测试清单 |
 | [docs/toolbaker.md](docs/toolbaker.md) | ToolBaker 编译器安全策略与调度授权 |

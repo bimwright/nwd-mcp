@@ -29,6 +29,10 @@ public static partial class NwdCommandRegistry
         Add(new ListSetsHandler());
         Add(new GetSelectionSetItemsHandler());
         Add(new ExecuteSearchSetHandler());
+        Add(new ListClashTestsHandler());
+        Add(new GetClashResultsHandler());
+        Add(new RunClashTestHandler());
+        Add(new UpdateClashResultsHandler());
         Add(new ListViewpointsHandler());
         Add(new GetCurrentViewpointHandler());
         Add(new GotoViewpointHandler());

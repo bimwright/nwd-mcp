@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Clash Detective
+
+- New `clash` toolset: `nwd_list_clash_tests` lists the document's clash tests (type, status, tolerance, last run, result counts per status) and `nwd_get_clash_results` pages through one test's results (status filter, distance, center, assignee, description, and the two clashing objects with name, type, Revit element id, level and file).
+- New `clash_write` toolset: `nwd_run_clash_test` runs one existing test and reports the counts before and after; `nwd_update_clash_results` sets status, assignee and/or adds a comment on up to 500 results, checking every id before it changes anything. Both are destructive and hidden under `--read-only`.
+- Navisworks 2026 and 2027 use `Assignee` objects and 2027 dropped `DocumentClashTests.Tests`; the plug-in reads tests through `TestsData.Value.TestsRoot` in every year and handles the assignee change per year.
+- Catalog counts: default / `--toolsets all` **44** tools, `--read-only` **28** tools, `--disable-send-code` **41** tools (were 40 / 26 / 37).
+
+### Other changes
+
 - `install.ps1 -Years` and the Windows Setup now change only the Navisworks versions you choose, as in rvt-mcp. Until now every version that already had nwd-mcp was updated as well. A version you leave out keeps its plug-in and is reported as `unchanged`, with the warning `MANAGED_YEAR_KEPT` when it does not match the new server. Without `-Years`, all of them are updated as before.
 - Move the server to .NET 10 LTS. The Setup ZIP and the Windows Setup include the runtime, so nothing changes for them; the framework-dependent NuGet tool `Bimwright.Nwd.Server` now needs .NET 10. The plug-ins stay on .NET Framework 4.8.
 - Update `ModelContextProtocol` and its Skills and Tasks extensions from 2.4.1 to 2.5.0, which no longer supports .NET 8.

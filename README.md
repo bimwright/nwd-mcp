@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/nwd-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/nwd-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#supported-versions"><img src="https://img.shields.io/badge/Navisworks%20Manage-2022--2027-2D9B9B" alt="Navisworks Manage 2022-2027" /></a>
-  <a href="#tools"><img src="https://img.shields.io/badge/MCP-40%20tools-6C47FF" alt="MCP 40 tools" /></a>
+  <a href="#tools"><img src="https://img.shields.io/badge/MCP-44%20tools-6C47FF" alt="MCP 44 tools" /></a>
   <a href="https://github.com/bimwright/nwd-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/nwd-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,8 +32,8 @@
 | Host application | Autodesk Navisworks Manage 2022-2027 (Windows; Freedom and Simulate not supported) |
 | Architecture | .NET 10 MCP stdio server + in-process `net48` per-year Navisworks plug-in |
 | Local transport | Loopback TCP NDJSON across all years (2022-2027), 32-byte token-authenticated |
-| Tool surface | 40 typed tools across 13 toolsets (all on by default), plus C# scripting and ToolBaker |
-| Safety controls | `--read-only` mode (26 read-only tools), PID/document pinning, `HOST_BUSY` protection |
+| Tool surface | 44 typed tools across 15 toolsets (all on by default), plus C# scripting and ToolBaker |
+| Safety controls | `--read-only` mode (28 read-only tools), PID/document pinning, `HOST_BUSY` protection |
 | MCP protocol | MCP stdio (ModelContextProtocol SDK 2.4.1, MCP 2026-07-28, bundled MCP Skills, opt-in MCP Tasks for `nwd_find_items` and `nwd_import_model`, explicit permission annotations, response budgets) |
 | License | Apache-2.0 |
 
@@ -138,6 +138,8 @@ Autodesk Navisworks Manage only (Freedom and Simulate are not supported). Releas
 | `selection` | Yes | 1 | 1 | `nwd_get_current_selection` |
 | `selection_write` | Yes | 2 | 2 | `nwd_clear_selection`, `nwd_select_items_by_search` |
 | `sets` | Yes | 3 | 3 | `nwd_list_sets`, `nwd_get_selection_set_items`, `nwd_execute_search_set` |
+| `clash` | Yes | 2 | 2 | `nwd_list_clash_tests`, `nwd_get_clash_results` |
+| `clash_write` | Yes | 0 | 2 | `nwd_run_clash_test`, `nwd_update_clash_results` |
 | `view` | Yes | 2 | 2 | `nwd_list_viewpoints`, `nwd_get_current_viewpoint` |
 | `view_write` | Yes | 1 | 2 | `nwd_goto_viewpoint`, `nwd_save_viewpoint` |
 | `visibility` | Yes | 0 | 2 | `nwd_hide_items`, `nwd_unhide_all` |
@@ -145,7 +147,7 @@ Autodesk Navisworks Manage only (Freedom and Simulate are not supported). Releas
 | `toolbaker` | Yes | 3 | 3 | `nwd_list_baked_tools`, `nwd_list_bake_suggestions`, `nwd_create_bake_issue_draft` |
 | `toolbaker_write` | Yes | 0 | 3 | `nwd_run_baked_tool`, `nwd_accept_bake_suggestion`, `nwd_dismiss_bake_suggestion` |
 
-Default launch enables all 13 toolsets (**40 tools**). Pass `--read-only` to filter by `ReadOnly` annotations (**26 tools**, keeping transient camera/selection navigation while removing writes and `nwd_send_code`).
+Default launch enables all 15 toolsets (**44 tools**). Pass `--read-only` to filter by `ReadOnly` annotations (**28 tools**, keeping transient camera/selection navigation while removing writes and `nwd_send_code`).
 Complete tool catalog: [docs/tools.md](docs/tools.md). Benchmark: [docs/benchmarks/2026-11-16-navisworks-manage-2025.md](docs/benchmarks/2026-11-16-navisworks-manage-2025.md).
 
 ## Safety and Permissions
@@ -154,7 +156,7 @@ Complete tool catalog: [docs/tools.md](docs/tools.md). Benchmark: [docs/benchmar
 - Explicit PID and active-document confirmation required before writes (`nwd_switch_target(..., verify=true)`); `HOST_BUSY` guarantees unstarted commands on modal dialogs or busy UI threads.
 - `--read-only` strips all write tools, target switching, and `nwd_send_code` at registration time.
 - `nwd_send_code` is on by default and can be disabled from either side (`--disable-send-code` / `BIMWRIGHT_NWD_ENABLE_SEND_CODE=0` or `BIMWRIGHT_NWD_PLUGIN_ENABLE_SEND_CODE=0`).
-- Never approve broad `mcp__nwd-mcp__*` wildcards; use the test-verified 26-tool read-only allowlist in [docs/safety.md](docs/safety.md).
+- Never approve broad `mcp__nwd-mcp__*` wildcards; use the test-verified 28-tool read-only allowlist in [docs/safety.md](docs/safety.md).
 - Detailed security, response budgets, call logging, and health verification: [docs/safety.md](docs/safety.md) | [docs/configuration.md](docs/configuration.md).
 
 ## Documentation
@@ -165,9 +167,9 @@ Complete tool catalog: [docs/tools.md](docs/tools.md). Benchmark: [docs/benchmar
 | [AGENTS.md](AGENTS.md) | Agent installation and operating instructions |
 | [docs/install.md](docs/install.md) | Setup ZIP, upgrades, uninstall, NuGet, Claude Desktop MCPB, build from source |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Configuration for Claude, Antigravity, Codex, Grok Build, Pi, OpenCode, Devin, Kilo, Hermes, OpenClaw |
-| [docs/tools.md](docs/tools.md) | Full reference for all 40 MCP tools across 13 toolsets |
+| [docs/tools.md](docs/tools.md) | Full reference for all 44 MCP tools across 15 toolsets |
 | [docs/configuration.md](docs/configuration.md) | CLI flags, environment variables, response budgets, spill files, call logging |
-| [docs/safety.md](docs/safety.md) | Target pinning, 26-tool read-only allowlist, permissions, C# scripting, health checks |
+| [docs/safety.md](docs/safety.md) | Target pinning, 28-tool read-only allowlist, permissions, C# scripting, health checks |
 | [docs/host-ui.md](docs/host-ui.md) | Activity toast, Pause for today, ribbon controls, session history, agent reports |
 | [docs/workflows.md](docs/workflows.md) | Recommended coordination workflows and manual smoke checklist |
 | [docs/toolbaker.md](docs/toolbaker.md) | ToolBaker compiler safety policy and dispatch authorization |
