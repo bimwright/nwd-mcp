@@ -27,9 +27,13 @@
     <Compile Include="..\..\src\shared\Views\Toast\AgentDisplayName.cs" Link="AgentDisplayName.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\ToastSnooze.cs" Link="ToastSnooze.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\RollingToastNumber.cs" Link="RollingToastNumber.cs" />
+    <Compile Include="..\..\src\shared\Views\Toast\ToastRimLight.cs" Link="ToastRimLight.cs" />
+    <Compile Include="..\..\src\shared\Views\Toast\ToastStatusMark.cs" Link="ToastStatusMark.cs" />
+    <Compile Include="..\..\src\shared\Views\Toast\DailyReadyNotice.cs" Link="DailyReadyNotice.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\McpToastManager.cs" Link="McpToastManager.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\McpToastTheme.cs" Link="McpToastTheme.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\McpToastViewModel.cs" Link="McpToastViewModel.cs" />
+    <Compile Include="..\..\src\shared\Views\Toast\ToastCardViewModel.cs" Link="ToastCardViewModel.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\ToastContentBuilder.cs" Link="ToastContentBuilder.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\ToastThumbnailLoader.cs" Link="ToastThumbnailLoader.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\ToolNameFormatter.cs" Link="ToolNameFormatter.cs" />
@@ -69,6 +73,10 @@
     <Compile Include="..\..\src\shared\Views\HistoryWindow.cs" Link="Views\HistoryWindow.cs" />
     <Compile Include="..\..\src\shared\Views\ReportAssets.cs" Link="Views\ReportAssets.cs" />
     <Compile Include="..\..\src\shared\Views\ScrollBarFadeBehavior.cs" Link="Views\ScrollBarFadeBehavior.cs" />
+    <!-- The real update window. Its coordinator (GitHub, Navisworks) stays a stub. -->
+    <Compile Include="..\..\src\shared\Update\UpdateCheck.cs" Link="Update\UpdateCheck.cs" />
+    <Compile Include="..\..\src\shared\Views\Update\UpdateNoticeWindow.cs" Link="Views\Update\UpdateNoticeWindow.cs" />
+    <Reference Include="System.Net.Http" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageReference Include="IsExternalInit" Version="1.0.3">
       <PrivateAssets>all</PrivateAssets>

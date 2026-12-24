@@ -30,7 +30,7 @@
 | Aspect | Details |
 |---|---|
 | Host application | Autodesk Navisworks Manage 2022-2027 (Windows; Freedom and Simulate not supported) |
-| Architecture | .NET 8 MCP stdio server + in-process `net48` per-year Navisworks plug-in |
+| Architecture | .NET 10 MCP stdio server + in-process `net48` per-year Navisworks plug-in |
 | Local transport | Loopback TCP NDJSON across all years (2022-2027), 32-byte token-authenticated |
 | Tool surface | 44 typed tools across 15 toolsets (all on by default), plus C# scripting and ToolBaker |
 | Safety controls | `--read-only` mode (28 read-only tools), PID/document pinning, `HOST_BUSY` protection |
@@ -69,7 +69,11 @@ Paste this prompt into an AI agent with local terminal access (Claude, Antigravi
 Check the current version of Navisworks Manage in this PC and install the BIMwright nwd-mcp latest release for me
 ```
 
-### Option 2: Manual install (PowerShell Setup ZIP)
+### Option 2: Manual install (Windows Setup or PowerShell ZIP)
+
+**Windows Setup (.exe, from v2.6.1):** download `NwdMcp.Setup-<tag>-win-x64.exe` from [GitHub Releases](https://github.com/bimwright/nwd-mcp/releases/latest), close Navisworks Manage, run the file, then choose your Navisworks versions and the AI apps to connect. No administrator rights are needed. The file is not code-signed yet, so compare it with its `.sha256` file if Windows asks before running it. To remove it later, use **Windows Settings -> Apps -> Installed apps -> nwd-mcp**.
+
+**PowerShell Setup ZIP:**
 
 1. **Download latest release:** open [GitHub Releases](https://github.com/bimwright/nwd-mcp/releases/latest), download `NwdMcp.Setup-<tag>-win-x64.zip`, and extract it to a folder.
 2. **Run the installer:** close Navisworks Manage, open PowerShell in the extracted folder, preview with `-WhatIf`, then install:
@@ -100,7 +104,7 @@ Full setup details (upgrade, uninstall, NuGet, Claude Desktop MCPB, per-client w
 AI Client (Claude / Antigravity / Codex / Grok Build / Pi / OpenCode / ...)
   |  MCP over stdio
   v
-Bimwright.Nwd.Server (.NET 8 console gateway)
+Bimwright.Nwd.Server (.NET 10 console gateway)
   |  Loopback TCP NDJSON (2022-2027) + 32-byte session token
   v
 Bimwright.Nwd.Plugin.NavisYY (net48 per-year add-in inside Navisworks Manage)
@@ -109,7 +113,7 @@ Bimwright.Nwd.Plugin.NavisYY (net48 per-year add-in inside Navisworks Manage)
 Autodesk.Navisworks.Api (2022-2027)
 ```
 
-- Two local processes: the `.NET 8` server has no Navisworks SDK dependency and builds/tests on any machine without Navisworks installed.
+- Two local processes: the `.NET 10` server has no Navisworks SDK dependency and builds/tests on any machine without Navisworks installed.
 - Uniform transport and runtime: all six plug-in shells target `net48` and communicate over loopback TCP NDJSON (no Named Pipe split).
 - Full design, discovery descriptors, and liveness rules: [ARCHITECTURE.md](ARCHITECTURE.md).
 

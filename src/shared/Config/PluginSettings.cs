@@ -68,7 +68,7 @@ public static class PluginSettings
         return ReadShowBranding(FilePath) ?? DefaultShowBranding;
     }
 
-    /// <summary>toastOpacity: glass opacity 70-100 % in 2 % steps; missing or not a number means 80 (Q11-Toast).</summary>
+    /// <summary>toastOpacity: glass opacity 50-100 % in 2 % steps; missing or not a number means 80 (Q11-Toast).</summary>
     public static int LoadToastOpacity()
     {
         return ReadInt(ReadKey(FilePath, "toastOpacity")) is { } percent

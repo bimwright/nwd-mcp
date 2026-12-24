@@ -4,14 +4,20 @@
 
 Navisworks Manage displays a single non-activating activity card for MCP commands.
 
-- **Glass card and counters:** An optical-glass card (the `rvt-mcp` look) rests as one row and expands on a deliberate hover. Its dock counts **Success / Failed / Capture / Report**; clicking a counter on the expanded card shows only those calls, and clicking it again shows all. Clicking the card body does nothing; clicking `x` dismisses it.
+- **Glass card and counters:** An optical-glass card (the `rvt-mcp` look) rests as two lines, the app line and the latest tool, and expands on a deliberate hover. Its dock counts **Success / Failed / Capture / Report**; clicking a counter on the expanded card shows only those calls, and clicking it again shows all. Clicking the card body does nothing; clicking `x` dismisses it.
+- **Ready for the day:** The first Navisworks session of each day, by the computer's own clock, shows `nwd-mcp is ready` with the Navisworks year for 20 seconds, once per computer and only while MCP is running. A session where toasts are off or paused stays quiet and leaves the card to the next session of the day. The day is kept in `%LOCALAPPDATA%\Bimwright\nwd-mcp\ready-shown.txt`.
 - **Default visibility and duration:** On by default; stays visible for `20` seconds after the latest result (configurable to `10`, `20`, `30`, or `60` seconds). A card that holds an agent report uses the same duration.
 - **Hover timeline:** Hovering pauses dismissal and smoothly expands a compact three-row view of the card's individually bordered outcomes (tool name, sanitized result, success/failure, and 24-hour `HH:mm:ss` completion time). Every outcome in the active card is kept oldest-above-newest with a thin scrollbar; scrolling back holds position while returning to the bottom resumes live following.
 - **Footer:** The expanded card ends with **Pause for today** on the left and a gear on the right that opens **Status**; the card stays open. Leaving the expanded card collapses it.
 - **Thumbnails:** Image captures show in a 156 px slot with a thin rounded frame, without cropping or dark side bars.
-- **Appearance:** **Appearance** in Status is **Light** (default) or **Dark** and also themes the Reports window; **Glass opacity** sets the card's glass from 70 % to 100 % in 2 % steps (default 80 %). Both preview live and are saved as `toastTheme` and `toastOpacity`; a legacy `auto` reads as Light.
-- **Title and PID reveal:** The card title shows the Navisworks year and the latest calling agent name (for example `nwd-mcp 2025` plus the client name from `clientInfo.name`). The Navisworks process ID fades in on deliberate hover, with or without branding.
-- **Branding and reduced motion:** The BIMwright wordmark stays off unless **Show branding** (**Toast Brand**) is enabled. Animations respect the Windows reduced-motion setting.
+- **Appearance:** **Appearance** in Status is **Light** (default) or **Dark** and also themes the Reports window; **Glass opacity** sets the card's glass from 50 % to 100 % in 2 % steps (default 80 %). Both preview live and are saved as `toastTheme` and `toastOpacity`; a legacy `auto` reads as Light.
+- **App line and PID reveal:** Every card names its app, year and latest calling agent (for example `Navisworks 2025 | Claude`, with the agent from `clientInfo.name`), so toasts from several hosts are told apart at a glance. The Navisworks process ID fades in on deliberate hover, with or without branding.
+- **Latest result at a glance:** The mark on the left is a green tick for a success, a blue tick for a capture, a violet tick for an agent report and a red cross for anything that failed.
+- **Coming and going:** A new card slides in from above and leaves the same way. A card that opens upward comes from below instead. Later results update the same card without sliding it.
+- **Time left:** A thin streak of light runs once around the card in the last 10 seconds of the idle time; the card closes when it is back at the middle of the left edge. A new result takes it away, because the card then stays longer. It is hidden while the pointer is on the card.
+- **Opens where there is room:** The card opens downward. When the full card, with a capture, does not fit below it and there is more space above, it opens upward as a mirror image. The header stays under the pointer either way, and the direction is checked again after each drag or corner change.
+- **Branding and reduced motion:** The BIMwright wordmark stays off unless **Show branding** (**Toast Brand**) is enabled. Animations respect the Windows reduced-motion setting and are off in a Remote Desktop session.
+- **Bursts:** Results that arrive in quick succession update the card at most once every 60 ms; the last result always shows, and History records every call.
 - **Privacy and memory scope:** Hover summaries live in memory only and are discarded when the card closes or resets. They do not enable call recording or retain raw requests, response JSON, or script source. `nwd_health_check` does not appear on the card.
 
 ## Pause for Today
@@ -37,7 +43,7 @@ Inside **Status**, configure horizontal (`Left` / `Right`) and vertical (`Top` /
 
 - Changes apply and save immediately; changing the corner clears any saved drag offset.
 - **Allow dragging the card** is on by default. Turning it off snaps back to the corner without deleting the saved offset; turning it on restores it. **Reset position** clears the offset. A drop is kept even when the mouse capture is lost after the drag started.
-- The card can be dragged to any monitor, including mixed DPI and monitors left of or above the main one. Positions are stored relative to the Navisworks window in DIP and clamped to the monitors' work areas; a card left on a monitor that was unplugged comes back inside the nearest work area. Bottom anchors expand upward (or flip to the opposite side when space is tight).
+- The card can be dragged to any monitor, including mixed DPI and monitors left of or above the main one. Positions are stored relative to the Navisworks window in DIP and clamped to the monitors' work areas; a card left on a monitor that was unplugged comes back inside the nearest work area. The place of the card decides whether it opens downward or upward, not the corner.
 - Settings persist to `%LOCALAPPDATA%\Bimwright\nwd-mcp\nwdmcp.config.json`. Environment variables `BIMWRIGHT_NWD_ENABLE_TOAST` and `BIMWRIGHT_NWD_RECORD_CALLS` override those switches at next launch.
 
 ## In-Memory Session History

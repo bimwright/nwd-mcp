@@ -29,11 +29,20 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private const double GrowMilliseconds = 240;
 
         private static readonly string[] DigitStrings = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" };
+        private static readonly CubicEase EaseOutCubic = CreateFrozenCubicEase();
         private static double _digitWidth;
+
+        private static CubicEase CreateFrozenCubicEase()
+        {
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            ease.Freeze();
+            return ease;
+        }
 
         private readonly List<DigitColumn> _columns = new List<DigitColumn>(); // least significant first
         private Brush _foreground = Brushes.Black;
         private bool _initialized;
+        private bool _visualDirty;
 
         internal int Value { get; private set; }
 
@@ -85,15 +94,26 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             ClipToBounds = true;
         }
 
-        internal void SetValue(int value, Brush foreground, bool animate)
+        internal void SetValue(int value, Brush foreground, bool animate, bool deferVisual = false)
         {
             if (value < 0)
                 value = 0;
-            ApplyForeground(foreground);
-            if (_initialized && value == Value)
+            if (deferVisual)
+            {
+                if (foreground != null) _foreground = foreground;
+                if (_initialized && value == Value)
+                    return;
+                Value = value;
+                _visualDirty = true;
+                return;
+            }
+            var forceSync = _visualDirty;
+            _visualDirty = false;
+            ApplyForeground(foreground, force: forceSync);
+            if (_initialized && !forceSync && value == Value)
                 return; // localization/colour refreshes must not replay or interrupt the roll
 
-            var roll = animate && _initialized;
+            var roll = animate && _initialized && !forceSync;
             _initialized = true;
             Value = value;
             ToolTip = value.ToString(CultureInfo.CurrentCulture);
@@ -125,15 +145,21 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             }
         }
 
+        internal void FlushVisual()
+        {
+            if (_visualDirty || !_initialized)
+                SetValue(Value, _foreground, animate: false, deferVisual: false);
+        }
+
         internal void StopAnimation()
         {
             foreach (var column in _columns)
                 column.Stop();
         }
 
-        private void ApplyForeground(Brush foreground)
+        private void ApplyForeground(Brush foreground, bool force = false)
         {
-            if (foreground == null || ReferenceEquals(foreground, _foreground))
+            if (foreground == null || (!force && ReferenceEquals(foreground, _foreground)))
                 return;
             _foreground = foreground;
             foreach (var column in _columns)
@@ -245,7 +271,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 var duration = Math.Min(MaxRollMilliseconds, StepMilliseconds + ExtraStepMilliseconds * (steps - 1));
                 var roll = new DoubleAnimation(start, target, TimeSpan.FromMilliseconds(duration))
                 {
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                    EasingFunction = EaseOutCubic
                 };
                 roll.Completed += (_, __) =>
                 {
@@ -272,7 +298,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 Opacity = 0;
                 var open = new DoubleAnimation(0, DigitWidth, TimeSpan.FromMilliseconds(GrowMilliseconds))
                 {
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                    EasingFunction = EaseOutCubic
                 };
                 open.Completed += (_, __) =>
                 {

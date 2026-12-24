@@ -78,7 +78,7 @@ internal static class NwdActivityToast
         _reports.ShowOrFocus(reportId);
     }
 
-    /// <summary>Glass opacity of the toast (70-100 %, step 2; default 80).</summary>
+    /// <summary>Glass opacity of the toast (50-100 %, step 2; default 80).</summary>
     public static int GlassOpacity => _notifier?.GlassOpacity ?? PluginSettings.LoadToastOpacity();
 
     /// <summary>Status window slider: previews on the card while it moves (the window saves on release).</summary>
@@ -130,7 +130,7 @@ internal static class NwdActivityToast
         var host = new McpToastHost();
         _notifier = new McpToastNotifier(host, () => _enabled);
         _notifier.PositionSaved += ReportPositionSaved;
-        _notifier.SetInstanceInfo(Identity);
+        _notifier.SetInstanceInfo(CardIdentity, HistoryIdentity);
         _notifier.SetReportOpenHandler(reportId => ShowReportsWindow(reportId));
         // The footer gear opens Status on Navisworks' thread; the card stays open.
         _notifier.SetSettingsOpenHandler(() => OnUiThread(ShowStatusWindow));
@@ -156,13 +156,15 @@ internal static class NwdActivityToast
         if (notifier == null)
             return;
 
-        notifier.SetInstanceInfo(Identity);
+        notifier.SetInstanceInfo(CardIdentity, HistoryIdentity);
         TryAttachOwner();
         notifier.FlushPendingIfUsable();
         if (_reports?.IsOpen == true)
             PushReportsDocument();
 
         var server = _server;
+        // Before the agent check, so that "Agent connected" replaces this card.
+        notifier.ShowReadyOncePerDay(CardIdentity, server != null && server.Port > 0);
         var now = DateTime.UtcNow;
         var socketOpen = server != null && server.ActiveClientCount > 0;
         if (ClientPresence.Observe(ref _presence, now, socketOpen, server?.LastCommandUtc))
@@ -266,7 +268,8 @@ internal static class NwdActivityToast
         _status.Show();
     }
 
-    private static string Identity => BrandAssets.ProductName + " " + _year;
+    private static string CardIdentity => BrandAssets.HostName + " " + _year;
+    private static string HistoryIdentity => BrandAssets.ProductName + " " + _year;
 
     private static void OnUiThread(Action action)
     {

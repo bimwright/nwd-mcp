@@ -4,31 +4,32 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
-using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Threading;
-using Bimwright.Nwd.Shared.Config;
 using Bimwright.Nwd.Shared.Localization;
+using Bimwright.Nwd.Shared.Config;
 
 namespace Bimwright.Nwd.Shared.Views.Toast
 {
     internal sealed class McpToastWindow : Window
     {
         private const double CardWidth = 324;
-        // 24 DIP transparent canvas margin around the card keeps both the drop shadow and the expanding
-        // blurred status waves inside the layered HWND with zero edge clipping.
-        private const double CardShadowMargin = 24;
+        // 12 DIP transparent margin around the card keeps the lightweight 0-shader elevation layers
+        // inside the layered HWND with zero edge clipping while cutting layered surface pixels by ~30%.
+        private const double CardShadowMargin = 12;
         // Full-width counter dock inside the Dynamic Island body: card minus rim (3), inner bevel (2) and horizontal padding (22).
         private const double CounterRowWidth = CardWidth - 27;
-        // Resting 1-row Dynamic Island expands identity (16) + 3-column counter dock (41) smoothly on hover.
+        // Resting 1-row Dynamic Island expands identity (16) + 4-column counter dock (41) smoothly on hover.
         private const double IdentityRowHeight = 16;
         private const double DockExpandRowHeight = 41;
         // The capture sits in a fixed-height transparent slot with each image framed tightly by its own
@@ -37,68 +38,80 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private const double ThumbnailFrameHeight = 156;
         private const double ThumbnailGap = 6;
         private const double ThumbnailRowHeight = ThumbnailGap + ThumbnailFrameHeight;
-        private const int ThumbnailOpenMs = 260;
-        private const int ThumbnailCloseMs = 240;
-        private const int ThumbnailFadeMs = 300;
-        private const int DockSlideMs = 300;
-        private const int EventWavePrimaryMs = 760;
-        private const int EventWaveEchoDelayMs = 110;
-        private const int EventWaveEchoMs = 820;
-        private const int EventGlassWashMs = 640;
-        internal static readonly TimeSpan DefaultEventWaveIdleGap = TimeSpan.FromSeconds(2);
-        internal static TimeSpan? EventWaveIdleGapForTests { get; set; }
-        // Concentric outward wave rings: primary halo leads, softer echo follows 110 ms behind.
-        private static readonly double[] EventWaveSpreads = { 11.5, 13.5 };
-        private static readonly double[] EventWaveStrokeThicknesses = { 2.6, 1.6 };
-        private static readonly double[] EventWaveBlurRadii = { 9.0, 7.5 };
-        private static readonly double[] EventWavePeakLight = { 0.46, 0.30 };
-        private static readonly double[] EventWavePeakDark = { 0.58, 0.38 };
-        private const int OrbRippleMs = 520;
-        private const int OrbPopMs = 320;
-        private const int GlassSwapMs = 260;
-        private const int HostIntroHoldMs = 850;
-        private const int HostIntroRollMs = 300;
-        private const double HostIntroSlideDip = 16.0;
-        internal static TimeSpan? HostIntroHoldForTests { get; set; }
-        private const int GlassDrawMs = 380;
-        private const double GlassDrawDashLength = 24.0;
-        private const int SpotlightFadeMs = 200;
+        private const int ThumbnailOpenMs = 190;
+        private const int ThumbnailCloseMs = 150;
+        private const int ThumbnailFadeMs = 180;
+        private const int DockSlideMs = 200;
+        internal static readonly TimeSpan DefaultEventFeedbackIdleGap = TimeSpan.FromMilliseconds(220);
+        internal static TimeSpan? EventFeedbackIdleGapForTests { get; set; }
+        internal static Func<bool> RemoteSessionDetectorForTests { get; set; }
+        internal static Func<string, BitmapSource> ThumbnailLoaderForTests { get; set; }
+        internal static Action<string> ThumbnailOpenHandlerForTests { get; set; }
+
+        /// <summary>True when Navisworks runs inside a Remote Desktop / Citrix / Terminal Services session.</summary>
+        internal static bool IsRemoteSession()
+        {
+            var overrideDetector = RemoteSessionDetectorForTests;
+            if (overrideDetector != null)
+                return overrideDetector();
+            try { return GetSystemMetrics(SmRemoteSession) != 0; }
+            catch { return false; }
+        }
+
+        /// <summary>Respects Windows reduced motion and automatically switches to crisp instant updates over Remote Desktop.</summary>
+        internal static bool DefaultMotionEnabled() =>
+            SystemParameters.ClientAreaAnimation && !IsRemoteSession();
+        private const int OrbRippleMs = 240;
+        private const int OrbPopMs = 90;
+        private const double OrbPopScale = 1.06;
+        // A new card is still fading in for 180 ms; a mark written before that is not seen.
+        private const double MarkWaitOnNewCardMs = 140;
+        private const int GlassSwapMs = 140;
         private const double BrandSettleOpacity = 0.8;
-        private const int BrandRevealDelayMs = 100;
-        private const int BrandRevealDurationMs = 500;
-        private const int BrandHideDurationMs = 200;
-        private const int DetailsRevealDelayMs = 200;
+        // Unified hover intent delay (140ms) opens brand + PID + details smoothly inside 1 locked HWND resize.
+        private const int BrandRevealDelayMs = 140;
+        private const int BrandRevealDurationMs = 200;
+        private const int BrandHideDurationMs = 150;
+        private const int DetailsRevealDelayMs = 140;
         private const int DetailsLeaveDelayMs = 120;
-        private const int DetailsOpenMs = 260;
-        private const int DetailsCloseMs = 220;
+        private const int DetailsOpenMs = 200;
+        private const int DetailsCloseMs = 170;
         // Height the expansion adds: identity + dock + recent-results panel (+ pause row when shown).
         private const double DetailsExpansionHeight = 157;
         private const double SnoozeRowHeight = 24;
+        private const double BrandRowMaxHeight = 24;
         private const int GwlExStyle = -20;
+        private const int SmRemoteSession = 0x1000;
         private const long WsExNoActivate = 0x08000000L;
         private const long WsExToolWindow = 0x00000080L;
         private const uint SwpNoSize = 0x0001;
         private const uint SwpNoZOrder = 0x0004;
         private const uint SwpNoActivate = 0x0010;
 
-        private static readonly Geometry SuccessIconGeometry = ParseFrozenGeometry("M 2.4,7.3 L 5.8,10.6 L 11.8,3.6");
-        private static readonly Geometry FailureIconGeometry = ParseFrozenGeometry("M 3.2,3.2 L 10.8,10.8 M 10.8,3.2 L 3.2,10.8");
+        private static readonly string CachedPidSuffix = InitPidSuffix();
+        private static readonly CubicEase EaseOutCubic = FreezeEase(new CubicEase { EasingMode = EasingMode.EaseOut });
+        private static readonly CubicEase EaseInOutCubic = FreezeEase(new CubicEase { EasingMode = EasingMode.EaseInOut });
+        private static readonly QuadraticEase EaseOutQuad = FreezeEase(new QuadraticEase { EasingMode = EasingMode.EaseOut });
+        private static readonly QuadraticEase EaseInQuad = FreezeEase(new QuadraticEase { EasingMode = EasingMode.EaseIn });
+        private static readonly SineEase EaseInOutSine = FreezeEase(new SineEase { EasingMode = EasingMode.EaseInOut });
 
-        private ToastPalette _palette = ToastPalette.Light;
+        private ToastPalette _palette;
         private bool _isDark;
-        private readonly DropShadowEffect _rootShadow;
+        private readonly Border _shadowOuter;
+        private readonly Border _shadowInner;
         private readonly TextBlock _iconText;
-        private readonly System.Windows.Shapes.Path _iconPath;
-        private int _iconDrawGeneration;
+        private readonly ToastStatusMark _mark;
         private readonly Border _orbBorder;
         private readonly ScaleTransform _orbScale = new ScaleTransform(1, 1);
         private readonly Border _orbPulseRing;
         private readonly ScaleTransform _orbPulseScale = new ScaleTransform(1, 1);
         private int _orbEffectGeneration;
+        private bool _orbFeedbackRunning;
+        private ToastEventKind _orbFeedbackKind;
+        private long _orbFeedbackLastRequest;
         private readonly Border _identityRow;
         private readonly TextBlock _titleText;
-        // Title = identity ("nwd-mcp 2025 · Claude") + PID. The PID is always laid out, so revealing it never moves
-        // the card; its brush fades in on a deliberate hover (FC-TST-02).
+        // App line = identity ("Navisworks 2027 · Claude") + PID. The PID is added and fades in on a deliberate hover only.
         private readonly Run _titleIdentityRun = new Run();
         private readonly Run _titlePidRun;
         private readonly SolidColorBrush _pidBrush;
@@ -123,17 +136,11 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private MouseButtonEventHandler _settingsUpHandler;
         private MouseEventHandler _settingsEnterHandler;
         private MouseEventHandler _settingsLeaveHandler;
-        private readonly Grid _toolSlot;
-        private readonly TextBlock _introIdentityText;
-        private readonly TranslateTransform _introIdentityTransform = new TranslateTransform(0, 0);
-        private DispatcherTimer _hostIntroTimer;
-        private bool _hostIntroActive;
-        private bool _hostIntroRolling;
-        private int _hostIntroGeneration;
         private readonly TextBlock _toolText;
         private readonly TranslateTransform _toolSwapTransform = new TranslateTransform(0, 0);
-        private readonly BlurEffect _toolSwapBlur = new BlurEffect { Radius = 0, RenderingBias = RenderingBias.Performance };
         private int _glassSwapGeneration;
+        private bool _glassSwapRunning;
+        private long _glassSwapLastRequest;
         private string _lastRenderedTitle;
         private readonly Border _miniPill;
         private readonly Border _miniSuccessDot;
@@ -165,6 +172,11 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         // The lens marks the active filter, or else the column of the latest result.
         private int _eventDockColumn;
         private int _filterColumn = -1;
+        private int _filteredCacheColumn = -1;
+        private IReadOnlyList<ToastActivityEntry> _filteredSource;
+        private int _filteredSourceCount;
+        private readonly List<ToastActivityEntry> _filteredBuffer = new List<ToastActivityEntry>();
+        private IReadOnlyList<ToastActivityEntry> _filteredReadOnly;
         private readonly Border _dockSlider;
         private readonly TranslateTransform _dockSliderShift = new TranslateTransform();
         private readonly ScaleTransform _dockSliderScale = new ScaleTransform(1, 1);
@@ -179,7 +191,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private int _lastFailed;
         private int _lastImages;
         private int _lastReports;
-        private bool _lastLatestSuccess = true;
+        private ToastEventKind _lastLatestKind;
         private readonly RollingToastNumber _successCount = new RollingToastNumber();
         private readonly RollingToastNumber _failedCount = new RollingToastNumber();
         private readonly RollingToastNumber _captureCount = new RollingToastNumber();
@@ -189,27 +201,20 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private readonly TextBlock _captureLabel;
         private readonly TextBlock _reportLabel;
         private readonly TextBlock _brandText;
-        private readonly TextBlock _brandShine;
         private readonly Run _brandBimRun;
         private readonly Run _brandWrightRun;
-        private readonly Run _brandBimShineRun;
-        private readonly Run _brandWrightShineRun;
         private readonly Grid _brandRow;
         private readonly Grid _brandCell;
-        // The card's latest snapshot; NWD renders it directly (no bound view model).
-        private long _cardId;
-        private ActivitySnapshot _lastSnapshot;
-        private string _cardTitle;
-        private Action<long> _activityDismissed;
-        private Action<string> _openReport;
+        private readonly ToastCardViewModel _card;
         private readonly Border _detailsRow;
         private readonly ToastActivityPanel _detailsPanel;
-        private readonly TranslateTransform _detailsShift = new TranslateTransform(0, -6);
+        private readonly TranslateTransform _detailsShift = new TranslateTransform(0, -4);
         private DispatcherTimer _detailsRevealTimer;
         private DispatcherTimer _detailsHideTimer;
         private bool _islandExpanded;
         private bool _detailsRevealed;
         private bool _detailsHiding;
+        private double _lastDetailsTargetHeight;
         private int _detailsGeneration;
         private MouseButtonEventHandler _detailsUpHandler;
         private readonly Border _thumbnailRow;
@@ -218,38 +223,28 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private readonly Border _thumbnailBackFrame;
         private readonly Image _thumbnailImage;
         private readonly Image _thumbnailBack;
-        private string _thumbnailPath;
+        private string _requestedThumbnailPath;
+        private string _displayedThumbnailPath;
         private bool _thumbnailShown;
+        private bool _thumbnailSwapping;
         private bool _thumbnailDeferredDuringDrag;
+        private int _thumbnailLoadGeneration;
         private int _thumbnailStateGeneration;
         private int _thumbnailSwapGeneration;
-        private readonly TranslateTransform _brandSweep = new TranslateTransform(-0.75, 0);
-        private readonly TranslateTransform _shineSweep = new TranslateTransform(-0.75, 0);
-        private RadialGradientBrush _cursorRimBrush;
-        private RadialGradientBrush _cursorCausticBrush;
-        private readonly Border _cursorRimOverlay;
-        private readonly Border _cursorCausticLayer;
-        private bool _spotlightVisible;
-        private int _spotlightGeneration;
-        // Smooth pastel status waves: two concentric stadium rings expand outward behind _root, paired with
-        // a soft radial tint wash inside the frosted glass body.
         private readonly Grid _windowHost;
-        private readonly Canvas _eventWaveCanvas;
-        private readonly Rectangle[] _eventWaveRings;
-        private readonly BlurEffect[] _eventWaveBlurs;
-        private readonly Border _eventGlassWash;
-        private RadialGradientBrush _eventGlassWashBrush;
-        private int _eventWaveGeneration;
-        private bool _eventWaveRunning;
-        private ToastEventKind _eventWaveKind;
-        private long _eventWaveLastRequest;
+        private readonly Grid _cardStack;
+        private readonly ToastRimLight _rimLight = new ToastRimLight { Margin = new Thickness(CardShadowMargin) };
+        private bool _rimLightRunning;
+        private TimeSpan _rimLightFrame;
         private readonly Border _glassBody;
         private readonly Func<Point> _cursorPosition;
         private readonly bool _usesNativeCursor;
         private readonly Func<bool> _motionEnabled;
+        private bool _detailsHeightAnimating;
+        private bool _thumbnailHeightAnimating;
+        private bool _windowHeightLocked;
         private readonly Border _root;
         private readonly TranslateTransform _slideTransform;
-        private readonly ScaleTransform _scaleTransform;
         private Border _closeHost;
         private TextBlock _closeGlyph;
         private MouseButtonEventHandler _closeHostMouseUpHandler;
@@ -276,12 +271,12 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private int _lastPointerY;
         private bool _closedCallbackRaised;
         private bool _handlersDetached;
-        private bool _showBranding = true;
-        private int _glassOpacityPercent = PreferenceValues.DefaultToastOpacityPercent;
+        private bool _showBranding;
+        private int _glassOpacityPercent;
         private DockPanel _dragHeader;
         private bool _dragEnabled = true;
-        private bool _alignRight;
         private bool _growUp;
+        private double _roomAbove;
         private bool _dragPending;
         private bool _dragStarted;
         private bool _dragUseDevicePixels;
@@ -294,28 +289,26 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         internal double CompactHeight { get; private set; }
         internal bool IsDragging => _dragPending;
         internal bool HasExpandedRows => _islandExpanded || _detailsRevealed || _thumbnailShown;
+        internal string DisplayedThumbnailPath => _displayedThumbnailPath;
+        internal bool IsThumbnailClickable => _thumbnailShown && !_thumbnailSwapping && !_isClosing && !_closedCallbackRaised
+            && !string.IsNullOrEmpty(_displayedThumbnailPath);
         internal bool IsPositionAnimating { get; private set; }
-        internal Action<double> PrepareExpansion { get; set; }
+        /// <summary>The most the card can grow: the hover rows, a capture and the wordmark.</summary>
+        internal double MaxExtraHeight => _card.IsStatus ? 0
+            : DockExpandRowHeight + DetailsExpansionHeight + SnoozeRowHeight + ThumbnailRowHeight + BrandRowMaxHeight;
+        /// <summary>Where the card starts inside its window; more than 0 while there is free room above it.</summary>
+        internal double CardTop => _growUp ? Math.Max(0, _windowHost.ActualHeight - _cardStack.ActualHeight) : 0;
+        /// <summary>Share of the last seconds before closing already used (0..1), or null while the card is not about to close.</summary>
+        internal Func<double?> IdleProgress { get; set; }
         internal Action DragStarted { get; set; }
         internal Func<Point, Point> ConstrainDrag { get; set; }
         internal Func<Point, Point, Point> ConstrainDragPixels { get; set; }
         internal Action<Point> DragCompleted { get; set; }
         internal Action DragEnded { get; set; }
 
-        public McpToastViewModel ViewModel { get; private set; }
+        public McpToastViewModel ViewModel => _card.Payload;
 
-        public long CardId => _cardId;
-
-        private static readonly IReadOnlyList<ToastActivityEntry> NoEntries = Array.AsReadOnly(new ToastActivityEntry[0]);
-        private bool CardIsStatus => _lastSnapshot?.IsStatus == true;
-        private bool CardHasFailure => _lastSnapshot?.HasFailure == true;
-        private bool CardLatestSuccess => _lastSnapshot?.LatestSuccess != false;
-        private int CardSucceeded => _lastSnapshot?.Succeeded ?? 0;
-        private int CardFailed => _lastSnapshot?.Failed ?? 0;
-        private int CardImages => _lastSnapshot?.Images ?? 0;
-        private int CardReports => _lastSnapshot?.Reports ?? 0;
-        private string CardThumbnailPath => CardIsStatus ? null : _lastSnapshot?.ImagePath;
-        private IReadOnlyList<ToastActivityEntry> CardRecentEntries => _lastSnapshot?.RecentEntries ?? NoEntries;
+        public long CardId => _card.CardId;
 
         /// <summary>
         /// Activity-card constructor. The manager owns timing and lifecycle; this
@@ -333,33 +326,39 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             string instanceIdentity = null,
             Func<bool> isPaused = null,
             Func<bool, bool> setPaused = null,
-            Action onOpenSettings = null)
+            Action onOpenSettings = null,
+            bool isDark = false,
+            int glassOpacity = PreferenceValues.DefaultToastOpacityPercent,
+            bool showBranding = true)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
-            var identityTitle = string.IsNullOrWhiteSpace(instanceIdentity) ? BrandAssets.ProductName : instanceIdentity;
-            _titlePidRun = new Run(" · PID " + HostProcessId);
+            _isDark = isDark;
+            _palette = ToastPalette.For(isDark);
+            _glassOpacityPercent = PreferenceValues.ToastOpacityPercent(glassOpacity);
+            _showBranding = showBranding;
+
+            var identityTitle = string.IsNullOrWhiteSpace(instanceIdentity) ? BrandAssets.HostName : instanceIdentity;
+            // This window runs inside Navisworks; never take its PID from a gateway or report payload.
+            _titlePidRun = new Run();
             _pidBrush = new SolidColorBrush(_palette.TextSecondary.Color) { Opacity = 0 };
             _titlePidRun.Foreground = _pidBrush;
             _isPaused = isPaused;
             _setPaused = setPaused;
             _openSettings = onOpenSettings;
-            ViewModel = ToViewModel(snapshot);
-            _cardId = snapshot.CardId;
-            _lastSnapshot = snapshot;
-            _activityDismissed = onDismiss;
-            _openReport = onOpenReport;
+            _card = new ToastCardViewModel(snapshot, identityTitle, onDismiss, onOpenReport);
+            DataContext = _card;
             _activityClosed = onClosed;
             _activityPointerEntered = onPointerEntered;
             _activityPointerLeft = onPointerLeft;
             _cursorPosition = cursorPosition ?? ReadCursorPosition;
             _usesNativeCursor = cursorPosition == null;
-            _motionEnabled = motionEnabled ?? (() => SystemParameters.ClientAreaAnimation);
+            _motionEnabled = motionEnabled ?? DefaultMotionEnabled;
 
             FontFamily = McpToastTheme.UiFont;
 
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
-            // Keep the 24 DIP shadow/wave margin non-hit-testable so hover enter/leave matches _root's visible rim.
+            // Keep the transparent margin non-hit-testable so hover enter/leave matches _root's visible rim.
             Background = null;
             ShowInTaskbar = false;
             ShowActivated = false;
@@ -369,24 +368,22 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             Width = CardWidth + CardShadowMargin * 2;
             Opacity = 0;
 
-            _slideTransform = new TranslateTransform(-24, 0);
-            _scaleTransform = new ScaleTransform(0.96, 0.96);
+            _slideTransform = new TranslateTransform();
 
-            var transformGroup = new TransformGroup();
-            transformGroup.Children.Add(_scaleTransform);
-            transformGroup.Children.Add(_slideTransform);
-
-            _cursorRimBrush = McpToastTheme.CreateCursorRimBrush(_isDark);
-            _cursorCausticBrush = McpToastTheme.CreateCursorCausticBrush(_isDark);
-            // A transparent layered window draws nothing past its bounds: the shadow falls straight down (no sideways
-            // offset) and the palette keeps blur + depth within CardShadowMargin, so no window edge cuts it.
-            _rootShadow = new DropShadowEffect
+            // Lightweight 0-shader two-layer elevation behind _root: zero DropShadowEffect software rasterization.
+            _shadowOuter = new Border
             {
-                Direction = 270,
-                BlurRadius = _palette.ShadowBlur,
-                ShadowDepth = _palette.ShadowDepth,
-                Opacity = _palette.ShadowOpacity,
-                Color = _palette.ShadowColor
+                Margin = new Thickness(CardShadowMargin - 2.5, CardShadowMargin - 1.0, CardShadowMargin - 2.5, CardShadowMargin - 5.0),
+                CornerRadius = new CornerRadius(McpToastTheme.RestingOuterCornerRadius + 2.5),
+                Background = _palette.ShadowOuterBrush,
+                IsHitTestVisible = false
+            };
+            _shadowInner = new Border
+            {
+                Margin = new Thickness(CardShadowMargin - 1.0, CardShadowMargin - 0.5, CardShadowMargin - 1.0, CardShadowMargin - 2.5),
+                CornerRadius = new CornerRadius(McpToastTheme.RestingOuterCornerRadius + 1.0),
+                Background = _palette.ShadowInnerBrush,
+                IsHitTestVisible = false
             };
 
             _root = new Border
@@ -396,64 +393,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 Padding = new Thickness(McpToastTheme.RimThickness),
                 CornerRadius = new CornerRadius(McpToastTheme.RestingOuterCornerRadius),
                 Background = _palette.OpticalRimBrush,
-                BorderThickness = new Thickness(0),
-                Effect = _rootShadow
-            };
-
-            // Optical rim spotlight sits over _root's 1.5 DIP bevel and tracks the cursor in pure white light.
-            _cursorRimOverlay = new Border
-            {
-                Margin = new Thickness(-McpToastTheme.RimThickness),
-                CornerRadius = new CornerRadius(McpToastTheme.RestingOuterCornerRadius),
-                BorderThickness = new Thickness(McpToastTheme.RimThickness),
-                BorderBrush = _cursorRimBrush,
-                Opacity = 0,
-                IsHitTestVisible = false
-            };
-
-            // Concentric outward wave canvas sits behind _root inside _windowHost so _rootShadow never darkens the glow
-            // and Canvas layout isolation keeps wave expansion from re-measuring _root or resizing the window.
-            _eventWaveCanvas = new Canvas
-            {
-                IsHitTestVisible = false
-            };
-            _eventWaveRings = new Rectangle[EventWaveSpreads.Length];
-            _eventWaveBlurs = new BlurEffect[EventWaveSpreads.Length];
-            for (var i = EventWaveSpreads.Length - 1; i >= 0; i--)
-            {
-                var ring = new Rectangle
-                {
-                    StrokeThickness = EventWaveStrokeThicknesses[i],
-                    RadiusX = McpToastTheme.RestingOuterCornerRadius,
-                    RadiusY = McpToastTheme.RestingOuterCornerRadius,
-                    Opacity = 0,
-                    IsHitTestVisible = false
-                };
-                _eventWaveRings[i] = ring;
-                _eventWaveBlurs[i] = new BlurEffect
-                {
-                    Radius = EventWaveBlurRadii[i],
-                    RenderingBias = RenderingBias.Performance
-                };
-                _eventWaveCanvas.Children.Add(ring); // softer outer echo behind the primary halo
-            }
-
-            _eventGlassWashBrush = McpToastTheme.CreateEventGlassWashBrush(_palette, ToastEventKind.Success);
-            _eventGlassWash = new Border
-            {
-                CornerRadius = new CornerRadius(McpToastTheme.RestingInnerCornerRadius),
-                Background = _eventGlassWashBrush,
-                Opacity = 0,
-                IsHitTestVisible = false
-            };
-            ApplyEventWaveColor(ToastEventKind.Success);
-
-            _cursorCausticLayer = new Border
-            {
-                CornerRadius = new CornerRadius(McpToastTheme.RestingInnerCornerRadius),
-                Background = _cursorCausticBrush,
-                Opacity = 0,
-                IsHitTestVisible = false
+                BorderThickness = new Thickness(0)
             };
 
             var content = new Grid { Margin = new Thickness(11, 8.5, 11, 8.5) };
@@ -475,32 +415,19 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             PreviewMouseLeftButtonUp += OnDragMouseUp;
             LostMouseCapture += OnDragCaptureLost;
 
-            // Hidden glyph keeps the result icon text (check or cross) while _iconPath renders GlassDraw vector strokes.
+            // Hidden bound glyph keeps ToastCardViewModel.Icon wired while _mark draws the tick or cross.
             _iconText = new TextBlock
             {
                 FontFamily = McpToastTheme.IconFont,
                 FontSize = 13,
                 Visibility = Visibility.Collapsed
             };
-            _iconPath = new System.Windows.Shapes.Path
-            {
-                Width = 14,
-                Height = 14,
-                Stretch = Stretch.None,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                StrokeThickness = 2.0,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round,
-                StrokeLineJoin = PenLineJoin.Round,
-                StrokeDashArray = new DoubleCollection { GlassDrawDashLength, GlassDrawDashLength },
-                StrokeDashOffset = 0,
-                Data = SuccessIconGeometry,
-                Stroke = _palette.Success
-            };
+            // Drawn over the orb's own 1 DIP border, so its ring takes the border's place.
+            _mark = new ToastStatusMark { Margin = new Thickness(-1) };
+            _mark.SetDarkTheme(_isDark);
             var orbContent = new Grid();
             orbContent.Children.Add(_iconText);
-            orbContent.Children.Add(_iconPath);
+            orbContent.Children.Add(_mark);
 
             _orbBorder = new Border
             {
@@ -562,7 +489,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _closeHostMouseUpHandler = (_, e) =>
             {
                 e.Handled = true;
-                _activityDismissed?.Invoke(_cardId);
+                _card.DismissCommand.Execute(null);
             };
             _closeHostMouseEnterHandler = (_, __) =>
             {
@@ -688,12 +615,12 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _titleText.Inlines.Add(_titlePidRun);
             SetIdentityTitle(identityTitle);
 
-            // Clipped to 0 DIP at rest while staying laid out so PID reveal never shifts the title.
+            // Names the app on the resting card too, so cards of several hosts are never mixed up. A status card has no such line.
             var identityStack = new StackPanel();
             identityStack.Children.Add(_titleText);
             _identityRow = new Border
             {
-                Height = 0,
+                Height = _card.IsStatus ? 0 : IdentityRowHeight,
                 ClipToBounds = true,
                 Child = identityStack
             };
@@ -710,29 +637,9 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 RenderTransform = _toolSwapTransform
             };
 
-            _introIdentityText = new TextBlock
-            {
-                Text = ExtractHostIdentity(identityTitle),
-                Margin = new Thickness(0, 0, 4, 0),
-                FontSize = 13,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = _palette.Text,
-                TextWrapping = TextWrapping.NoWrap,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center,
-                Visibility = Visibility.Collapsed,
-                Opacity = 0,
-                IsHitTestVisible = false,
-                RenderTransform = _introIdentityTransform
-            };
-
-            _toolSlot = new Grid { ClipToBounds = false };
-            _toolSlot.Children.Add(_toolText);
-            _toolSlot.Children.Add(_introIdentityText);
-
             var headerText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             headerText.Children.Add(_identityRow);
-            headerText.Children.Add(_toolSlot);
+            headerText.Children.Add(_toolText);
             header.Children.Add(headerText);
 
             Grid.SetRow(header, 0);
@@ -803,13 +710,14 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            // StackPanel inside a 0-height clipped Border keeps the dock & odometer counters laid out at 1:1 width
-            // while visually taking 0 DIP in the 1-row resting Dynamic Island capsule.
+            // Keep the dock collapsed in the resting 1-row pill so WPF skips 100% of Viewbox/odometer
+            // layout & text-shaping passes during compact tool bursts; expanded once on deliberate hover.
             var dockStack = new StackPanel();
             dockStack.Children.Add(_counterRow);
             _dockExpandRow = new Border
             {
                 Height = 0,
+                Visibility = Visibility.Collapsed,
                 ClipToBounds = true,
                 Child = dockStack,
                 Cursor = Cursors.Arrow
@@ -820,14 +728,14 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             Grid.SetRow(_dockExpandRow, 1);
             content.Children.Add(_dockExpandRow);
 
-            _detailsPanel = new ToastActivityPanel(_motionEnabled)
+            _detailsPanel = new ToastActivityPanel(_motionEnabled, _isDark)
             {
                 Opacity = 0, RenderTransform = _detailsShift
             };
             // A report row is the one place on the card that opens something: that row's report.
             _reportOpenedHandler = reportId =>
             {
-                if (!_isClosing && !_closedCallbackRaised && !string.IsNullOrEmpty(reportId)) _openReport?.Invoke(reportId);
+                if (!_isClosing) _card.OpenReport(reportId);
             };
             _detailsPanel.ReportOpened += _reportOpenedHandler;
             _snoozeButton = CreateSnoozeButton(out _snoozeTextBlock);
@@ -866,7 +774,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 BorderThickness = new Thickness(0),
                 Background = Brushes.Transparent,
                 Child = thumbnailStack,
-                Cursor = Cursors.Hand
+                Cursor = null
             };
             _thumbnailUpHandler = (_, e) =>
             {
@@ -885,11 +793,9 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             Grid.SetRow(_thumbnailRow, 3);
             content.Children.Add(_thumbnailRow);
 
-            _brandRow = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+            _brandRow = new Grid { ClipToBounds = true };
             _brandBimRun = new Run(BrandAssets.WordmarkLeft) { Foreground = _palette.BrandBim };
             _brandWrightRun = new Run(BrandAssets.WordmarkRight) { Foreground = _palette.BrandWright };
-            _brandBimShineRun = new Run(BrandAssets.WordmarkLeft) { Foreground = _palette.BrandBimShine };
-            _brandWrightShineRun = new Run(BrandAssets.WordmarkRight) { Foreground = _palette.BrandWrightShine };
 
             _brandText = new TextBlock
             {
@@ -897,37 +803,22 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = BrandAssets.ProductTag,
-                OpacityMask = BuildBrandRevealMask(_brandSweep),
                 Inlines = { _brandBimRun, _brandWrightRun }
-            };
-
-            _brandShine = new TextBlock
-            {
-                FontSize = 10,
-                FontWeight = FontWeights.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center,
-                IsHitTestVisible = false,
-                OpacityMask = BuildShineMask(_shineSweep),
-                Inlines = { _brandBimShineRun, _brandWrightShineRun }
             };
 
             _brandCell = new Grid
             {
+                Margin = new Thickness(0, 6, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Right
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Opacity = 0
             };
             _brandCell.Children.Add(_brandText);
-            _brandCell.Children.Add(_brandShine);
             _brandRow.Children.Add(_brandCell);
 
             Grid.SetRow(_brandRow, 4);
             content.Children.Add(_brandRow);
             ParkBrandRow();
-
-            var glassLayers = new Grid();
-            glassLayers.Children.Add(_eventGlassWash);
-            glassLayers.Children.Add(_cursorCausticLayer);
-            glassLayers.Children.Add(content);
 
             _glassBody = new Border
             {
@@ -935,32 +826,39 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 Background = McpToastTheme.BuildGlassSurfaceBrush(_glassOpacityPercent, _isDark),
                 BorderBrush = _palette.GlassInnerBevelBrush,
                 BorderThickness = new Thickness(1),
-                Child = glassLayers
+                Child = content
             };
 
-            var rootLayers = new Grid();
-            rootLayers.Children.Add(_glassBody);
-            rootLayers.Children.Add(_cursorRimOverlay);
+            _root.Child = _glassBody;
 
-            _root.Child = rootLayers;
+            // Wrap card + 2-layer zero-shader shadows in _cardStack anchored to the fixed expansion edge so
+            // Window.Height stays locked during open/close height morphs (0 intermediate HWND resizes).
+            _cardStack = new Grid { VerticalAlignment = VerticalAlignment.Top };
+            _cardStack.Children.Add(_shadowOuter);
+            _cardStack.Children.Add(_shadowInner);
+            _cardStack.Children.Add(_root);
+            _cardStack.Children.Add(_rimLight);
+            _rimLight.SetDarkTheme(_isDark);
+            _root.SizeChanged += (_, __) => _rimLight.SetCard(_root.RenderSize, _root.CornerRadius);
 
-            // Leave Background = null so clicks in the transparent 24 DIP wave/shadow margin pass through to Navisworks.
+            // Leave Background = null so clicks in the transparent shadow/morph margin pass through to Navisworks.
             _windowHost = new Grid
             {
                 RenderTransformOrigin = new Point(0, 0.5),
-                RenderTransform = transformGroup
+                RenderTransform = _slideTransform
             };
-            _windowHost.Children.Add(_eventWaveCanvas);
-            _windowHost.Children.Add(_root);
+            _windowHost.Children.Add(_cardStack);
             Content = _windowHost;
 
             // Measure the 1-row resting capsule before RenderCard opens any thumbnail so CompactHeight stays pure.
             _windowHost.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             CompactHeight = _windowHost.DesiredSize.Height;
 
-            ApplyActivitySnapshot(snapshot);
+            RenderCard();
 
-            _mouseEnterHandler = (_, e) =>
+            BindCard();
+
+            _mouseEnterHandler = (_, __) =>
             {
                 var moved = PointerPositionChanged();
                 if (moved)
@@ -970,30 +868,21 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 if (moved)
                 {
                     _brandPointerMoved = true;
-                    UpdateCursorSpotlight(e.GetPosition(_root));
-                    SetSpotlightVisible(true);
-                    ScheduleBrandReveal();
-                    SchedulePidReveal();
-                    ScheduleDetailsReveal();
+                    ScheduleHoverReveal();
                 }
             };
             // A card that opens under a still cursor ignores that enter. The first
-            // real movement while the pointer remains inside is the hover.
-            _mouseMoveHandler = (_, e) =>
+            // real movement while the pointer remains inside is the hover; subsequent
+            // MouseMove events return immediately with zero allocations or redraws.
+            _mouseMoveHandler = (_, __) =>
             {
-                if (_dragPending || !_brandPointerOver)
+                if (_dragPending || !_brandPointerOver || _brandPointerMoved)
                     return;
-                if (_brandPointerMoved)
-                    UpdateCursorSpotlight(e.GetPosition(_root));
                 if (!PointerPositionChanged())
                     return;
                 _activityPointerEntered?.Invoke(CardId);
                 _brandPointerMoved = true;
-                UpdateCursorSpotlight(e.GetPosition(_root));
-                SetSpotlightVisible(true);
-                ScheduleBrandReveal();
-                SchedulePidReveal();
-                ScheduleDetailsReveal();
+                ScheduleHoverReveal();
             };
             _mouseLeaveHandler = (_, __) =>
             {
@@ -1022,46 +911,97 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             SourceInitialized += _sourceInitializedHandler;
         }
 
+        /// <summary>
+        /// Where a new card comes from and a closing one goes to: from above when it opens downward, from below when it
+        /// opens upward. It stays within the shadow margin, so the edge of the window never cuts the card.
+        /// </summary>
+        private double SlideOffset => _growUp ? CardShadowMargin : -CardShadowMargin;
+
         public void PlayEnterAnimation()
         {
             if (!_motionEnabled())
             {
-                _slideTransform.X = 0;
-                _scaleTransform.ScaleX = _scaleTransform.ScaleY = 1;
                 Opacity = 1;
-                SettleGlassDraw();
-                FinishHostIntroImmediate();
+                _mark.Settle();
                 return;
             }
-            var duration = TimeSpan.FromMilliseconds(280);
-            var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+            var duration = TimeSpan.FromMilliseconds(180);
 
-            _slideTransform.BeginAnimation(TranslateTransform.XProperty,
-                new DoubleAnimation(_alignRight ? 24 : -24, 0, duration) { EasingFunction = ease });
-            _scaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty,
-                new DoubleAnimation(0.96, 1, duration) { EasingFunction = ease });
-            _scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty,
-                new DoubleAnimation(0.96, 1, duration) { EasingFunction = ease });
-            BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
-            PlayGlassDraw();
-            if (!CardIsStatus)
+            _slideTransform.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(SlideOffset, 0, duration) { EasingFunction = EaseOutCubic });
+            BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, duration) { EasingFunction = EaseOutCubic });
+            _mark.Write(from: null, MarkWaitOnNewCardMs);
+            if (!_card.IsStatus)
             {
-                StartHostIntro();
-                PlayEventWave(!CardLatestSuccess ? ToastEventKind.Error
-                    : CardReports > 0 ? ToastEventKind.Report
-                    : CardImages > 0 ? ToastEventKind.Capture : ToastEventKind.Success);
+                PlayEventFeedback(!_card.LatestSuccess ? ToastEventKind.Error
+                    : _card.Reports > 0 ? ToastEventKind.Report
+                    : _card.Images > 0 ? ToastEventKind.Capture : ToastEventKind.Success, newCard: true);
             }
         }
 
-        internal void SetPositionPreferences(bool dragEnabled, bool alignRight, bool growUp)
+        /// <param name="roomAbove">
+        /// Free height above a card that opens upward. When a transparent window is resized, Windows shows its old
+        /// picture for a frame or two; with a moving top edge that picture is in the wrong place and the card flashes.
+        /// With the room there from the start, opening and closing never resize the window. The room is see-through
+        /// and clicks pass through it.
+        /// </param>
+        internal void SetPositionPreferences(bool dragEnabled, bool alignRight, bool growUp, double roomAbove = 0)
         {
             _dragEnabled = dragEnabled;
-            _alignRight = alignRight;
-            _growUp = growUp;
+            if (_growUp != growUp || Math.Abs(_roomAbove - roomAbove) > 0.5)
+            {
+                double HeaderTop() => _dragHeader.TranslatePoint(new Point(), _windowHost).Y;
+                var headerTop = HeaderTop();
+                _growUp = growUp;
+                _roomAbove = roomAbove;
+                _cardStack.VerticalAlignment = growUp ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+                ArrangeBody();
+                if (!_windowHeightLocked)
+                    _windowHost.MinHeight = UnlockedMinHeight;
+                if (IsVisible)
+                {
+                    UpdateLayout();
+                    var shift = HeaderTop() - headerTop;
+                    if (Math.Abs(shift) > 0.1)
+                        SetPosition(Top - shift, Left); // the header stays where it is
+                }
+                else
+                    _windowHost.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            }
             _windowHost.RenderTransformOrigin = new Point(alignRight ? 1 : 0, growUp ? 1 : 0);
             // Keep the cursor unchanged during hover/drag-move (never switch to Cursors.SizeAll).
             if (!dragEnabled) CancelHeaderDrag();
         }
+
+        /// <summary>
+        /// The header is where the pointer is, so it never moves when the card opens. A card that opens upward is the
+        /// mirror image of one that opens downward: header on the bottom edge, and each row further away above it.
+        /// </summary>
+        private void ArrangeBody()
+        {
+            var rows = new FrameworkElement[] { _dragHeader, _dockExpandRow, _detailsRow, _thumbnailRow, _brandRow };
+            for (var i = 0; i < rows.Length; i++)
+                Grid.SetRow(rows[i], _growUp ? rows.Length - 1 - i : i);
+
+            Thickness Gap(double gap) => _growUp ? new Thickness(0, 0, 0, gap) : new Thickness(0, gap, 0, 0);
+            _counterRow.Margin = Gap(8);
+            _detailsPanel.SetHeaderBelow(_growUp);
+            _detailsFooterRow.Margin = Gap(4);
+            DockPanel.SetDock(_detailsFooterRow, _growUp ? Dock.Top : Dock.Bottom);
+            _thumbnailHost.Margin = Gap(ThumbnailGap);
+            _brandCell.Margin = Gap(6);
+
+            // While a row opens or closes, the part next to the header is the part that shows.
+            var alignment = _growUp ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
+            ((FrameworkElement)_dockExpandRow.Child).VerticalAlignment = alignment;
+            _detailsBody.VerticalAlignment = alignment;
+            _detailsBody.Height = double.NaN;
+            _thumbnailHost.VerticalAlignment = alignment;
+            _detailsShift.Y = _detailsRevealed ? 0 : _growUp ? 4 : -4;
+            UpdateCornerRadii();
+        }
+
+        private double UnlockedMinHeight => _roomAbove > 0 ? CompactHeight + _roomAbove : 0;
 
         internal void MoveTo(double top, double left)
         {
@@ -1069,13 +1009,11 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             var fromLeft = Left;
             SetPosition(top, left);
             if (!_motionEnabled() || !IsVisible) return;
-            _eventWaveGeneration++;
-            SettleEventWave();
+            SettleStatusEffects();
             var generation = ++_positionGeneration;
             IsPositionAnimating = true;
-            var duration = TimeSpan.FromMilliseconds(260);
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var move = new DoubleAnimation(fromTop, top, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+            var duration = TimeSpan.FromMilliseconds(200);
+            var move = new DoubleAnimation(fromTop, top, duration) { EasingFunction = EaseOutCubic, FillBehavior = FillBehavior.Stop };
             move.Completed += (_, __) =>
             {
                 if (generation != _positionGeneration) return;
@@ -1086,7 +1024,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 Left = left;
             };
             BeginAnimation(TopProperty, move);
-            BeginAnimation(LeftProperty, new DoubleAnimation(fromLeft, left, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+            BeginAnimation(LeftProperty, new DoubleAnimation(fromLeft, left, duration) { EasingFunction = EaseOutCubic, FillBehavior = FillBehavior.Stop });
         }
 
         public void SetPosition(double top, double left)
@@ -1224,14 +1162,11 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             if (!CaptureMouse()) return;
             _dragPending = true;
             _dragStarted = false;
-            SetSpotlightVisible(false);
-            _eventWaveGeneration++;
-            SettleEventWave();
+            SettleStatusEffects();
             CancelBrandRevealTimer();
             CancelPidRevealTimer();
             CancelDetailsRevealTimer();
             CancelDetailsHideTimer();
-            FinishHostIntroImmediate();
             DragStarted?.Invoke();
             _activityPointerEntered?.Invoke(CardId);
         }
@@ -1252,12 +1187,21 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 if (!ToastPlacement.DragThreshold(delta.X, delta.Y,
                     SystemParameters.MinimumHorizontalDragDistance, SystemParameters.MinimumVerticalDragDistance)) return;
                 _dragStarted = true;
-                // Header (Row 0) is always at the top of the card, even when _growUp is true; collapsing the
-                // hover rows below it keeps Top fixed and keeps the header directly under the pointer.
+                // The header stays at the fixed edge of the card (the bottom one when _growUp is true); collapsing the
+                // hover rows below it must keep the header directly under the pointer.
+                var windowHeight = _windowHost.ActualHeight;
                 HideDetails(immediate: true);
                 HideBrand(immediate: true);
                 HidePid(immediate: true);
                 UpdateLayout();
+                if (_growUp)
+                {
+                    // Only a card without enough free room above it still changes its window here.
+                    var shrunk = windowHeight - _windowHost.ActualHeight;
+                    var toDevice = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice;
+                    _dragWindowStart.Y += shrunk;
+                    _dragWindowStartPx.Y += shrunk * (toDevice?.M22 ?? 1);
+                }
             }
             if (_dragUseDevicePixels && ConstrainDragPixels != null)
             {
@@ -1331,7 +1275,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             if (!_thumbnailDeferredDuringDrag || _isClosing || _closedCallbackRaised)
                 return;
             _thumbnailDeferredDuringDrag = false;
-            ApplyThumbnail(CardThumbnailPath, IsVisible && _motionEnabled());
+            ApplyThumbnail(_card.IsStatus ? null : _card.ThumbnailPath, IsVisible && _motionEnabled());
         }
 
         private void ReconcileDragPointer()
@@ -1345,18 +1289,17 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             else
             {
                 _brandPointerOver = _brandPointerMoved = true;
-                ScheduleBrandReveal();
-                SchedulePidReveal();
-                ScheduleDetailsReveal();
+                ScheduleHoverReveal();
             }
         }
 
         /// <summary>Reconcile the visible activity card without replaying enter animation.</summary>
         public void Update(ActivitySnapshot snapshot)
         {
-            if (_closedCallbackRaised || snapshot == null || snapshot.CardId != _cardId)
+            if (_closedCallbackRaised || snapshot == null || snapshot.CardId != CardId)
                 return;
-            ApplyActivitySnapshot(snapshot);
+            _card.Apply(snapshot);
+            RenderCard();
         }
 
         /// <summary>
@@ -1380,7 +1323,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         }
 
         /// <summary>
-        /// Updates only the frosted glass background alpha (70-100%, step 2) in place so
+        /// Updates only the frosted glass background alpha (50-100%, step 2) in place so
         /// text, icons and the optical rim stay crisp with zero flicker or relayout.
         /// </summary>
         public void SetGlassOpacity(int opacityPercent)
@@ -1408,46 +1351,32 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         {
             var p = _palette;
             _root.Background = p.OpticalRimBrush;
-            _rootShadow.Color = p.ShadowColor;
-            _rootShadow.BlurRadius = p.ShadowBlur;
-            _rootShadow.ShadowDepth = p.ShadowDepth;
-            _rootShadow.Opacity = p.ShadowOpacity;
+            _rimLight.SetDarkTheme(_isDark);
+            _shadowOuter.Background = p.ShadowOuterBrush;
+            _shadowInner.Background = p.ShadowInnerBrush;
             _glassBody.Background = McpToastTheme.BuildGlassSurfaceBrush(_glassOpacityPercent, _isDark);
             _glassBody.BorderBrush = p.GlassInnerBevelBrush;
-
-            var rimCenter = _cursorRimBrush.Center;
-            _cursorRimBrush = McpToastTheme.CreateCursorRimBrush(_isDark);
-            _cursorRimBrush.Center = rimCenter;
-            _cursorRimBrush.GradientOrigin = rimCenter;
-            _cursorRimOverlay.BorderBrush = _cursorRimBrush;
-
-            var causticCenter = _cursorCausticBrush.Center;
-            _cursorCausticBrush = McpToastTheme.CreateCursorCausticBrush(_isDark);
-            _cursorCausticBrush.Center = causticCenter;
-            _cursorCausticBrush.GradientOrigin = causticCenter;
-            _cursorCausticLayer.Background = _cursorCausticBrush;
-            ApplyEventWaveColor(_eventWaveKind);
+            if (_orbFeedbackRunning)
+                _orbPulseRing.BorderBrush = McpToastTheme.OrbRippleBrush(p, _orbFeedbackKind);
 
             _orbBorder.Background = p.OrbSurfaceBrush;
             _orbBorder.BorderBrush = p.OrbBorder;
-            var iconBrush = CardLatestSuccess ? p.Success : p.Error;
-            _iconText.Foreground = iconBrush;
-            _iconPath.Stroke = iconBrush;
+            _iconText.Foreground = ToastStatusMark.Ink(p, LatestKind);
+            _mark.SetDarkTheme(_isDark);
 
             _titleText.Foreground = p.TextSecondary;
             _pidBrush.Color = p.TextSecondary.Color;
             _toolText.Foreground = p.Text;
-            _introIdentityText.Foreground = p.Text;
             _bodyText.Foreground = p.TextSecondary;
 
             _miniPill.Background = p.MiniPillBackground;
             _miniPill.BorderBrush = p.MiniPillBorder;
             _miniSuccessDot.Background = p.DotSuccess;
-            _miniSuccessText.Foreground = CardSucceeded > 0 ? p.Text : p.TextSecondary;
+            _miniSuccessText.Foreground = _card.Succeeded > 0 ? p.Text : p.TextSecondary;
             _miniFailDot.Background = p.DotError;
-            _miniFailText.Foreground = CardFailed > 0 ? p.Error : p.TextSecondary;
+            _miniFailText.Foreground = _card.Failed > 0 ? p.Error : p.TextSecondary;
             _miniCaptureDot.Background = p.DotCapture;
-            _miniCaptureText.Foreground = CardImages > 0 ? p.Text : p.TextSecondary;
+            _miniCaptureText.Foreground = _card.Images > 0 ? p.Text : p.TextSecondary;
             _miniReportDot.Background = p.DotReport;
             _miniReportText.Foreground = p.Text;
             _miniStatusPill.Background = p.MiniPillBackground;
@@ -1476,10 +1405,10 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _failedLabel.Foreground = p.TextSecondary;
             _captureLabel.Foreground = p.TextSecondary;
             _reportLabel.Foreground = p.TextSecondary;
-            _successCount.SetValue(CardSucceeded, p.Text, animate: false);
-            _failedCount.SetValue(CardFailed, CardFailed > 0 ? p.Error : p.TextSecondary, animate: false);
-            _captureCount.SetValue(CardImages, p.Text, animate: false);
-            _reportCount.SetValue(CardReports, p.Text, animate: false);
+            _successCount.SetValue(_card.Succeeded, p.Text, animate: false, deferVisual: !_islandExpanded);
+            _failedCount.SetValue(_card.Failed, _card.Failed > 0 ? p.Error : p.TextSecondary, animate: false, deferVisual: !_islandExpanded);
+            _captureCount.SetValue(_card.Images, p.Text, animate: false, deferVisual: !_islandExpanded);
+            _reportCount.SetValue(_card.Reports, p.Text, animate: false, deferVisual: !_islandExpanded);
 
             _thumbnailImageFrame.BorderBrush = p.HairlineBorder;
             _thumbnailBackFrame.BorderBrush = p.HairlineBorder;
@@ -1506,35 +1435,73 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             }
             _brandBimRun.Foreground = p.BrandBim;
             _brandWrightRun.Foreground = p.BrandWright;
-            _brandBimShineRun.Foreground = p.BrandBimShine;
-            _brandWrightShineRun.Foreground = p.BrandWrightShine;
         }
 
         private void UpdateCornerRadii()
         {
             if (_glassBody == null)
                 return;
-            var expanded = HasExpandedRows;
-            var outer = expanded ? McpToastTheme.ExpandedOuterCornerRadius : McpToastTheme.RestingOuterCornerRadius;
-            var inner = expanded ? McpToastTheme.ExpandedInnerCornerRadius : McpToastTheme.RestingInnerCornerRadius;
-            _root.CornerRadius = new CornerRadius(outer);
-            if (!_eventWaveRunning)
+            // The head of the card keeps its shape when the card opens; only the corners of the body tighten.
+            const double head = McpToastTheme.RestingOuterCornerRadius;
+            var body = HasExpandedRows ? McpToastTheme.ExpandedBodyCornerRadius : head;
+            var top = _growUp ? body : head;
+            var bottom = _growUp ? head : body;
+            CornerRadius Corners(double offset) => new CornerRadius(top + offset, top + offset, bottom + offset, bottom + offset);
+            _root.CornerRadius = Corners(0);
+            _shadowOuter.CornerRadius = Corners(2.5);
+            _shadowInner.CornerRadius = Corners(1.0);
+            _glassBody.CornerRadius = Corners(-McpToastTheme.RimThickness);
+            _rimLight.SetCard(_root.RenderSize, _root.CornerRadius);
+        }
+
+        /// <summary>
+        /// Shows that the card is about to close. The manager's tick starts it; while the light is on the card it then
+        /// follows the screen's own frames. Off with reduced motion and over Remote Desktop, like all other motion.
+        /// </summary>
+        internal void UpdateRimLight()
+        {
+            if (_isClosing || _closedCallbackRaised)
             {
-                foreach (var ring in _eventWaveRings)
-                    ring.RadiusX = ring.RadiusY = outer;
+                StopRimLight(); // the last drawn light fades out with the card
+                return;
             }
-            _cursorRimOverlay.CornerRadius = new CornerRadius(outer);
-            _glassBody.CornerRadius = new CornerRadius(inner);
-            _eventGlassWash.CornerRadius = new CornerRadius(inner);
-            _cursorCausticLayer.CornerRadius = new CornerRadius(inner);
+            var progress = _motionEnabled() ? IdleProgress?.Invoke() : null;
+            _rimLight.SetProgress(progress);
+            if (progress == null)
+                StopRimLight();
+            else if (!_rimLightRunning)
+            {
+                _rimLightRunning = true;
+                CompositionTarget.Rendering += OnRimLightFrame;
+            }
+        }
+
+        private void OnRimLightFrame(object sender, EventArgs e)
+        {
+            // WPF can raise this more than once for one frame, and 120+ Hz screens need no more than 60-80.
+            var frame = ((RenderingEventArgs)e).RenderingTime;
+            if ((frame - _rimLightFrame).TotalMilliseconds < 12)
+                return;
+            _rimLightFrame = frame;
+            UpdateRimLight();
+        }
+
+        private void StopRimLight()
+        {
+            if (!_rimLightRunning)
+                return;
+            _rimLightRunning = false;
+            CompositionTarget.Rendering -= OnRimLightFrame;
         }
 
         public void RefreshLocalization()
         {
-            if (_closedCallbackRaised || _lastSnapshot == null)
+            if (_closedCallbackRaised)
                 return;
 
-            ApplyActivitySnapshot(_lastSnapshot, preserveSnapshot: true);
+            _card.RefreshLocalization();
+            ApplyLocalizedChrome();
+            RenderCard(preserveSnapshot: true);
             _detailsPanel.RefreshLocalization();
             ShowPauseState(_snoozeButton, _pauseShown);
             RefreshSettingsButtonCopy();
@@ -1547,6 +1514,70 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _isClosing = true;
             try { Close(); }
             finally { NotifyClosed(); }
+        }
+
+        /// <summary>
+        /// A timer for the pointer delays. The default Background priority waits until the UI thread is idle, so on a
+        /// busy machine the card opened up to seconds after the pointer arrived. Input priority still yields to rendering.
+        /// </summary>
+        private static DispatcherTimer HoverTimer(int milliseconds) =>
+            new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+
+        /// <summary>
+        /// Single shared hover-intent scheduler so brand, PID, and expanded details all open together in one
+        /// layout pass and one HWND resize (instead of three separate timers and multiple layered-window resizes).
+        /// </summary>
+        private void ScheduleHoverReveal()
+        {
+            CancelDetailsHideTimer();
+            if (_dragPending || !_brandPointerOver || !_brandPointerMoved || _closedCallbackRaised || _isClosing)
+                return;
+
+            // If details are already expanded (or reversing from a close), apply immediately without waiting again.
+            if (_islandExpanded)
+            {
+                if (_showBranding && (!_brandRevealed || _brandHiding))
+                {
+                    if (_motionEnabled()) BeginBrandReveal(deferHeightToDetails: !_card.IsStatus);
+                    else ShowBrandSettled();
+                }
+                if (_detailsHiding || (!_detailsRevealed && _card.RecentEntries.Count > 0))
+                    BeginDetailsReveal();
+                if (!_pidShown)
+                    FadePid(show: true, immediate: !_motionEnabled());
+                return;
+            }
+
+            if (!_motionEnabled())
+            {
+                if (_showBranding && !_brandRevealed) ShowBrandSettled();
+                if (!_pidShown) FadePid(show: true, immediate: true);
+                if (!_card.IsStatus) ScheduleDetailsReveal();
+                return;
+            }
+
+            if (_detailsRevealTimer != null)
+                return;
+
+            _detailsRevealTimer = HoverTimer(DetailsRevealDelayMs);
+            _detailsRevealTimer.Tick += (_, __) =>
+            {
+                CancelDetailsRevealTimer();
+                if (_dragPending || !_brandPointerOver || !_brandPointerMoved || _isClosing || _closedCallbackRaised)
+                    return;
+                // Stage brand visibility before measuring the locked HWND height so brand + details morph
+                // together smoothly inside a single layered-window resize.
+                if (_showBranding && (!_brandRevealed || _brandHiding))
+                {
+                    if (_brandHiding) ParkBrandRow();
+                    BeginBrandReveal(deferHeightToDetails: !_card.IsStatus);
+                }
+                if (!_card.IsStatus)
+                    BeginDetailsReveal();
+                if (!_pidShown)
+                    FadePid(show: true, immediate: false);
+            };
+            _detailsRevealTimer.Start();
         }
 
         private void ScheduleBrandReveal()
@@ -1562,10 +1593,15 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 ShowBrandSettled();
                 return;
             }
+            if (_islandExpanded)
+            {
+                BeginBrandReveal();
+                return;
+            }
             if (_brandRevealTimer != null)
                 return;
 
-            _brandRevealTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(BrandRevealDelayMs) };
+            _brandRevealTimer = HoverTimer(BrandRevealDelayMs);
             _brandRevealTimer.Tick += (_, __) =>
             {
                 CancelBrandRevealTimer();
@@ -1576,36 +1612,13 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _brandRevealTimer.Start();
         }
 
-        /// <summary>
-        /// "nwd-mcp 2025 · Claude": names the gateway, the Navisworks year and the agent of the latest call. The
-        /// manager passes it again on every update, because the latest call may come from another agent. Null or
-        /// empty falls back to the product name (FC-TST-02).
-        /// </summary>
         internal void SetIdentityTitle(string identity)
         {
-            var title = string.IsNullOrWhiteSpace(identity) ? BrandAssets.ProductName : identity;
+            var title = string.IsNullOrWhiteSpace(identity) ? BrandAssets.HostName : identity;
             if (_titleIdentityRun.Text != title) _titleIdentityRun.Text = title;
-            _titleText.ToolTip = title + _titlePidRun.Text;
-            if (_introIdentityText != null)
-            {
-                var host = ExtractHostIdentity(title);
-                if (_introIdentityText.Text != host) _introIdentityText.Text = host;
-            }
+            _titleText.ToolTip = title + CachedPidSuffix;
         }
 
-        internal static string ExtractHostIdentity(string identity)
-        {
-            var trimmed = string.IsNullOrWhiteSpace(identity) ? BrandAssets.ProductName : identity.Trim();
-            var sep = trimmed.IndexOf(" · ", StringComparison.Ordinal);
-            if (sep < 0) sep = trimmed.IndexOf('·');
-            if (sep >= 0) trimmed = trimmed.Substring(0, sep).Trim();
-            return string.IsNullOrWhiteSpace(trimmed) ? BrandAssets.ProductName : trimmed;
-        }
-
-        /// <summary>
-        /// The PID fades in on a deliberate hover, like the wordmark, but independently of the branding preference
-        /// (FC-TST-02).
-        /// </summary>
         private void SchedulePidReveal()
         {
             if (_dragPending || !_brandPointerOver || !_brandPointerMoved || _closedCallbackRaised || _isClosing
@@ -1616,7 +1629,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 FadePid(show: true, immediate: true);
                 return;
             }
-            _pidRevealTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(BrandRevealDelayMs) };
+            _pidRevealTimer = HoverTimer(BrandRevealDelayMs);
             _pidRevealTimer.Tick += (_, __) =>
             {
                 CancelPidRevealTimer();
@@ -1636,22 +1649,25 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private void FadePid(bool show, bool immediate)
         {
             _pidShown = show;
+            if (show) _titlePidRun.Text = CachedPidSuffix;
             var target = show ? 1.0 : 0.0;
             if (immediate)
             {
                 _pidBrush.BeginAnimation(Brush.OpacityProperty, null);
                 _pidBrush.Opacity = target;
+                if (!show) _titlePidRun.Text = string.Empty;
                 return;
             }
             var fade = new DoubleAnimation(target, TimeSpan.FromMilliseconds(show ? BrandRevealDurationMs : BrandHideDurationMs))
             {
-                EasingFunction = new QuadraticEase { EasingMode = show ? EasingMode.EaseOut : EasingMode.EaseIn }
+                EasingFunction = show ? EaseOutQuad : EaseInQuad
             };
             fade.Completed += (_, __) =>
             {
                 if (_pidShown != show || _closedCallbackRaised) return;
                 _pidBrush.BeginAnimation(Brush.OpacityProperty, null);
                 _pidBrush.Opacity = target;
+                if (!show) _titlePidRun.Text = string.Empty;
             };
             _pidBrush.BeginAnimation(Brush.OpacityProperty, fade);
         }
@@ -1662,9 +1678,6 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _pidRevealTimer = null;
         }
 
-        /// <summary>
-        /// "Pause for today" / "Resume" at the foot of the expanded card; absent when no handler was given (FC-TST-04).
-        /// </summary>
         private Border CreateSnoozeButton(out TextBlock textBlock)
         {
             var text = textBlock = new TextBlock { FontSize = 11, Foreground = _palette.TextSecondary, VerticalAlignment = VerticalAlignment.Center };
@@ -1814,35 +1827,23 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             return string.IsNullOrWhiteSpace(value) || string.Equals(value, key, StringComparison.Ordinal) ? fallback : value;
         }
 
-        // This window runs inside Navisworks; never take its PID from a gateway or report payload.
-        private static readonly int HostProcessId = ReadHostProcessId();
-
-        private static int ReadHostProcessId()
-        {
-            using (var process = System.Diagnostics.Process.GetCurrentProcess())
-                return process.Id;
-        }
-
         private void ScheduleDetailsReveal()
         {
             CancelDetailsHideTimer();
             if (_dragPending || !_brandPointerOver || !_brandPointerMoved || _closedCallbackRaised || _isClosing
-                || CardIsStatus)
+                || _card.IsStatus)
                 return;
             if (_islandExpanded)
             {
                 if (_detailsHiding)
                     BeginDetailsReveal();
-                else if (!_detailsRevealed && CardRecentEntries.Count > 0)
+                else if (!_detailsRevealed && _card.RecentEntries.Count > 0)
                     BeginDetailsReveal();
                 return;
             }
             if (_detailsRevealTimer != null)
                 return;
-            _detailsRevealTimer = new DispatcherTimer
-            {
-                Interval = TimeSpan.FromMilliseconds(DetailsRevealDelayMs)
-            };
+            _detailsRevealTimer = HoverTimer(DetailsRevealDelayMs);
             _detailsRevealTimer.Tick += (_, __) =>
             {
                 CancelDetailsRevealTimer();
@@ -1852,28 +1853,72 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _detailsRevealTimer.Start();
         }
 
+        /// <summary>
+        /// Holds _windowHost.MinHeight at the expanded envelope while inner card rows morph smoothly, so WPF's
+        /// SizeToContent sees a constant window height during open/close animations (0 intermediate HWND resizes)
+        /// and releases with bit-exact height continuity on settle.
+        /// </summary>
+        private double MeasureCardStackTargetHeight(params UIElement[] changedLeaves)
+        {
+            foreach (var leaf in changedLeaves)
+            {
+                for (DependencyObject cur = leaf; cur != null; cur = VisualTreeHelper.GetParent(cur))
+                {
+                    if (cur is UIElement el)
+                        el.InvalidateMeasure();
+                    if (ReferenceEquals(cur, _cardStack))
+                        break;
+                }
+            }
+            _cardStack.InvalidateMeasure();
+            _cardStack.Measure(new Size(Width, double.PositiveInfinity));
+            return _cardStack.DesiredSize.Height;
+        }
+
+        private void LockWindowHeightForMorph(double targetHeight)
+        {
+            if (!IsVisible || targetHeight <= 0 || double.IsNaN(targetHeight) || double.IsInfinity(targetHeight))
+                return;
+            var lockH = Math.Max(_windowHost.ActualHeight > 0 ? _windowHost.ActualHeight : ActualHeight, targetHeight);
+            if (!_windowHeightLocked || Math.Abs(_windowHost.MinHeight - lockH) > 0.1)
+            {
+                _windowHeightLocked = true;
+                _windowHost.MinHeight = lockH;
+            }
+        }
+
+        private void TryReleaseWindowHeightLock()
+        {
+            if (_detailsHeightAnimating || _thumbnailHeightAnimating || !_windowHeightLocked)
+                return;
+            _windowHeightLocked = false;
+            _windowHost.MinHeight = UnlockedMinHeight;
+        }
+
         private void BeginDetailsReveal()
         {
-            if (CardIsStatus)
+            if (_card.IsStatus)
                 return;
-            // Expanding the card exposes the full identity row above the tool line; end any compact host intro immediately.
-            FinishHostIntroImmediate();
-            var hasRecent = CardRecentEntries.Count > 0;
+            var hasRecent = _card.RecentEntries.Count > 0;
             var newIsland = !_islandExpanded;
             var newReading = hasRecent && !_detailsRevealed;
 
-            if (newIsland)
-            {
-                var extra = IdentityRowHeight + DockExpandRowHeight
-                    + (hasRecent ? DetailsExpansionHeight + (_detailsFooterRow.Visibility == Visibility.Visible ? SnoozeRowHeight : 0) : 0);
-                PrepareExpansion?.Invoke(extra);
-            }
+            var wasHiding = _detailsHiding;
             if (newReading)
             {
-                _detailsShift.Y = _growUp ? 6 : -6;
+                _detailsShift.Y = _growUp ? 4 : -4;
                 _detailsPanel.SetEntries(VisibleEntries());
                 if (_isPaused != null && _setPaused != null) ShowPauseState(_snoozeButton, _isPaused());
             }
+
+            // Capture current animated heights BEFORE clearing clocks so mid-flight retargets/reversals stay seamless.
+            var fromDock = _dockExpandRow.Visibility == Visibility.Visible ? _dockExpandRow.Height : 0;
+            var fromDetails = _detailsRow.Visibility == Visibility.Visible ? _detailsRow.Height : 0;
+            var animateBrand = _brandRevealed && _brandRow.Visibility == Visibility.Visible;
+            var fromBrand = animateBrand
+                ? (double.IsNaN(_brandRow.Height) ? _brandRow.ActualHeight : _brandRow.Height)
+                : 0;
+            var midOpenMotion = _detailsHeightAnimating || _detailsPanel.HasAnimatedProperties || _dockExpandRow.HasAnimatedProperties;
 
             _islandExpanded = true;
             if (hasRecent) _detailsRevealed = true;
@@ -1884,63 +1929,137 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             double detailsHeight = 0;
             if (hasRecent)
             {
+                _detailsBody.Height = double.NaN;
                 _detailsBody.Measure(new Size(CardWidth - 28, double.PositiveInfinity));
                 detailsHeight = _detailsBody.DesiredSize.Height;
+                if (_growUp)
+                    _detailsBody.Height = detailsHeight; // full height from the start, so the row uncovers it from the header up
                 _detailsRow.Visibility = Visibility.Visible;
                 if (newReading)
                     _detailsPanel.ScrollToLatest();
             }
 
-            if (!_motionEnabled())
+            // Clear height clocks and set target heights briefly to measure the exact target window envelope once.
+            _dockExpandRow.BeginAnimation(HeightProperty, null);
+            _detailsRow.BeginAnimation(HeightProperty, null);
+            if (animateBrand)
+                _brandRow.BeginAnimation(HeightProperty, null);
+
+            _dockExpandRow.Visibility = Visibility.Visible;
+            _dockExpandRow.Height = DockExpandRowHeight;
+            if (newIsland)
+            {
+                _successCount.FlushVisual();
+                _failedCount.FlushVisual();
+                _captureCount.FlushVisual();
+                _reportCount.FlushVisual();
+                UpdateDockFilterState();
+                MoveDockSlider(_filterColumn >= 0 ? _filterColumn : _eventDockColumn, animate: false);
+            }
+            var detailsHeightChanged = hasRecent && Math.Abs(fromDetails - detailsHeight) > 0.5;
+            var detailsTargetGrew = hasRecent && !wasHiding && detailsHeight > _lastDetailsTargetHeight + 0.5;
+            if (hasRecent)
+            {
+                _detailsRow.Height = detailsHeight;
+                _lastDetailsTargetHeight = detailsHeight;
+            }
+            double targetBrandHeight = 0;
+            if (animateBrand)
+            {
+                _brandRow.ClearValue(HeightProperty);
+                _brandCell.Measure(new Size(CardWidth - 28, double.PositiveInfinity));
+                targetBrandHeight = _brandCell.DesiredSize.Height;
+            }
+            if (detailsTargetGrew && !newReading)
+            {
+                // Row target height grew (e.g. 1 -> 3 rows while already open): clear any stale arrival shift
+                // and align the enlarged viewport cleanly to the latest rows without disturbing close reversals.
+                _detailsPanel.CancelArrival();
+                _detailsPanel.ScrollToLatest();
+            }
+
+            if (!_motionEnabled() || !IsVisible
+                || (!newIsland && !newReading && !wasHiding && !detailsHeightChanged && !midOpenMotion))
             {
                 SettleDetailsOpen(hasRecent, detailsHeight);
                 return;
             }
 
-            var duration = TimeSpan.FromMilliseconds(DetailsOpenMs);
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var targetWindowHeight = MeasureCardStackTargetHeight(_identityRow, _dockExpandRow, _detailsRow, _brandRow);
+            _detailsHeightAnimating = true;
+            LockWindowHeightForMorph(targetWindowHeight);
 
-            var openIdentity = new DoubleAnimation(_identityRow.Height, IdentityRowHeight, duration) { EasingFunction = ease };
-            var openDock = new DoubleAnimation(_dockExpandRow.Height, DockExpandRowHeight, duration) { EasingFunction = ease };
+            if (newIsland)
+                _dockExpandRow.Opacity = 0;
+            if (newReading)
+            {
+                _detailsPanel.Opacity = 0;
+                _detailsFooterRow.Opacity = 0;
+            }
+
+            var duration = TimeSpan.FromMilliseconds(DetailsOpenMs);
+            var openDock = new DoubleAnimation(fromDock, DockExpandRowHeight, duration) { EasingFunction = EaseOutCubic };
             openDock.Completed += (_, __) =>
             {
                 if (generation == _detailsGeneration && !_closedCallbackRaised)
                     SettleDetailsOpen(hasRecent, detailsHeight);
             };
-            _identityRow.BeginAnimation(HeightProperty, openIdentity);
             _dockExpandRow.BeginAnimation(HeightProperty, openDock);
-            _miniPill.BeginAnimation(OpacityProperty,
-                new DoubleAnimation(_miniPill.Opacity, 0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+            _dockExpandRow.BeginAnimation(OpacityProperty,
+                new DoubleAnimation(_dockExpandRow.Opacity, 1, duration) { EasingFunction = EaseOutCubic });
+            var hidePill = new DoubleAnimation(_miniPill.Opacity, 0, TimeSpan.FromMilliseconds(120)) { EasingFunction = EaseOutCubic };
+            hidePill.Completed += (_, __) =>
+            {
+                // Its room goes to the app line, which now also shows the PID.
+                if (generation == _detailsGeneration && !_closedCallbackRaised) _miniPill.Visibility = Visibility.Collapsed;
+            };
+            _miniPill.BeginAnimation(OpacityProperty, hidePill);
 
             if (hasRecent)
             {
                 _detailsRow.BeginAnimation(HeightProperty,
-                    new DoubleAnimation(_detailsRow.Height, detailsHeight, duration) { EasingFunction = ease });
+                    new DoubleAnimation(fromDetails, detailsHeight, duration) { EasingFunction = EaseOutCubic });
                 _detailsPanel.BeginAnimation(OpacityProperty,
-                    new DoubleAnimation(_detailsPanel.Opacity, 1, duration) { EasingFunction = ease });
+                    new DoubleAnimation(_detailsPanel.Opacity, 1, duration) { EasingFunction = EaseOutCubic });
+                _detailsFooterRow.BeginAnimation(OpacityProperty,
+                    new DoubleAnimation(_detailsFooterRow.Opacity, 1, duration) { EasingFunction = EaseOutCubic });
                 _detailsShift.BeginAnimation(TranslateTransform.YProperty,
-                    new DoubleAnimation(_detailsShift.Y, 0, duration) { EasingFunction = ease });
+                    new DoubleAnimation(_detailsShift.Y, 0, duration) { EasingFunction = EaseOutCubic });
+            }
+            if (animateBrand && targetBrandHeight > 0.5 && Math.Abs(fromBrand - targetBrandHeight) > 0.5)
+            {
+                _brandRow.BeginAnimation(HeightProperty,
+                    new DoubleAnimation(fromBrand, targetBrandHeight, duration) { EasingFunction = EaseOutCubic });
             }
         }
 
         private void SettleDetailsOpen(bool hasRecent, double detailsHeight)
         {
-            _identityRow.BeginAnimation(HeightProperty, null);
             _dockExpandRow.BeginAnimation(HeightProperty, null);
+            _dockExpandRow.BeginAnimation(OpacityProperty, null);
             _miniPill.BeginAnimation(OpacityProperty, null);
-            _identityRow.Height = IdentityRowHeight;
             _dockExpandRow.Height = DockExpandRowHeight;
+            _dockExpandRow.Opacity = 1;
             _miniPill.Opacity = 0;
+            _miniPill.Visibility = Visibility.Collapsed;
 
             _detailsRow.BeginAnimation(HeightProperty, null);
             _detailsPanel.BeginAnimation(OpacityProperty, null);
+            _detailsFooterRow.BeginAnimation(OpacityProperty, null);
             _detailsShift.BeginAnimation(TranslateTransform.YProperty, null);
             if (hasRecent)
             {
                 _detailsRow.Height = detailsHeight;
                 _detailsPanel.Opacity = 1;
+                _detailsFooterRow.Opacity = 1;
                 _detailsShift.Y = 0;
             }
+            _brandRow.BeginAnimation(HeightProperty, null);
+            if (_brandRevealed && _brandRow.Visibility == Visibility.Visible)
+                _brandRow.ClearValue(HeightProperty);
+
+            _detailsHeightAnimating = false;
+            TryReleaseWindowHeightLock();
         }
 
         private void ScheduleDetailsHide()
@@ -1948,15 +2067,16 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             CancelDetailsRevealTimer();
             if ((!_islandExpanded && !_detailsRevealed) || _detailsHideTimer != null)
                 return;
-            _detailsHideTimer = new DispatcherTimer
-            {
-                Interval = TimeSpan.FromMilliseconds(DetailsLeaveDelayMs)
-            };
+            _detailsHideTimer = HoverTimer(DetailsLeaveDelayMs);
             _detailsHideTimer.Tick += (_, __) =>
             {
                 CancelDetailsHideTimer();
                 if (!_brandPointerOver)
+                {
+                    HideBrand(immediate: false);
+                    HidePid(immediate: false);
                     HideDetails(immediate: false);
+                }
             };
             _detailsHideTimer.Start();
         }
@@ -1966,64 +2086,96 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             CancelDetailsRevealTimer();
             CancelDetailsHideTimer();
             var generation = ++_detailsGeneration;
-            if (immediate || !_motionEnabled() || (!_islandExpanded && !_detailsRevealed))
+            if (immediate || !_motionEnabled() || !IsVisible || (!_islandExpanded && !_detailsRevealed))
             {
                 SettleDetailsClosed();
                 return;
             }
             _detailsHiding = true;
-            var duration = TimeSpan.FromMilliseconds(DetailsCloseMs);
-            var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+            _detailsHeightAnimating = true;
 
-            var closeIdentity = new DoubleAnimation(_identityRow.Height, 0, duration) { EasingFunction = ease };
-            var closeDock = new DoubleAnimation(_dockExpandRow.Height, 0, duration) { EasingFunction = ease };
+            var fromDock = _dockExpandRow.Visibility == Visibility.Visible ? _dockExpandRow.Height : 0;
+            var fromDetails = _detailsRevealed && _detailsRow.Visibility == Visibility.Visible ? _detailsRow.Height : 0;
+            var collapseBrand = _brandRevealed && _brandRow.Visibility == Visibility.Visible;
+            var fromBrand = collapseBrand
+                ? (double.IsNaN(_brandRow.Height) ? _brandRow.ActualHeight : _brandRow.Height)
+                : 0;
+
+            // Keep Window.Height locked during the smooth collapse morph, then snap HWND down once in SettleDetailsClosed.
+            LockWindowHeightForMorph(ActualHeight);
+
+            var duration = TimeSpan.FromMilliseconds(DetailsCloseMs);
+            var fadeDuration = TimeSpan.FromMilliseconds(Math.Max(80, DetailsCloseMs - 40));
+
+            var closeDock = new DoubleAnimation(fromDock, 0, duration) { EasingFunction = EaseInOutCubic };
             closeDock.Completed += (_, __) =>
             {
                 if (generation == _detailsGeneration)
                     SettleDetailsClosed();
             };
-            _identityRow.BeginAnimation(HeightProperty, closeIdentity);
             _dockExpandRow.BeginAnimation(HeightProperty, closeDock);
+            _dockExpandRow.BeginAnimation(OpacityProperty,
+                new DoubleAnimation(_dockExpandRow.Opacity, 0, fadeDuration) { EasingFunction = EaseInQuad });
+            _miniPill.Visibility = Visibility.Visible;
             _miniPill.BeginAnimation(OpacityProperty,
-                new DoubleAnimation(_miniPill.Opacity, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+                new DoubleAnimation(_miniPill.Opacity, 1, duration) { EasingFunction = EaseOutCubic });
 
             if (_detailsRevealed)
             {
                 _detailsRow.BeginAnimation(HeightProperty,
-                    new DoubleAnimation(_detailsRow.Height, 0, duration) { EasingFunction = ease });
+                    new DoubleAnimation(fromDetails, 0, duration) { EasingFunction = EaseInOutCubic });
                 _detailsPanel.BeginAnimation(OpacityProperty,
-                    new DoubleAnimation(_detailsPanel.Opacity, 0, duration) { EasingFunction = ease });
+                    new DoubleAnimation(_detailsPanel.Opacity, 0, fadeDuration) { EasingFunction = EaseInQuad });
+                _detailsFooterRow.BeginAnimation(OpacityProperty,
+                    new DoubleAnimation(_detailsFooterRow.Opacity, 0, fadeDuration) { EasingFunction = EaseInQuad });
                 _detailsShift.BeginAnimation(TranslateTransform.YProperty,
-                    new DoubleAnimation(_detailsShift.Y, _growUp ? 6 : -6, duration) { EasingFunction = ease });
+                    new DoubleAnimation(_detailsShift.Y, _growUp ? 4 : -4, duration) { EasingFunction = EaseInQuad });
+            }
+            if (collapseBrand && fromBrand > 0.5)
+            {
+                _brandRow.BeginAnimation(HeightProperty,
+                    new DoubleAnimation(fromBrand, 0, duration) { EasingFunction = EaseInOutCubic });
             }
         }
 
         private void SettleDetailsClosed()
         {
-            _identityRow.BeginAnimation(HeightProperty, null);
             _dockExpandRow.BeginAnimation(HeightProperty, null);
+            _dockExpandRow.BeginAnimation(OpacityProperty, null);
             _miniPill.BeginAnimation(OpacityProperty, null);
-            _identityRow.Height = 0;
             _dockExpandRow.Height = 0;
+            _dockExpandRow.Visibility = Visibility.Collapsed;
+            _dockExpandRow.Opacity = 1;
             _miniPill.Opacity = 1;
+            _miniPill.Visibility = _card.ShowCounters ? Visibility.Visible : Visibility.Collapsed;
 
             _detailsRow.BeginAnimation(HeightProperty, null);
             _detailsPanel.BeginAnimation(OpacityProperty, null);
+            _detailsFooterRow.BeginAnimation(OpacityProperty, null);
             _detailsShift.BeginAnimation(TranslateTransform.YProperty, null);
             _detailsRow.Height = 0;
             _detailsRow.Visibility = Visibility.Collapsed;
             _detailsPanel.Opacity = 0;
+            _detailsFooterRow.Opacity = 1;
             _detailsPanel.SetEntries(ToastActivityLog.Freeze(null));
-            _detailsShift.Y = _growUp ? 6 : -6;
+            _detailsShift.Y = _growUp ? 4 : -4;
+            _brandRow.BeginAnimation(HeightProperty, null);
+            // Collapse brand in the same layout pass so expand+collapse uses exactly 2 HWND resizes total.
+            if (!_brandPointerOver && _brandRevealed)
+                ParkBrandRow();
             _islandExpanded = _detailsRevealed = _detailsHiding = false;
+            _lastDetailsTargetHeight = 0;
             // Every hover starts unfiltered.
             if (_filterColumn >= 0)
             {
                 _filterColumn = -1;
+                InvalidateFilterCache();
                 UpdateDockFilterState();
                 MoveDockSlider(_eventDockColumn, animate: false);
             }
             UpdateCornerRadii();
+            _detailsHeightAnimating = false;
+            TryReleaseWindowHeightLock();
         }
 
         private void CancelDetailsRevealTimer()
@@ -2038,24 +2190,41 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _detailsHideTimer = null;
         }
 
-        private void BeginBrandReveal()
+        private void BeginBrandReveal(bool deferHeightToDetails = false)
         {
-            _brandHideGeneration++;
+            var generation = ++_brandHideGeneration;
+            var wasRevealed = _brandRevealed && _brandRow.Visibility == Visibility.Visible;
             _brandHiding = false;
+            var fromOpacity = wasRevealed ? _brandCell.Opacity : 0;
             _brandCell.BeginAnimation(UIElement.OpacityProperty, null);
-            _brandCell.Opacity = 1;
+            _brandCell.Opacity = fromOpacity;
             _brandRow.Visibility = Visibility.Visible;
-            _brandRevealed = true;
-            _brandText.OpacityMask = BuildBrandRevealMask(_brandSweep);
-            _brandShine.OpacityMask = BuildShineMask(_shineSweep);
-            StopBrandSweep();
-            _brandSweep.X = _shineSweep.X = -0.75;
-            var wipe = new DoubleAnimation(-0.75, 0.75, TimeSpan.FromMilliseconds(BrandRevealDurationMs))
+            if (deferHeightToDetails)
             {
-                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+                if (!wasRevealed)
+                {
+                    _brandRow.BeginAnimation(HeightProperty, null);
+                    _brandRow.Height = 0;
+                }
+            }
+            else
+            {
+                _brandRow.BeginAnimation(HeightProperty, null);
+                _brandRow.ClearValue(HeightProperty);
+            }
+            _brandRevealed = true;
+            var fade = new DoubleAnimation(fromOpacity, BrandSettleOpacity, TimeSpan.FromMilliseconds(BrandRevealDurationMs))
+            {
+                EasingFunction = EaseOutQuad
             };
-            _brandSweep.BeginAnimation(TranslateTransform.XProperty, wipe);
-            _shineSweep.BeginAnimation(TranslateTransform.XProperty, wipe);
+            fade.Completed += (_, __) =>
+            {
+                if (generation != _brandHideGeneration || _closedCallbackRaised)
+                    return;
+                _brandCell.BeginAnimation(UIElement.OpacityProperty, null);
+                _brandCell.Opacity = BrandSettleOpacity;
+            };
+            _brandCell.BeginAnimation(UIElement.OpacityProperty, fade);
         }
 
         private void ShowBrandSettled()
@@ -2063,19 +2232,17 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _brandHideGeneration++;
             _brandHiding = false;
             CancelBrandRevealTimer();
-            StopBrandSweep();
+            _brandRow.BeginAnimation(HeightProperty, null);
+            _brandRow.ClearValue(HeightProperty);
             _brandCell.BeginAnimation(UIElement.OpacityProperty, null);
-            _brandCell.Opacity = 1;
+            _brandCell.Opacity = BrandSettleOpacity;
             _brandRow.Visibility = Visibility.Visible;
             _brandRevealed = true;
-            _brandText.OpacityMask = new SolidColorBrush(Dim(BrandSettleOpacity));
-            _brandShine.OpacityMask = Brushes.Transparent;
         }
 
         private void HideBrand(bool immediate)
         {
             CancelBrandRevealTimer();
-            StopBrandSweep();
             if (immediate || !_motionEnabled() || !_brandRevealed)
             {
                 ParkBrandRow();
@@ -2086,12 +2253,18 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             var generation = ++_brandHideGeneration;
             var fade = new DoubleAnimation(_brandCell.Opacity, 0, TimeSpan.FromMilliseconds(BrandHideDurationMs))
             {
-                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
+                EasingFunction = EaseInQuad
             };
             fade.Completed += (_, __) =>
             {
                 if (generation != _brandHideGeneration)
                     return;
+                if (_detailsHiding)
+                {
+                    _brandCell.BeginAnimation(UIElement.OpacityProperty, null);
+                    _brandCell.Opacity = 0;
+                    return;
+                }
                 ParkBrandRow();
             };
             _brandCell.BeginAnimation(UIElement.OpacityProperty, fade);
@@ -2099,7 +2272,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
         /// <summary>
         /// In the 1-row Dynamic Island capsule, the brand row stays collapsed at rest so the resting pill
-        /// stays symmetric and compact; deliberate hover expands and sweeps the wordmark when branding is on.
+        /// stays symmetric and compact; deliberate hover fades in the wordmark when branding is on.
         /// </summary>
         private void ParkBrandRow()
         {
@@ -2107,12 +2280,10 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _brandHiding = false;
             _brandRevealed = false;
             CancelBrandRevealTimer();
-            StopBrandSweep();
+            _brandRow.BeginAnimation(HeightProperty, null);
+            _brandRow.ClearValue(HeightProperty);
             _brandCell.BeginAnimation(UIElement.OpacityProperty, null);
-            _brandCell.Opacity = 1;
-            _brandSweep.X = _shineSweep.X = -0.75;
-            _brandText.OpacityMask = BuildBrandRevealMask(_brandSweep);
-            _brandShine.OpacityMask = BuildShineMask(_shineSweep);
+            _brandCell.Opacity = 0;
             _brandRow.Visibility = Visibility.Collapsed;
         }
 
@@ -2122,30 +2293,6 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 return;
             _brandRevealTimer.Stop();
             _brandRevealTimer = null;
-        }
-
-        private void StopBrandSweep()
-        {
-            _brandSweep.BeginAnimation(TranslateTransform.XProperty, null);
-            _shineSweep.BeginAnimation(TranslateTransform.XProperty, null);
-        }
-
-        private static LinearGradientBrush BuildBrandRevealMask(TranslateTransform sweep)
-        {
-            return new LinearGradientBrush
-            {
-                StartPoint = new Point(0, 0.5),
-                EndPoint = new Point(1, 0.5),
-                RelativeTransform = sweep,
-                GradientStops =
-                {
-                    new GradientStop(Dim(BrandSettleOpacity), 0.00),
-                    new GradientStop(Dim(BrandSettleOpacity), 0.36),
-                    new GradientStop(Dim(0.0), 0.44),
-                    new GradientStop(Dim(0.0), 0.52),
-                    new GradientStop(Dim(0.0), 1.00),
-                }
-            };
         }
 
         private static Border CreateMiniDot(Brush brush)
@@ -2209,51 +2356,6 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             return label;
         }
 
-        internal void UpdateCursorSpotlight(Point relativeToRoot)
-        {
-            var width = _root.ActualWidth > 0 ? _root.ActualWidth : CardWidth;
-            var height = _root.ActualHeight > 0 ? _root.ActualHeight : 56;
-            var nx = Clamp01(relativeToRoot.X / width);
-            var ny = Clamp01(relativeToRoot.Y / height);
-            var point = new Point(nx, ny);
-            _cursorRimBrush.Center = point;
-            _cursorRimBrush.GradientOrigin = point;
-            _cursorCausticBrush.Center = point;
-            _cursorCausticBrush.GradientOrigin = point;
-        }
-
-        private void SetSpotlightVisible(bool show)
-        {
-            if (_spotlightVisible == show || _closedCallbackRaised)
-                return;
-            _spotlightVisible = show;
-            var target = show ? 1.0 : 0.0;
-            var generation = ++_spotlightGeneration;
-            if (!_motionEnabled())
-            {
-                SettleSpotlight(target);
-                return;
-            }
-            var duration = TimeSpan.FromMilliseconds(SpotlightFadeMs);
-            var ease = new QuadraticEase { EasingMode = show ? EasingMode.EaseOut : EasingMode.EaseIn };
-            var fadeRim = new DoubleAnimation(target, duration) { EasingFunction = ease };
-            fadeRim.Completed += (_, __) =>
-            {
-                if (generation == _spotlightGeneration && !_closedCallbackRaised)
-                    SettleSpotlight(target);
-            };
-            _cursorRimOverlay.BeginAnimation(OpacityProperty, fadeRim);
-            _cursorCausticLayer.BeginAnimation(OpacityProperty, new DoubleAnimation(target, duration) { EasingFunction = ease });
-        }
-
-        private void SettleSpotlight(double opacity)
-        {
-            _cursorRimOverlay.BeginAnimation(OpacityProperty, null);
-            _cursorCausticLayer.BeginAnimation(OpacityProperty, null);
-            _cursorRimOverlay.Opacity = opacity;
-            _cursorCausticLayer.Opacity = opacity;
-        }
-
         private bool TryGetDockColumnBounds(int column, out double offset, out double width)
         {
             offset = 0;
@@ -2284,35 +2386,60 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         }
 
         private int DockCount(int column) =>
-            column == 0 ? CardSucceeded : column == 1 ? CardFailed : column == 2 ? CardImages
-            : column == ReportDockColumn ? CardReports : 0;
+            column == 0 ? _card.Succeeded : column == 1 ? _card.Failed : column == 2 ? _card.Images
+            : column == ReportDockColumn ? _card.Reports : 0;
 
         private static bool MatchesDockColumn(ToastActivityEntry entry, int column) =>
             column == 0 ? entry.Success : column == 1 ? !entry.Success : column == 2 ? entry.IsCapture
             : column == ReportDockColumn ? entry.IsReport : true;
 
-        /// <summary>The card's results for the activity list: all of them, or only the filtered column's.</summary>
+        /// <summary>The card's results for the activity list: all of them, or only the filtered column's (incrementally cached).</summary>
         internal IReadOnlyList<ToastActivityEntry> VisibleEntries()
         {
-            var all = CardRecentEntries;
+            var all = _card.RecentEntries;
             if (_filterColumn < 0)
                 return all;
-            var matching = new List<ToastActivityEntry>();
-            foreach (var entry in all)
+            if (_filteredReadOnly == null)
+                _filteredReadOnly = _filteredBuffer.AsReadOnly();
+            var canAppend = _filteredCacheColumn == _filterColumn
+                && _filteredSource != null
+                && all.Count >= _filteredSourceCount
+                && (_filteredSourceCount == 0 || (all.Count > 0 && ReferenceEquals(all[0], _filteredSource[0])));
+            if (!canAppend)
+            {
+                _filteredBuffer.Clear();
+                _filteredSourceCount = 0;
+                _filteredCacheColumn = _filterColumn;
+            }
+            for (var i = _filteredSourceCount; i < all.Count; i++)
+            {
+                var entry = all[i];
                 if (MatchesDockColumn(entry, _filterColumn))
-                    matching.Add(entry);
-            return matching.AsReadOnly();
+                    _filteredBuffer.Add(entry);
+            }
+            _filteredSource = all;
+            _filteredSourceCount = all.Count;
+            return _filteredReadOnly;
+        }
+
+        private void InvalidateFilterCache()
+        {
+            _filteredCacheColumn = -1;
+            _filteredSource = null;
+            _filteredSourceCount = 0;
+            _filteredBuffer.Clear();
         }
 
         /// <summary>A click on a counter shows only that column's results; a second click shows all again.</summary>
         internal void ToggleDockFilter(int column)
         {
-            if (_isClosing || CardIsStatus || column < 0 || column >= DockColumnCount
+            if (_isClosing || _card.IsStatus || column < 0 || column >= DockColumnCount
                 || (column != _filterColumn && DockCount(column) == 0))
                 return;
             _filterColumn = _filterColumn == column ? -1 : column;
+            InvalidateFilterCache();
             UpdateDockFilterState();
-            MoveDockSlider(_filterColumn >= 0 ? _filterColumn : _eventDockColumn, IsVisible && _motionEnabled());
+            MoveDockSlider(_filterColumn >= 0 ? _filterColumn : _eventDockColumn, IsVisible && _islandExpanded && _motionEnabled());
             if (!_detailsRevealed || _detailsHiding)
                 return;
             var previousRows = Math.Min(ToastActivityPanel.VisibleEntryCount, _detailsPanel.Entries.Count);
@@ -2326,13 +2453,15 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         /// <summary>Counters with results take clicks; with a filter on, the other counters dim.</summary>
         private void UpdateDockFilterState()
         {
-            var filterHint = Localized("toast.activity.filter", "Show only these calls. Click again to show all.");
             for (var i = 0; i < DockColumnCount; i++)
             {
-                var clickable = !CardIsStatus && (DockCount(i) > 0 || i == _filterColumn);
-                _dockCells[i].Cursor = clickable ? Cursors.Hand : null;
-                _dockCells[i].ToolTip = clickable ? filterHint : null;
-                _dockCells[i].Opacity = _filterColumn < 0 || _filterColumn == i ? 1 : DockFilterDimOpacity;
+                var clickable = !_card.IsStatus && (DockCount(i) > 0 || i == _filterColumn);
+                var cursor = clickable ? Cursors.Hand : null;
+                if (_dockCells[i].Cursor != cursor) _dockCells[i].Cursor = cursor;
+                var tip = clickable ? _card.FilterHint : null;
+                if (!ReferenceEquals(_dockCells[i].ToolTip, tip)) _dockCells[i].ToolTip = tip;
+                var opacity = _filterColumn < 0 || _filterColumn == i ? 1.0 : DockFilterDimOpacity;
+                if (Math.Abs(_dockCells[i].Opacity - opacity) > 0.001) _dockCells[i].Opacity = opacity;
             }
         }
 
@@ -2349,8 +2478,9 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 return;
             }
             var travel = Math.Abs(targetX - _dockSliderShift.X);
+            var alreadyMoving = _dockSliderAnimating;
             _dockSlideEndUtc = DateTime.UtcNow.AddMilliseconds(DockSlideMs);
-            AnimateDockSlider(targetX, targetWidth, DockSlideMs, elasticStretch: travel > 2.0);
+            AnimateDockSlider(targetX, targetWidth, DockSlideMs, elasticStretch: !alreadyMoving && travel > 2.0);
         }
 
         private void AnimateDockSlider(double targetX, double targetWidth, double durationMs, bool elasticStretch)
@@ -2360,9 +2490,8 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _dockSliderAnimating = true;
             var generation = ++_dockSlideGeneration;
             var duration = TimeSpan.FromMilliseconds(durationMs);
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var slide = new DoubleAnimation(targetX, duration) { EasingFunction = ease };
-            var resize = new DoubleAnimation(targetWidth, duration) { EasingFunction = ease };
+            var slide = new DoubleAnimation(targetX, duration) { EasingFunction = EaseOutCubic };
+            var resize = new DoubleAnimation(targetWidth, duration) { EasingFunction = EaseOutCubic };
             slide.Completed += (_, __) =>
             {
                 if (generation != _dockSlideGeneration || _closedCallbackRaised)
@@ -2379,14 +2508,14 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             {
                 var stretchX = new DoubleAnimationUsingKeyFrames();
                 stretchX.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromPercent(0.0)));
-                stretchX.KeyFrames.Add(new EasingDoubleKeyFrame(1.09, KeyTime.FromPercent(0.40), ease));
-                stretchX.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromPercent(1.0), ease));
+                stretchX.KeyFrames.Add(new EasingDoubleKeyFrame(1.07, KeyTime.FromPercent(0.40), EaseOutCubic));
+                stretchX.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromPercent(1.0), EaseOutCubic));
                 stretchX.Duration = duration;
 
                 var stretchY = new DoubleAnimationUsingKeyFrames();
                 stretchY.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromPercent(0.0)));
-                stretchY.KeyFrames.Add(new EasingDoubleKeyFrame(0.96, KeyTime.FromPercent(0.40), ease));
-                stretchY.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromPercent(1.0), ease));
+                stretchY.KeyFrames.Add(new EasingDoubleKeyFrame(0.97, KeyTime.FromPercent(0.40), EaseOutCubic));
+                stretchY.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromPercent(1.0), EaseOutCubic));
                 stretchY.Duration = duration;
 
                 _dockSliderScale.BeginAnimation(ScaleTransform.ScaleXProperty, stretchX);
@@ -2410,8 +2539,8 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         }
 
         /// <summary>
-        /// GlassSwap micro-interaction: brief 3px blur-to-crisp rise on incoming tool titles, then detaches
-        /// the BlurEffect completely so resting typography stays ClearType razor sharp.
+        /// Lightweight GlassSwap micro-interaction: pure transform + opacity rise on incoming tool titles
+        /// with zero BlurEffect so typography stays ClearType razor sharp at every frame.
         /// </summary>
         private void PlayGlassSwap()
         {
@@ -2420,199 +2549,104 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 SettleGlassSwap();
                 return;
             }
+            var now = Stopwatch.GetTimestamp();
+            var cooldownTicks = (long)(0.16 * Stopwatch.Frequency);
+            if (_glassSwapRunning || (_glassSwapLastRequest != 0 && now - _glassSwapLastRequest < cooldownTicks))
+                return;
+            _glassSwapLastRequest = now;
+            _glassSwapRunning = true;
             var generation = ++_glassSwapGeneration;
-            _toolText.Effect = _toolSwapBlur;
-            _toolSwapBlur.BeginAnimation(BlurEffect.RadiusProperty, null);
             _toolSwapTransform.BeginAnimation(TranslateTransform.YProperty, null);
             _toolText.BeginAnimation(OpacityProperty, null);
 
             var duration = TimeSpan.FromMilliseconds(GlassSwapMs);
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var unblur = new DoubleAnimation(3.0, 0.0, duration) { EasingFunction = ease };
-            var rise = new DoubleAnimation(4.5, 0.0, duration) { EasingFunction = ease };
-            var fade = new DoubleAnimation(0.15, 1.0, TimeSpan.FromMilliseconds(GlassSwapMs - 30)) { EasingFunction = ease };
-            unblur.Completed += (_, __) =>
+            var rise = new DoubleAnimation(4.0, 0.0, duration) { EasingFunction = EaseOutCubic };
+            var fade = new DoubleAnimation(0.25, 1.0, duration) { EasingFunction = EaseOutCubic };
+            rise.Completed += (_, __) =>
             {
                 if (generation == _glassSwapGeneration && !_closedCallbackRaised)
                     SettleGlassSwap();
             };
-            _toolSwapBlur.BeginAnimation(BlurEffect.RadiusProperty, unblur);
             _toolSwapTransform.BeginAnimation(TranslateTransform.YProperty, rise);
             _toolText.BeginAnimation(OpacityProperty, fade);
         }
 
         private void SettleGlassSwap()
         {
-            _toolSwapBlur.BeginAnimation(BlurEffect.RadiusProperty, null);
+            _glassSwapRunning = false;
             _toolSwapTransform.BeginAnimation(TranslateTransform.YProperty, null);
             _toolText.BeginAnimation(OpacityProperty, null);
-            _toolSwapBlur.Radius = 0;
             _toolSwapTransform.Y = 0;
             _toolText.Opacity = 1;
-            _toolText.Effect = null;
+        }
+
+        /// <summary>What the newest result was. A failed capture or report is a failure.</summary>
+        private ToastEventKind LatestKind
+        {
+            get
+            {
+                var entries = _card.RecentEntries;
+                var latest = entries.Count > 0 ? entries[entries.Count - 1] : null;
+                return !_card.LatestSuccess ? ToastEventKind.Error
+                    : latest?.IsReport == true ? ToastEventKind.Report
+                    : latest?.IsCapture == true ? ToastEventKind.Capture : ToastEventKind.Success;
+            }
         }
 
         /// <summary>
-        /// Compact host-identity intro: when a new activity card opens (fresh or after auto-dismiss), briefly shows
-        /// the host identity ("nwd-mcp 2027", without agent or PID) on the single compact line, then rolls it upward
-        /// out of the clipped slot as the latest tool title glides in from below.
+        /// A changed kind and every failure are written out; the same success again only gets a light. During a burst
+        /// <see cref="PlayEventFeedback"/> skips this, so the card shows the finished mark.
         /// </summary>
-        private void StartHostIntro()
+        private void PlayMark()
         {
-            if (!_motionEnabled() || CardIsStatus || _closedCallbackRaised || _isClosing || _dragPending || _islandExpanded)
-            {
-                FinishHostIntroImmediate();
-                return;
-            }
-            var host = ExtractHostIdentity(_titleIdentityRun.Text);
-            if (string.IsNullOrWhiteSpace(host))
-            {
-                FinishHostIntroImmediate();
-                return;
-            }
-
-            CancelHostIntroTimer();
-            var generation = ++_hostIntroGeneration;
-            _glassSwapGeneration++;
-            _hostIntroActive = true;
-            _hostIntroRolling = false;
-
-            _toolSwapBlur.BeginAnimation(BlurEffect.RadiusProperty, null);
-            _toolSwapTransform.BeginAnimation(TranslateTransform.YProperty, null);
-            _toolText.BeginAnimation(OpacityProperty, null);
-            _introIdentityTransform.BeginAnimation(TranslateTransform.YProperty, null);
-            _introIdentityText.BeginAnimation(OpacityProperty, null);
-            _toolText.Effect = null;
-
-            _introIdentityText.Text = host;
-            _introIdentityText.Visibility = Visibility.Visible;
-            _introIdentityText.Opacity = 1;
-            _introIdentityTransform.Y = 0;
-            _toolText.Opacity = 0;
-            _toolSwapTransform.Y = HostIntroSlideDip;
-            _toolSlot.ClipToBounds = true;
-
-            var hold = HostIntroHoldForTests ?? TimeSpan.FromMilliseconds(HostIntroHoldMs);
-            if (hold <= TimeSpan.Zero)
-            {
-                BeginHostIntroRoll(generation);
-                return;
-            }
-            _hostIntroTimer = new DispatcherTimer { Interval = hold };
-            _hostIntroTimer.Tick += (_, __) =>
-            {
-                CancelHostIntroTimer();
-                if (generation == _hostIntroGeneration && _hostIntroActive && !_closedCallbackRaised && !_isClosing)
-                    BeginHostIntroRoll(generation);
-            };
-            _hostIntroTimer.Start();
+            if (!_motionEnabled() || _closedCallbackRaised || _dragPending)
+                _mark.Settle();
+            else if (_mark.Kind != _lastLatestKind || _mark.Kind == ToastEventKind.Error)
+                _mark.Write(from: _lastLatestKind);
+            else
+                _mark.PassLight();
         }
 
-        private void BeginHostIntroRoll(int generation)
-        {
-            if (generation != _hostIntroGeneration || !_hostIntroActive || _closedCallbackRaised || _isClosing)
-                return;
-            if (!_motionEnabled())
-            {
-                FinishHostIntroImmediate();
-                return;
-            }
-            _hostIntroRolling = true;
-            var duration = TimeSpan.FromMilliseconds(HostIntroRollMs);
-            var exitFadeDuration = TimeSpan.FromMilliseconds(HostIntroRollMs - 60);
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-
-            var exitSlide = new DoubleAnimation(0, -HostIntroSlideDip, duration) { EasingFunction = ease };
-            var exitFade = new DoubleAnimation(1, 0, exitFadeDuration) { EasingFunction = ease };
-            var enterSlide = new DoubleAnimation(HostIntroSlideDip, 0, duration) { EasingFunction = ease };
-            var enterFade = new DoubleAnimation(0, 1, duration) { EasingFunction = ease };
-            enterFade.Completed += (_, __) =>
-            {
-                if (generation == _hostIntroGeneration && !_closedCallbackRaised)
-                    SettleHostIntro();
-            };
-
-            _introIdentityTransform.BeginAnimation(TranslateTransform.YProperty, exitSlide);
-            _introIdentityText.BeginAnimation(OpacityProperty, exitFade);
-            _toolSwapTransform.BeginAnimation(TranslateTransform.YProperty, enterSlide);
-            _toolText.BeginAnimation(OpacityProperty, enterFade);
-        }
-
-        private void SettleHostIntro()
-        {
-            CancelHostIntroTimer();
-            _hostIntroActive = false;
-            _hostIntroRolling = false;
-            _introIdentityTransform.BeginAnimation(TranslateTransform.YProperty, null);
-            _introIdentityText.BeginAnimation(OpacityProperty, null);
-            _introIdentityTransform.Y = 0;
-            _introIdentityText.Opacity = 0;
-            _introIdentityText.Visibility = Visibility.Collapsed;
-            _toolSlot.ClipToBounds = false;
-            SettleGlassSwap();
-        }
-
-        private void FinishHostIntroImmediate()
-        {
-            _hostIntroGeneration++;
-            if (!_hostIntroActive && !_hostIntroRolling && _hostIntroTimer == null
-                && _introIdentityText.Visibility == Visibility.Collapsed)
-                return;
-            SettleHostIntro();
-        }
-
-        private void CancelHostIntroTimer()
-        {
-            _hostIntroTimer?.Stop();
-            _hostIntroTimer = null;
-        }
+        private static int EventFeedbackRank(ToastEventKind kind) =>
+            kind == ToastEventKind.Error ? 2 : kind == ToastEventKind.Report ? 1 : 0;
 
         /// <summary>
-        /// GlassDraw micro-interaction: self-draws the vector checkmark or cross inside the frosted status orb.
+        /// Calm, coalesced 0-shader optical feedback: the mark, then a 4-colour orb ripple + subtle orb pop as it is finished.
+        /// Bursts of equal/lower rank coalesce without restarting clocks; higher-rank events (Error &gt; Report &gt; Success/Capture)
+        /// take over immediately and always show even inside the burst cooldown. Never shakes or blurs.
         /// </summary>
-        private void PlayGlassDraw()
+        private void PlayEventFeedback(ToastEventKind kind, bool newCard = false)
         {
-            if (!_motionEnabled() || _closedCallbackRaised)
+            var now = Stopwatch.GetTimestamp();
+            var gap = EventFeedbackIdleGapForTests ?? DefaultEventFeedbackIdleGap;
+            var idle = _orbFeedbackLastRequest == 0
+                || now - _orbFeedbackLastRequest >= (long)(gap.TotalSeconds * Stopwatch.Frequency);
+            _orbFeedbackLastRequest = now;
+
+            if (!_motionEnabled() || _closedCallbackRaised || _dragPending)
             {
-                SettleGlassDraw();
+                _orbEffectGeneration++;
+                SettleOrbFeedback();
                 return;
             }
-            var generation = ++_iconDrawGeneration;
-            _iconPath.BeginAnimation(Shape.StrokeDashOffsetProperty, null);
-            _iconPath.StrokeDashOffset = GlassDrawDashLength;
-            var draw = new DoubleAnimation(GlassDrawDashLength, 0.0, TimeSpan.FromMilliseconds(GlassDrawMs))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            draw.Completed += (_, __) =>
-            {
-                if (generation == _iconDrawGeneration && !_closedCallbackRaised)
-                    SettleGlassDraw();
-            };
-            _iconPath.BeginAnimation(Shape.StrokeDashOffsetProperty, draw);
-        }
 
-        private void SettleGlassDraw()
-        {
-            _iconPath.BeginAnimation(Shape.StrokeDashOffsetProperty, null);
-            _iconPath.StrokeDashOffset = 0;
-        }
+            var rank = EventFeedbackRank(kind);
+            var skip = _orbFeedbackRunning ? rank <= EventFeedbackRank(_orbFeedbackKind) : !idle && rank == 0;
+            if (skip)
+                return;
 
-        private void PlayEventFeedback(ToastEventKind kind)
-        {
-            // Calm optical feedback only: 4-colour orb ripple + icon pop + GlassDraw + concentric pastel wave. Never shakes.
             var orbGen = ++_orbEffectGeneration;
+            if (!newCard)
+                PlayMark();
+            SettleOrbFeedback();
+            _orbFeedbackRunning = true;
+            _orbFeedbackKind = kind;
             _orbPulseRing.BorderBrush = McpToastTheme.OrbRippleBrush(_palette, kind);
-            _orbPulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            _orbPulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            _orbPulseRing.BeginAnimation(OpacityProperty, null);
-            _orbPulseScale.ScaleX = _orbPulseScale.ScaleY = 0.92;
-            _orbPulseRing.Opacity = 0.72;
 
+            var delay = TimeSpan.FromMilliseconds(Math.Max(0, _mark.WrittenAfterMs - 40));
             var rippleDuration = TimeSpan.FromMilliseconds(OrbRippleMs);
-            var rippleEase = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var expand = new DoubleAnimation(0.92, 1.56, rippleDuration) { EasingFunction = rippleEase };
-            var fadeRing = new DoubleAnimation(0.72, 0, rippleDuration) { EasingFunction = rippleEase };
+            var expand = new DoubleAnimation(0.92, 1.50, rippleDuration) { BeginTime = delay, EasingFunction = EaseOutCubic };
+            var fadeRing = new DoubleAnimation(0.36, 0, rippleDuration) { BeginTime = delay, EasingFunction = EaseOutCubic };
             fadeRing.Completed += (_, __) =>
             {
                 if (orbGen == _orbEffectGeneration && !_closedCallbackRaised)
@@ -2622,180 +2656,28 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _orbPulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, expand);
             _orbPulseRing.BeginAnimation(OpacityProperty, fadeRing);
 
-            var pop = new DoubleAnimation(0.84, 1.0, TimeSpan.FromMilliseconds(OrbPopMs))
+            var pop = new DoubleAnimation(1.0, OrbPopScale, TimeSpan.FromMilliseconds(OrbPopMs))
             {
-                EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.45 }
-            };
-            pop.Completed += (_, __) =>
-            {
-                if (orbGen == _orbEffectGeneration && !_closedCallbackRaised)
-                {
-                    _orbScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-                    _orbScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-                    _orbScale.ScaleX = _orbScale.ScaleY = 1;
-                }
+                BeginTime = delay, AutoReverse = true, EasingFunction = EaseOutCubic
             };
             _orbScale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
             _orbScale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
-            PlayGlassDraw();
-
-            PlayEventWave(kind);
         }
 
         /// <summary>
-        /// Smooth pastel radiating wave for a counted result (success green, failure red, capture blue, report violet).
-        /// Bursts are coalesced: a running wave is not restarted by lower-or-equal rank results, and results inside the
-        /// idle gap skip starting a new wave so rapid batches do not flash. Failures and reports always show, and a
-        /// higher-rank result (Error &gt; Report &gt; Success/Capture) smoothly takes over a lower-rank running wave.
+        /// Finishes the mark and the orb's effects before the card moves. When a transparent window moves while its
+        /// content is drawn again, WPF can hold the UI thread until the next frame, and the move gets fewer steps.
         /// </summary>
-        private void PlayEventWave(ToastEventKind kind)
+        private void SettleStatusEffects()
         {
-            var now = Stopwatch.GetTimestamp();
-            var gap = EventWaveIdleGapForTests ?? DefaultEventWaveIdleGap;
-            var idle = _eventWaveLastRequest == 0
-                || now - _eventWaveLastRequest >= (long)(gap.TotalSeconds * Stopwatch.Frequency);
-            _eventWaveLastRequest = now;
-            if (!_motionEnabled() || _closedCallbackRaised || _dragPending)
-            {
-                _eventWaveGeneration++;
-                SettleEventWave();
-                return;
-            }
-            var skip = _eventWaveRunning ? EventWaveRank(kind) <= EventWaveRank(_eventWaveKind) : !idle && EventWaveRank(kind) == 0;
-            if (!skip)
-                StartEventWave(kind);
-        }
-
-        private static int EventWaveRank(ToastEventKind kind) =>
-            kind == ToastEventKind.Error ? 2 : kind == ToastEventKind.Report ? 1 : 0;
-
-        private void StartEventWave(ToastEventKind kind)
-        {
-            if (_root.ActualWidth <= 0 || _root.ActualHeight <= 0)
-            {
-                UpdateLayout();
-                if (_root.ActualWidth <= 0 || _root.ActualHeight <= 0)
-                {
-                    _eventWaveGeneration++;
-                    SettleEventWave();
-                    return;
-                }
-            }
-
-            var width = _root.ActualWidth;
-            var height = _root.ActualHeight;
-            var baseRadius = Math.Min(_root.CornerRadius.TopLeft, Math.Min(width, height) / 2.0);
-            var waveGen = ++_eventWaveGeneration;
-            _eventWaveRunning = true;
-            ApplyEventWaveColor(kind);
-
-            var spreadEase = new PowerEase { Power = 2.4, EasingMode = EasingMode.EaseOut };
-            var bloomEase = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-            var fadeEase = new PowerEase { Power = 1.4, EasingMode = EasingMode.EaseOut };
-
-            for (var i = 0; i < _eventWaveRings.Length; i++)
-            {
-                var ring = _eventWaveRings[i];
-                var spread = EventWaveSpreads[i];
-                var delay = i == 0 ? TimeSpan.Zero : TimeSpan.FromMilliseconds(EventWaveEchoDelayMs);
-                var duration = TimeSpan.FromMilliseconds(i == 0 ? EventWavePrimaryMs : EventWaveEchoMs);
-                var peak = _isDark ? EventWavePeakDark[i] : EventWavePeakLight[i];
-
-                ring.Effect = _eventWaveBlurs[i];
-                var leftAnim = new DoubleAnimation(CardShadowMargin, CardShadowMargin - spread, duration) { BeginTime = delay, EasingFunction = spreadEase };
-                var topAnim = new DoubleAnimation(CardShadowMargin, CardShadowMargin - spread, duration) { BeginTime = delay, EasingFunction = spreadEase };
-                var widthAnim = new DoubleAnimation(width, width + 2 * spread, duration) { BeginTime = delay, EasingFunction = spreadEase };
-                var heightAnim = new DoubleAnimation(height, height + 2 * spread, duration) { BeginTime = delay, EasingFunction = spreadEase };
-                var radiusXAnim = new DoubleAnimation(baseRadius, baseRadius + spread, duration) { BeginTime = delay, EasingFunction = spreadEase };
-                var radiusYAnim = new DoubleAnimation(baseRadius, baseRadius + spread, duration) { BeginTime = delay, EasingFunction = spreadEase };
-
-                var opacityAnim = new DoubleAnimationUsingKeyFrames { BeginTime = delay, Duration = duration };
-                opacityAnim.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromPercent(0.0)));
-                opacityAnim.KeyFrames.Add(new EasingDoubleKeyFrame(peak, KeyTime.FromPercent(0.14), bloomEase));
-                opacityAnim.KeyFrames.Add(new EasingDoubleKeyFrame(peak * 0.42, KeyTime.FromPercent(0.52), fadeEase));
-                opacityAnim.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0), fadeEase));
-
-                if (i == _eventWaveRings.Length - 1)
-                {
-                    opacityAnim.Completed += (_, __) =>
-                    {
-                        if (waveGen == _eventWaveGeneration && !_closedCallbackRaised)
-                            SettleEventWave();
-                    };
-                }
-
-                ring.BeginAnimation(Canvas.LeftProperty, leftAnim);
-                ring.BeginAnimation(Canvas.TopProperty, topAnim);
-                ring.BeginAnimation(WidthProperty, widthAnim);
-                ring.BeginAnimation(HeightProperty, heightAnim);
-                ring.BeginAnimation(Rectangle.RadiusXProperty, radiusXAnim);
-                ring.BeginAnimation(Rectangle.RadiusYProperty, radiusYAnim);
-                ring.BeginAnimation(OpacityProperty, opacityAnim);
-            }
-
-            // Paired soft radial press-light wash expanding smoothly inside the glass body.
-            var washDuration = TimeSpan.FromMilliseconds(EventGlassWashMs);
-            var washEase = new CubicEase { EasingMode = EasingMode.EaseOut };
-            _eventGlassWashBrush.BeginAnimation(RadialGradientBrush.RadiusXProperty,
-                new DoubleAnimation(0.45, 1.35, washDuration) { EasingFunction = washEase });
-            _eventGlassWashBrush.BeginAnimation(RadialGradientBrush.RadiusYProperty,
-                new DoubleAnimation(0.90, 1.80, washDuration) { EasingFunction = washEase });
-            var washOpacity = new DoubleAnimationUsingKeyFrames { Duration = washDuration };
-            washOpacity.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromPercent(0.0)));
-            washOpacity.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromPercent(0.18), bloomEase));
-            washOpacity.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0), fadeEase));
-            _eventGlassWash.BeginAnimation(OpacityProperty, washOpacity);
-        }
-
-        private void ApplyEventWaveColor(ToastEventKind kind)
-        {
-            _eventWaveKind = kind;
-            var primaryStrokeAlpha = _isDark ? (byte)0xDC : (byte)0xC8;
-            var primaryFillAlpha = _isDark ? (byte)0x30 : (byte)0x24;
-            var echoStrokeAlpha = _isDark ? (byte)0xB0 : (byte)0x9C;
-            _eventWaveRings[0].Stroke = McpToastTheme.EventWaveBrush(_palette, kind, primaryStrokeAlpha, pastelBlend: _isDark ? 0.28 : 0.22);
-            _eventWaveRings[0].Fill = McpToastTheme.EventWaveBrush(_palette, kind, primaryFillAlpha, pastelBlend: _isDark ? 0.42 : 0.36);
-            _eventWaveRings[1].Stroke = McpToastTheme.EventWaveBrush(_palette, kind, echoStrokeAlpha, pastelBlend: _isDark ? 0.36 : 0.30);
-            _eventWaveRings[1].Fill = Brushes.Transparent;
-
-            McpToastTheme.ApplyEventGlassWashColors(_eventGlassWashBrush, _palette, kind);
-        }
-
-        private void SettleEventWave()
-        {
-            _eventWaveRunning = false;
-            var outer = HasExpandedRows ? McpToastTheme.ExpandedOuterCornerRadius : McpToastTheme.RestingOuterCornerRadius;
-            for (var i = 0; i < _eventWaveRings.Length; i++)
-            {
-                var ring = _eventWaveRings[i];
-                ring.BeginAnimation(Canvas.LeftProperty, null);
-                ring.BeginAnimation(Canvas.TopProperty, null);
-                ring.BeginAnimation(WidthProperty, null);
-                ring.BeginAnimation(HeightProperty, null);
-                ring.BeginAnimation(Rectangle.RadiusXProperty, null);
-                ring.BeginAnimation(Rectangle.RadiusYProperty, null);
-                ring.BeginAnimation(OpacityProperty, null);
-                ring.Opacity = 0;
-                ring.Effect = null;
-                Canvas.SetLeft(ring, CardShadowMargin);
-                Canvas.SetTop(ring, CardShadowMargin);
-                ring.Width = 0;
-                ring.Height = 0;
-                ring.RadiusX = ring.RadiusY = outer;
-            }
-            _eventGlassWashBrush?.BeginAnimation(RadialGradientBrush.RadiusXProperty, null);
-            _eventGlassWashBrush?.BeginAnimation(RadialGradientBrush.RadiusYProperty, null);
-            _eventGlassWash.BeginAnimation(OpacityProperty, null);
-            _eventGlassWash.Opacity = 0;
-            if (_eventGlassWashBrush != null)
-            {
-                _eventGlassWashBrush.RadiusX = 0.45;
-                _eventGlassWashBrush.RadiusY = 0.90;
-            }
+            _orbEffectGeneration++;
+            SettleOrbFeedback();
+            _mark.Settle();
         }
 
         private void SettleOrbFeedback()
         {
+            _orbFeedbackRunning = false;
             _orbPulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
             _orbPulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
             _orbPulseRing.BeginAnimation(OpacityProperty, null);
@@ -2806,36 +2688,16 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _orbScale.ScaleX = _orbScale.ScaleY = 1;
         }
 
-        private static Geometry ParseFrozenGeometry(string pathData)
+        private static T FreezeEase<T>(T ease) where T : Freezable
         {
-            var geometry = Geometry.Parse(pathData);
-            geometry.Freeze();
-            return geometry;
+            ease.Freeze();
+            return ease;
         }
 
-        private static double Clamp01(double value) => value < 0 ? 0 : (value > 1 ? 1 : value);
-
-        private static LinearGradientBrush BuildShineMask(TranslateTransform sweep)
+        private static string InitPidSuffix()
         {
-            return new LinearGradientBrush
-            {
-                StartPoint = new Point(0, 0.5),
-                EndPoint = new Point(1, 0.5),
-                RelativeTransform = sweep,
-                GradientStops =
-                {
-                    new GradientStop(Dim(0.0), 0.00),
-                    new GradientStop(Dim(0.0), 0.36),
-                    new GradientStop(Dim(1.0), 0.44),
-                    new GradientStop(Dim(0.0), 0.52),
-                    new GradientStop(Dim(0.0), 1.00),
-                }
-            };
-        }
-
-        private static Color Dim(double alpha)
-        {
-            return Color.FromArgb((byte)Math.Round(alpha * 255), 0, 0, 0);
+            using (var process = Process.GetCurrentProcess())
+                return " · PID " + process.Id;
         }
 
         public void BeginClose()
@@ -2850,15 +2712,14 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 return;
             }
             _isClosing = true;
-            CancelHostIntroTimer();
+            UpdateThumbnailInteractivity();
             CancelDetailsRevealTimer();
             CancelDetailsHideTimer();
-            var duration = TimeSpan.FromMilliseconds(220);
-            var ease = new QuadraticEase { EasingMode = EasingMode.EaseIn };
+            var duration = TimeSpan.FromMilliseconds(160);
             CancelHeaderDrag();
-            _slideTransform.BeginAnimation(TranslateTransform.XProperty,
-                new DoubleAnimation(_slideTransform.X, _alignRight ? 24 : -24, duration) { EasingFunction = ease });
-            var fade = new DoubleAnimation(Opacity, 0, duration) { EasingFunction = ease };
+            _slideTransform.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(_slideTransform.Y, SlideOffset, duration) { EasingFunction = EaseInQuad });
+            var fade = new DoubleAnimation(Opacity, 0, duration) { EasingFunction = EaseInQuad };
             fade.Completed += (_, __) =>
             {
                 try { Close(); }
@@ -2867,100 +2728,64 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             BeginAnimation(OpacityProperty, fade);
         }
 
-        /// <summary>
-        /// Projects <paramref name="snapshot"/> onto the card's text, labels and visibility, then renders the counters,
-        /// motion and thumbnail. <paramref name="preserveSnapshot"/> re-renders the same snapshot (localization).
-        /// </summary>
-        private void ApplyActivitySnapshot(ActivitySnapshot snapshot, bool preserveSnapshot = false)
+        private void BindCard()
         {
-            if (!preserveSnapshot)
-                _lastSnapshot = snapshot;
-            ViewModel = ToViewModel(snapshot);
-            var text = snapshot.IsStatus ? ResolveStatusText(snapshot) : new ActivityStatusText(snapshot.Title, snapshot.Body);
-            _cardTitle = text.Title ?? string.Empty;
-            var body = text.Body ?? string.Empty;
-            _toolText.Text = _cardTitle;
-            _toolText.ToolTip = snapshot.IsStatus
-                ? _cardTitle + "\n" + body
-                : snapshot.RecentEntries.Count > 0
-                    ? snapshot.RecentEntries[snapshot.RecentEntries.Count - 1].TooltipText
-                    : ToastActivityEntry.Compact(snapshot.Title, ToastActivityEntry.TitleLimit)
-                        + "\n" + ToastActivityEntry.Compact(snapshot.Body, ToastActivityEntry.BodyLimit);
-            _bodyText.Text = body;
-            _bodyText.ToolTip = body;
-            _iconText.Text = snapshot.LatestSuccess ? "\uE73E" : "\uE783";
-            _thumbnailHost.ToolTip = Localized("toast.activity.open_image", "Open image");
-            _successLabel.Text = Localized("toast.activity.success", "Success");
-            _failedLabel.Text = Localized("toast.activity.failed", "Failed");
-            _captureLabel.Text = Localized("toast.activity.capture", "Capture");
-            _reportLabel.Text = Localized("toast.activity.report", "Report");
-            System.Windows.Automation.AutomationProperties.SetName(_counterRow,
-                $"{snapshot.Succeeded} {_successLabel.Text}, {snapshot.Failed} {_failedLabel.Text}, "
-                + $"{snapshot.Images} {_captureLabel.Text}, {snapshot.Reports} {_reportLabel.Text}");
-            var counters = snapshot.IsStatus ? Visibility.Collapsed : Visibility.Visible;
-            var status = snapshot.IsStatus ? Visibility.Visible : Visibility.Collapsed;
-            _counterRow.Visibility = counters;
-            _miniPill.Visibility = counters;
-            _miniStatusPill.Visibility = status;
-            _bodyText.Visibility = status;
-            RenderCard(preserveSnapshot);
+            // Keep only the live text bindings wired to _card; immutable status visibilities and
+            // locale-only labels are applied directly so OnPropertyChanged(string.Empty) does not
+            // re-evaluate 15 reflection bindings on every tool result.
+            Bind(_toolText, TextBlock.TextProperty, nameof(ToastCardViewModel.Title));
+            Bind(_bodyText, TextBlock.TextProperty, nameof(ToastCardViewModel.Body));
+            Bind(_iconText, TextBlock.TextProperty, nameof(ToastCardViewModel.Icon));
+            _counterRow.Visibility = _card.ShowCounters ? Visibility.Visible : Visibility.Collapsed;
+            _miniPill.Visibility = _card.ShowCounters ? Visibility.Visible : Visibility.Collapsed;
+            _miniStatusPill.Visibility = _card.IsStatus ? Visibility.Visible : Visibility.Collapsed;
+            _bodyText.Visibility = _card.IsStatus ? Visibility.Visible : Visibility.Collapsed;
+            ApplyLocalizedChrome();
         }
 
-        private static ActivityStatusText ResolveStatusText(ActivitySnapshot snapshot)
+        private void ApplyLocalizedChrome()
         {
-            if (snapshot?.StatusTextProvider != null)
-            {
-                try
-                {
-                    var localized = snapshot.StatusTextProvider();
-                    if (localized != null)
-                        return new ActivityStatusText(localized.Title ?? string.Empty, localized.Body ?? string.Empty);
-                }
-                catch
-                {
-                    // A status resolver is a localization convenience. Keep the
-                    // already-rendered copy if a reload fails or is interrupted.
-                }
-            }
-
-            return new ActivityStatusText(snapshot?.Title ?? string.Empty, snapshot?.Body ?? string.Empty);
+            _thumbnailHost.ToolTip = _card.OpenImageLabel;
+            _successLabel.Text = _card.SuccessLabel;
+            _failedLabel.Text = _card.FailedLabel;
+            _captureLabel.Text = _card.CaptureLabel;
+            _reportLabel.Text = _card.ReportLabel;
+            System.Windows.Automation.AutomationProperties.SetName(_counterRow, _card.CounterAutomationText);
         }
 
-        private static McpToastViewModel ToViewModel(ActivitySnapshot snapshot)
-        {
-            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
-            return new McpToastViewModel
-            {
-                Title = snapshot.Title,
-                Summary = snapshot.Body,
-                Detail = null,
-                Success = snapshot.LatestSuccess && !snapshot.HasFailure
-            };
-        }
+        private void Bind(FrameworkElement element, DependencyProperty property, string name) =>
+            element.SetBinding(property, new Binding(name) { Source = _card, Mode = BindingMode.OneWay });
 
         private void RenderCard(bool preserveSnapshot = false)
         {
-            _root.Background = _palette.OpticalRimBrush;
-            var iconBrush = CardLatestSuccess ? _palette.Success : _palette.Error;
-            _iconText.Foreground = iconBrush;
-            _iconPath.Stroke = iconBrush;
-            _iconPath.Data = CardLatestSuccess ? SuccessIconGeometry : FailureIconGeometry;
+            var kind = LatestKind;
+            if (!_hasRenderedSnapshot || kind != _lastLatestKind)
+            {
+                _iconText.Foreground = ToastStatusMark.Ink(_palette, kind);
+                _mark.Show(kind);
+            }
 
             var dragging = _dragPending;
             var animate = !preserveSnapshot && !dragging && IsVisible && _motionEnabled();
             var isLiveUpdate = _hasRenderedSnapshot && !preserveSnapshot;
-            var failedIncreased = isLiveUpdate && CardFailed > _lastFailed;
-            var imagesIncreased = isLiveUpdate && CardImages > _lastImages;
-            var succeededIncreased = isLiveUpdate && CardSucceeded > _lastSucceeded;
-            var reportsIncreased = isLiveUpdate && CardReports > _lastReports;
-            var titleChanged = isLiveUpdate && !string.Equals(_cardTitle, _lastRenderedTitle, StringComparison.Ordinal);
+            var failedIncreased = isLiveUpdate && _card.Failed > _lastFailed;
+            var imagesIncreased = isLiveUpdate && _card.Images > _lastImages;
+            var succeededIncreased = isLiveUpdate && _card.Succeeded > _lastSucceeded;
+            var reportsIncreased = isLiveUpdate && _card.Reports > _lastReports;
+            var titleChanged = isLiveUpdate && !string.Equals(_card.Title, _lastRenderedTitle, StringComparison.Ordinal);
 
-            if (CardIsStatus)
+            if (!ReferenceEquals(_toolText.ToolTip, _card.ToolTip))
+                _toolText.ToolTip = _card.ToolTip;
+
+            if (_card.IsStatus)
             {
+                if (!ReferenceEquals(_bodyText.ToolTip, _card.Body))
+                    _bodyText.ToolTip = _card.Body;
                 HideDetails(immediate: true);
                 if (dragging)
                 {
-                    if (_thumbnailPath != null) _thumbnailDeferredDuringDrag = true;
+                    if (_requestedThumbnailPath != null || _displayedThumbnailPath != null)
+                        _thumbnailDeferredDuringDrag = true;
                 }
                 else
                 {
@@ -2969,18 +2794,30 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             }
             else
             {
-                _miniSuccessText.Text = CardSucceeded.ToString();
-                _miniSuccessText.Foreground = CardSucceeded > 0 ? _palette.Text : _palette.TextSecondary;
-                _miniFailText.Text = CardFailed.ToString();
-                _miniFailText.Foreground = CardFailed > 0 ? _palette.Error : _palette.TextSecondary;
-                _miniCaptureText.Text = CardImages.ToString();
-                _miniCaptureText.Foreground = CardImages > 0 ? _palette.Text : _palette.TextSecondary;
-                _miniReportText.Text = CardReports.ToString();
-                _miniReportGroup.Visibility = CardReports > 0 ? Visibility.Visible : Visibility.Collapsed;
+                if (!_hasRenderedSnapshot || _card.Succeeded != _lastSucceeded)
+                {
+                    _miniSuccessText.Text = _card.Succeeded.ToString();
+                    _miniSuccessText.Foreground = _card.Succeeded > 0 ? _palette.Text : _palette.TextSecondary;
+                }
+                if (!_hasRenderedSnapshot || _card.Failed != _lastFailed)
+                {
+                    _miniFailText.Text = _card.Failed.ToString();
+                    _miniFailText.Foreground = _card.Failed > 0 ? _palette.Error : _palette.TextSecondary;
+                }
+                if (!_hasRenderedSnapshot || _card.Images != _lastImages)
+                {
+                    _miniCaptureText.Text = _card.Images.ToString();
+                    _miniCaptureText.Foreground = _card.Images > 0 ? _palette.Text : _palette.TextSecondary;
+                }
+                if (!_hasRenderedSnapshot || _card.Reports != _lastReports)
+                {
+                    _miniReportText.Text = _card.Reports.ToString();
+                    _miniReportGroup.Visibility = _card.Reports > 0 ? Visibility.Visible : Visibility.Collapsed;
+                }
 
                 if (!_hasRenderedSnapshot)
-                    _eventDockColumn = CardFailed > 0 ? 1 : CardReports > 0 ? ReportDockColumn
-                        : (CardImages > 0 && CardSucceeded == 0 ? 2 : 0);
+                    _eventDockColumn = _card.Failed > 0 ? 1 : _card.Reports > 0 ? ReportDockColumn
+                        : (_card.Images > 0 && _card.Succeeded == 0 ? 2 : 0);
                 else if (failedIncreased)
                     _eventDockColumn = 1;
                 else if (reportsIncreased)
@@ -2990,11 +2827,17 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 else if (succeededIncreased)
                     _eventDockColumn = 0;
 
-                MoveDockSlider(_filterColumn >= 0 ? _filterColumn : _eventDockColumn, animate);
-                _successCount.SetValue(CardSucceeded, _palette.Text, animate);
-                _failedCount.SetValue(CardFailed, CardFailed > 0 ? _palette.Error : _palette.TextSecondary, animate);
-                _captureCount.SetValue(CardImages, _palette.Text, animate);
-                _reportCount.SetValue(CardReports, _palette.Text, animate);
+                // Never animate or touch hidden dock visuals while collapsed in the 1-row resting pill.
+                var animateDock = animate && _islandExpanded;
+                var deferDock = !_islandExpanded;
+                if (_islandExpanded || !_hasRenderedSnapshot)
+                    MoveDockSlider(_filterColumn >= 0 ? _filterColumn : _eventDockColumn, animateDock);
+                _successCount.SetValue(_card.Succeeded, _palette.Text, animateDock, deferVisual: deferDock);
+                _failedCount.SetValue(_card.Failed, _card.Failed > 0 ? _palette.Error : _palette.TextSecondary, animateDock, deferVisual: deferDock);
+                _captureCount.SetValue(_card.Images, _palette.Text, animateDock, deferVisual: deferDock);
+                _reportCount.SetValue(_card.Reports, _palette.Text, animateDock, deferVisual: deferDock);
+                if (_islandExpanded || !_hasRenderedSnapshot)
+                    System.Windows.Automation.AutomationProperties.SetName(_counterRow, _card.CounterAutomationText);
                 if (_detailsRevealed && !_isClosing && !dragging)
                 {
                     var previousRows = Math.Min(ToastActivityPanel.VisibleEntryCount, _detailsPanel.Entries.Count);
@@ -3005,21 +2848,16 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 if (!dragging && _brandPointerOver && _brandPointerMoved) ScheduleDetailsReveal();
                 if (dragging)
                 {
-                    if (!string.Equals(CardThumbnailPath, _thumbnailPath, StringComparison.Ordinal))
+                    if (!string.Equals(_card.ThumbnailPath, _requestedThumbnailPath, StringComparison.Ordinal))
                         _thumbnailDeferredDuringDrag = true;
                 }
                 else
                 {
-                    ApplyThumbnail(CardThumbnailPath, animate);
+                    ApplyThumbnail(_card.ThumbnailPath, animate);
                 }
             }
 
-            if (_hostIntroActive)
-            {
-                if (!animate)
-                    FinishHostIntroImmediate();
-            }
-            else if (titleChanged && animate)
+            if (titleChanged && animate)
                 PlayGlassSwap();
 
             var anyCounterIncreased = failedIncreased || imagesIncreased || succeededIncreased || reportsIncreased;
@@ -3027,37 +2865,70 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 PlayEventFeedback(failedIncreased ? ToastEventKind.Error
                     : reportsIncreased ? ToastEventKind.Report
                     : imagesIncreased ? ToastEventKind.Capture : ToastEventKind.Success);
-            else if (isLiveUpdate && animate && CardLatestSuccess != _lastLatestSuccess)
-                PlayGlassDraw();
+            else if (isLiveUpdate && animate && kind != _lastLatestKind)
+                PlayMark();
 
+            var countsChanged = !_hasRenderedSnapshot || anyCounterIncreased || preserveSnapshot;
             _hasRenderedSnapshot = true;
-            _lastSucceeded = CardSucceeded;
-            _lastFailed = CardFailed;
-            _lastImages = CardImages;
-            _lastReports = CardReports;
-            _lastLatestSuccess = CardLatestSuccess;
-            UpdateDockFilterState();
-            _lastRenderedTitle = _cardTitle;
-            _titleText.TextWrapping = TextWrapping.NoWrap;
-            _titleText.TextTrimming = TextTrimming.CharacterEllipsis;
+            _lastSucceeded = _card.Succeeded;
+            _lastFailed = _card.Failed;
+            _lastImages = _card.Images;
+            _lastReports = _card.Reports;
+            _lastLatestKind = kind;
+            if (_islandExpanded || countsChanged)
+                UpdateDockFilterState();
+            _lastRenderedTitle = _card.Title;
         }
 
         private void ApplyThumbnail(string path, bool animate)
         {
-            if (string.Equals(path, _thumbnailPath, StringComparison.Ordinal))
+            if (string.Equals(path, _requestedThumbnailPath, StringComparison.Ordinal))
                 return;
-            _thumbnailPath = path;
+            _requestedThumbnailPath = path;
+            var loadGen = ++_thumbnailLoadGeneration;
 
-            var bitmap = LoadThumbnail(path);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                HideThumbnail(animate);
+                return;
+            }
+
+            // Always validate, read, and decode off Navisworks's UI thread — including initial card creation
+            // and reduced-motion / Remote Desktop instant mode. Motion preference only controls visual animation.
+            var loader = ThumbnailLoaderForTests ?? LoadThumbnail;
+            Task.Run(() => loader(path)).ContinueWith(task =>
+            {
+                var bitmap = task.Status == TaskStatus.RanToCompletion ? task.Result : null;
+                try
+                {
+                    Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
+                    {
+                        if (loadGen != _thumbnailLoadGeneration || _closedCallbackRaised || _isClosing)
+                            return;
+                        if (_dragPending)
+                        {
+                            _requestedThumbnailPath = _displayedThumbnailPath;
+                            _thumbnailDeferredDuringDrag = true;
+                            return;
+                        }
+                        ApplyLoadedThumbnail(path, bitmap, animate: IsVisible && _motionEnabled());
+                    }));
+                }
+                catch { }
+            }, TaskScheduler.Default);
+        }
+
+        private void ApplyLoadedThumbnail(string path, BitmapSource bitmap, bool animate)
+        {
             if (bitmap == null)
                 HideThumbnail(animate);
             else if (_thumbnailShown)
-                SwapThumbnail(bitmap, animate);
+                SwapThumbnail(path, bitmap, animate);
             else
-                RevealThumbnail(bitmap, animate);
+                RevealThumbnail(path, bitmap, animate);
         }
 
-        private static BitmapSource LoadThumbnail(string path)
+        internal static BitmapSource LoadThumbnail(string path)
         {
             if (string.IsNullOrEmpty(path) || !ToastContentBuilder.IsSafeImagePath(path))
                 return null;
@@ -3125,11 +2996,18 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             }
         }
 
-        private void RevealThumbnail(BitmapSource bitmap, bool animate)
+        private void UpdateThumbnailInteractivity()
         {
-            PrepareExpansion?.Invoke(ThumbnailRowHeight);
+            _thumbnailHost.Cursor = IsThumbnailClickable ? Cursors.Hand : null;
+        }
+
+        private void RevealThumbnail(string path, BitmapSource bitmap, bool animate)
+        {
             var generation = ++_thumbnailStateGeneration;
             _thumbnailShown = true;
+            _thumbnailSwapping = false;
+            _displayedThumbnailPath = path;
+            UpdateThumbnailInteractivity();
             UpdateCornerRadii();
             _thumbnailSwapGeneration++;
             _thumbnailBackFrame.BeginAnimation(OpacityProperty, null);
@@ -3143,35 +3021,32 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _thumbnailImage.Opacity = 1;
             _thumbnailImage.Source = bitmap;
 
-            if (_thumbnailRow.Visibility != Visibility.Visible)
-            {
-                _thumbnailRow.Height = 0;
-                _thumbnailHost.Opacity = 0;
-                _thumbnailRow.Visibility = Visibility.Visible;
-            }
+            var fromThumb = _thumbnailRow.Visibility == Visibility.Visible ? _thumbnailRow.Height : 0;
+            _thumbnailRow.BeginAnimation(HeightProperty, null);
+            _thumbnailRow.Height = ThumbnailRowHeight;
+            _thumbnailRow.Visibility = Visibility.Visible;
 
-            if (!animate)
+            if (!animate || !IsVisible)
             {
                 SettleThumbnailOpen();
                 return;
             }
 
-            var open = new DoubleAnimation(ThumbnailRowHeight, TimeSpan.FromMilliseconds(ThumbnailOpenMs))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            open.Completed += (_, __) =>
+            var targetWindowHeight = MeasureCardStackTargetHeight(_thumbnailRow);
+            _thumbnailHeightAnimating = true;
+            LockWindowHeightForMorph(targetWindowHeight);
+
+            var duration = TimeSpan.FromMilliseconds(ThumbnailOpenMs);
+            _thumbnailHost.Opacity = 0;
+            var openRow = new DoubleAnimation(fromThumb, ThumbnailRowHeight, duration) { EasingFunction = EaseOutCubic };
+            openRow.Completed += (_, __) =>
             {
                 if (generation == _thumbnailStateGeneration)
                     SettleThumbnailOpen();
             };
-            _thumbnailRow.BeginAnimation(HeightProperty, open);
+            _thumbnailRow.BeginAnimation(HeightProperty, openRow);
             _thumbnailHost.BeginAnimation(OpacityProperty,
-                new DoubleAnimation(1, TimeSpan.FromMilliseconds(ThumbnailOpenMs - 40))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(50),
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-                });
+                new DoubleAnimation(0, 1, duration) { EasingFunction = EaseOutCubic });
         }
 
         private void SettleThumbnailOpen()
@@ -3180,11 +3055,14 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _thumbnailHost.BeginAnimation(OpacityProperty, null);
             _thumbnailRow.Height = ThumbnailRowHeight;
             _thumbnailHost.Opacity = 1;
+            _thumbnailHeightAnimating = false;
+            TryReleaseWindowHeightLock();
         }
 
-        private void SwapThumbnail(BitmapSource bitmap, bool animate)
+        private void SwapThumbnail(string path, BitmapSource bitmap, bool animate)
         {
             var generation = ++_thumbnailSwapGeneration;
+            _displayedThumbnailPath = path;
             _thumbnailBackFrame.BeginAnimation(OpacityProperty, null);
             _thumbnailBack.BeginAnimation(OpacityProperty, null);
             _thumbnailBack.Source = _thumbnailImage.Source;
@@ -3202,11 +3080,15 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 return;
             }
 
+            // Lock clicks during the 180 ms cross-fade so the user never triggers an ambiguous image open.
+            _thumbnailSwapping = true;
+            UpdateThumbnailInteractivity();
+
             _thumbnailImageFrame.Opacity = 0;
             var duration = TimeSpan.FromMilliseconds(ThumbnailFadeMs);
             var incoming = new DoubleAnimation(0, 1, duration)
             {
-                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+                EasingFunction = EaseInOutSine
             };
             incoming.Completed += (_, __) =>
             {
@@ -3217,12 +3099,13 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _thumbnailBackFrame.BeginAnimation(OpacityProperty,
                 new DoubleAnimation(1, 0, duration)
                 {
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
+                    EasingFunction = EaseInQuad
                 });
         }
 
         private void SettleThumbnailSwap()
         {
+            _thumbnailSwapping = false;
             _thumbnailImageFrame.BeginAnimation(OpacityProperty, null);
             _thumbnailBackFrame.BeginAnimation(OpacityProperty, null);
             _thumbnailImage.BeginAnimation(OpacityProperty, null);
@@ -3233,42 +3116,50 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _thumbnailImage.Opacity = 1;
             _thumbnailBack.Opacity = 1;
             _thumbnailBack.Source = null;
+            UpdateThumbnailInteractivity();
         }
 
         private void HideThumbnail(bool animate)
         {
+            _displayedThumbnailPath = null;
+            _thumbnailSwapping = false;
             if (!_thumbnailShown)
+            {
+                UpdateThumbnailInteractivity();
                 return;
+            }
             _thumbnailShown = false;
+            UpdateThumbnailInteractivity();
             var generation = ++_thumbnailStateGeneration;
 
-            if (!animate)
+            if (!animate || !IsVisible)
             {
                 CollapseThumbnail();
                 return;
             }
 
-            _thumbnailHost.BeginAnimation(OpacityProperty,
-                new DoubleAnimation(0, TimeSpan.FromMilliseconds(ThumbnailCloseMs - 90))
-                {
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
-                });
-            var close = new DoubleAnimation(0, TimeSpan.FromMilliseconds(ThumbnailCloseMs))
-            {
-                BeginTime = TimeSpan.FromMilliseconds(70),
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
-            };
-            close.Completed += (_, __) =>
+            var fromThumb = _thumbnailRow.Height;
+            _thumbnailHeightAnimating = true;
+            LockWindowHeightForMorph(ActualHeight);
+
+            var duration = TimeSpan.FromMilliseconds(ThumbnailCloseMs);
+            var fadeDuration = TimeSpan.FromMilliseconds(Math.Max(70, ThumbnailCloseMs - 40));
+            var closeRow = new DoubleAnimation(fromThumb, 0, duration) { EasingFunction = EaseInOutCubic };
+            closeRow.Completed += (_, __) =>
             {
                 if (generation == _thumbnailStateGeneration)
                     CollapseThumbnail();
             };
-            _thumbnailRow.BeginAnimation(HeightProperty, close);
+            _thumbnailRow.BeginAnimation(HeightProperty, closeRow);
+            _thumbnailHost.BeginAnimation(OpacityProperty,
+                new DoubleAnimation(_thumbnailHost.Opacity, 0, fadeDuration) { EasingFunction = EaseInQuad });
         }
 
         private void CollapseThumbnail()
         {
             _thumbnailSwapGeneration++;
+            _displayedThumbnailPath = null;
+            _thumbnailSwapping = false;
             _thumbnailRow.BeginAnimation(HeightProperty, null);
             _thumbnailHost.BeginAnimation(OpacityProperty, null);
             _thumbnailImageFrame.BeginAnimation(OpacityProperty, null);
@@ -3285,24 +3176,37 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _thumbnailBack.Opacity = 1;
             _thumbnailImage.Source = null;
             _thumbnailBack.Source = null;
+            UpdateThumbnailInteractivity();
             UpdateCornerRadii();
+            _thumbnailHeightAnimating = false;
+            TryReleaseWindowHeightLock();
         }
 
         private void OpenThumbnail()
         {
-            var path = _thumbnailPath;
-            if (_isClosing || !ToastContentBuilder.IsSafeImagePath(path))
+            if (!IsThumbnailClickable)
+                return;
+            var path = _displayedThumbnailPath;
+            if (!ToastContentBuilder.IsSafeImagePath(path))
                 return;
 
-            try
+            var testHandler = ThumbnailOpenHandlerForTests;
+            if (testHandler != null)
             {
-                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                testHandler(path);
             }
-            catch
+            else
             {
-                // Best-effort — the card still dismisses.
+                try
+                {
+                    Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                }
+                catch
+                {
+                    // Best-effort — the card still dismisses.
+                }
             }
-            _activityDismissed?.Invoke(_cardId);
+            _card.DismissCommand.Execute(null);
         }
 
         public void CapturePointerBaseline()
@@ -3332,11 +3236,12 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 return;
             _handlersDetached = true;
             CancelHeaderDrag();
+            StopRimLight();
+            IdleProgress = null;
             _root.PreviewMouseLeftButtonDown -= OnHeaderMouseDown;
             PreviewMouseMove -= OnDragMouseMove;
             PreviewMouseLeftButtonUp -= OnDragMouseUp;
             LostMouseCapture -= OnDragCaptureLost;
-            PrepareExpansion = null;
             DragStarted = null;
             ConstrainDrag = null;
             ConstrainDragPixels = null;
@@ -3363,16 +3268,10 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _dockSliderScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
             _dockSliderScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
             _glassSwapGeneration++;
-            FinishHostIntroImmediate();
             SettleGlassSwap();
-            _iconDrawGeneration++;
-            SettleGlassDraw();
+            _mark.Settle();
             _orbEffectGeneration++;
             SettleOrbFeedback();
-            _eventWaveGeneration++;
-            SettleEventWave();
-            _spotlightGeneration++;
-            SettleSpotlight(0);
             _detailsRow.MouseLeftButtonUp -= _detailsUpHandler;
             _detailsPanel.ReportOpened -= _reportOpenedHandler;
             _dockExpandRow.MouseLeftButtonUp -= _dockUpHandler;
@@ -3387,12 +3286,20 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _openSettings = null;
             HideDetails(immediate: true);
             _detailsPanel.SetEntries(Array.AsReadOnly(new ToastActivityEntry[0]));
-            _lastSnapshot = null;
+            foreach (var element in new FrameworkElement[] { _titleText, _toolText, _bodyText, _iconText, _successLabel, _failedLabel, _captureLabel, _reportLabel, _counterRow, _miniPill, _miniStatusPill, _thumbnailHost })
+                BindingOperations.ClearAllBindings(element);
+            DataContext = null;
+            _card.Dispose();
             _thumbnailHost.MouseLeftButtonUp -= _thumbnailUpHandler;
             _thumbnailImage.SizeChanged -= OnThumbnailImageSizeChanged;
             _thumbnailBack.SizeChanged -= OnThumbnailImageSizeChanged;
+            _thumbnailLoadGeneration++;
             _thumbnailStateGeneration++;
             _thumbnailSwapGeneration++;
+            _requestedThumbnailPath = null;
+            _displayedThumbnailPath = null;
+            _thumbnailSwapping = false;
+            UpdateThumbnailInteractivity();
             _thumbnailRow.BeginAnimation(HeightProperty, null);
             _thumbnailHost.BeginAnimation(OpacityProperty, null);
             _thumbnailImageFrame.BeginAnimation(OpacityProperty, null);
@@ -3409,25 +3316,25 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             CancelPidRevealTimer();
             _pidBrush.BeginAnimation(Brush.OpacityProperty, null);
             _brandHideGeneration++;
+            _brandRow.BeginAnimation(HeightProperty, null);
             _brandCell.BeginAnimation(UIElement.OpacityProperty, null);
+            _detailsHeightAnimating = false;
+            _thumbnailHeightAnimating = false;
+            _windowHeightLocked = false;
+            _windowHost.MinHeight = 0;
             SourceInitialized -= _sourceInitializedHandler;
             Closed -= _closedHandler;
 
             BeginAnimation(OpacityProperty, null);
-            _slideTransform.BeginAnimation(TranslateTransform.XProperty, null);
-            _scaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            _scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            _brandSweep.BeginAnimation(TranslateTransform.XProperty, null);
-            _shineSweep.BeginAnimation(TranslateTransform.XProperty, null);
+            _slideTransform.BeginAnimation(TranslateTransform.YProperty, null);
             _successCount.StopAnimation();
             _failedCount.StopAnimation();
             _captureCount.StopAnimation();
             _reportCount.StopAnimation();
+            InvalidateFilterCache();
             _activityClosed = null;
             _activityPointerEntered = null;
             _activityPointerLeft = null;
-            _activityDismissed = null;
-            _openReport = null;
         }
 
         private void HandlePointerLeft(bool notifyHost)
@@ -3436,10 +3343,17 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 _activityPointerLeft?.Invoke(CardId);
             _brandPointerOver = false;
             _brandPointerMoved = false;
-            SetSpotlightVisible(false);
-            HideBrand(immediate: false);
-            HidePid(immediate: false);
-            ScheduleDetailsHide();
+            if (_islandExpanded || _detailsRevealed)
+            {
+                // Keep brand/PID/details synchronized so collapse triggers one single HWND resize.
+                ScheduleDetailsHide();
+            }
+            else
+            {
+                CancelDetailsRevealTimer();
+                HideBrand(immediate: false);
+                HidePid(immediate: false);
+            }
         }
 
         /// <summary>
@@ -3535,6 +3449,9 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
         [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
         private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int index, IntPtr value);
+
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int nIndex);
 
         [DllImport("user32.dll")]
         private static extern bool GetCursorPos(out POINT point);

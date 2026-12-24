@@ -46,6 +46,12 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+      - name: Test public-tree boundaries
+        shell: pwsh
+        run: ./tests/ci/public-tree.Tests.ps1
+      - name: Check public tree
+        shell: pwsh
+        run: ./scripts/check-public-tree.ps1
       - name: Test README contract boundaries
         shell: pwsh
         run: ./tests/ci/readme-contract.Tests.ps1
@@ -60,7 +66,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.404'
       - name: Restore
         run: dotnet restore src/NwdMcp.sln
       - name: Build + test (the test project pulls in the server transitively)
@@ -91,7 +97,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.404'
       - name: Build Navisworks 20${{ matrix.year }} plug-in
         run: dotnet build src/plugin-navis${{ matrix.year }}/Bimwright.Nwd.Plugin.Navis${{ matrix.year }}.csproj -c Release
       - name: No Autodesk binaries in the output
@@ -113,7 +119,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.404'
       - name: WPF toast, Status and Reports windows (net48)
         run: dotnet run --project tests/Bimwright.Nwd.Toast.Tests -c Release
 
@@ -124,7 +130,7 @@ jobs:
     # under Windows PowerShell 5.1 and PowerShell 7.
     name: installer-${{ matrix.shell }}
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -141,17 +147,48 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/InstallerContract.Tests.ps1 -ResultPath artifacts/installer-contract-${{ matrix.shell }}.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Inno Setup 6 is part of the windows-latest image.
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/WindowsSetup.Tests.ps1 -ResultPath artifacts/installer-windows-setup-${{ matrix.shell }}.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: installer-${{ matrix.shell }}
           path: artifacts/installer-*.json
 
+  # Builds the real package, so a packaging error shows before a release, and installs and removes the Windows Setup in a
+  # disposable profile. No Autodesk software is needed: the plug-ins compile against NuGet reference assemblies.
+  client-setup:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: client-setup
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.404'
+      - name: Build the Setup ZIP
+        shell: pwsh
+        run: ./scripts/package-client-setup.ps1 -Config Release
+      - name: Build and verify the Windows Setup from the same stage
+        shell: pwsh
+        run: |
+          ./scripts/package-windows-setup.ps1
+          ./tests/installer/verify-windows-setup.ps1 -Setup (Get-Item build/client-setup/NwdMcp.Setup-*-win-x64.exe).FullName
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nwd-mcp-setup
+          path: |
+            build/client-setup/NwdMcp.Setup-*-win-x64.*
+          retention-days: 14
+
   # The one required check for master: green when every job passed or was skipped for a docs-only PR.
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, docs-contract, server-tests, plugin-builds, toast-wpf, installer]
+    needs: [changes, docs-contract, server-tests, plugin-builds, toast-wpf, installer, client-setup]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -30,7 +30,7 @@
 | 項目 | 詳細 |
 |---|---|
 | ホストアプリ | Autodesk Navisworks Manage 2022-2027（Windows。Freedom と Simulate は非対応） |
-| アーキテクチャ | .NET 8 MCP stdio サーバー + 年別 `net48` インプロセスプラグイン |
+| アーキテクチャ | .NET 10 MCP stdio サーバー + 年別 `net48` インプロセスプラグイン |
 | ローカル通信 | 全バージョン（2022-2027）共通のループバック TCP NDJSON（32 バイトトークン認証） |
 | ツール構成 | 15 ツールセット計 44 ツール（既定で全有効）、C# スクリプトと ToolBaker 対応 |
 | 安全制御 | `--read-only`（読み取り専用 28 ツール）、PID/ドキュメント固定、`HOST_BUSY` 保護 |
@@ -69,7 +69,11 @@ Navisworks Manage 2025 上で全 35 ツールを実機検証済み（116/116 コ
 Check the current version of Navisworks Manage in this PC and install the BIMwright nwd-mcp latest release for me
 ```
 
-### 方法 2：手動インストール（PowerShell Setup ZIP）
+### 方法 2：手動インストール（Windows Setup または PowerShell ZIP）
+
+**Windows Setup（.exe、v2.6.1 以降）：** [GitHub Releases](https://github.com/bimwright/nwd-mcp/releases/latest) から `NwdMcp.Setup-<tag>-win-x64.exe` をダウンロードし、Navisworks Manage を終了してから実行し、Navisworks のバージョンと接続する AI アプリを選択します。管理者権限は不要です。まだコード署名がないため、実行前に Windows が確認を求めた場合は `.sha256` ファイルと照合してください。削除するには **Windows の設定 -> アプリ -> インストールされているアプリ -> nwd-mcp** を開きます。
+
+**PowerShell Setup ZIP：**
 
 1. **最新リリースを取得：** [GitHub Releases](https://github.com/bimwright/nwd-mcp/releases/latest) から `NwdMcp.Setup-<tag>-win-x64.zip` をダウンロードし、任意のフォルダへ展開します。
 2. **インストーラーを実行：** Navisworks Manage を終了し、展開フォルダで PowerShell を開いて `-WhatIf` で確認後にインストールします：
@@ -100,7 +104,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-bundle.ps1 -Year 2025
 AI クライアント (Claude / Antigravity / Codex / Grok Build / Pi / OpenCode / ...)
   |  stdio 経由 MCP
   v
-Bimwright.Nwd.Server (.NET 8 コンソールゲートウェイ)
+Bimwright.Nwd.Server (.NET 10 コンソールゲートウェイ)
   |  ループバック TCP NDJSON (2022-2027) + 32 バイトセッショントークン
   v
 Bimwright.Nwd.Plugin.NavisYY (Navisworks Manage 内 net48 プラグイン)
@@ -109,7 +113,7 @@ Bimwright.Nwd.Plugin.NavisYY (Navisworks Manage 内 net48 プラグイン)
 Autodesk.Navisworks.Api (2022-2027)
 ```
 
-- 2 プロセス構成：`.NET 8` サーバーは Navisworks SDK に依存せず、Navisworks 未導入環境でもビルドおよびテスト可能です。
+- 2 プロセス構成：`.NET 10` サーバーは Navisworks SDK に依存せず、Navisworks 未導入環境でもビルドおよびテスト可能です。
 - 統一ランタイムと通信方式：全 6 バージョンのプラグインが `net48` 対象で、ループバック TCP NDJSON を共通使用します（Named Pipe 分岐なし）。
 - 設計詳細、検出ディスクリプタ、生存確認ルール：[ARCHITECTURE.md](ARCHITECTURE.md)。
 

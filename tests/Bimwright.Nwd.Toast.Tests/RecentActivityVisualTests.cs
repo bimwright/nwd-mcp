@@ -44,16 +44,16 @@ internal static class RecentActivityVisualTests
     }
 
     /// <summary>
-    /// FC-TST-02, FC-TST-03, FC-TST-04: Title "nwd-mcp 2027 · Claude · PID n": the agent follows the latest call,
-    /// the PID is laid out but transparent until a deliberate hover (also with branding off), and the expanded card's
-    /// pause button pauses without opening History or Settings.
+    /// FC-TST-02, FC-TST-03, FC-TST-04: Title "Navisworks 2027 · Claude", plus " · PID n" from a deliberate hover until the pointer leaves (also with
+    /// branding off): the agent follows the latest call, and the expanded card's pause button pauses without
+    /// opening History or Settings.
     /// </summary>
     private static void CheckAgentTitlePidAndPause()
     {
         var cursor = new Point(10, 10);
         var clicks = 0; var pauses = 0; var paused = false; var settingsOpens = 0;
         var window = new McpToastWindow(Snapshot(), null, null, _ => clicks++, null, null,
-            () => cursor, () => true, "nwd-mcp 2027 · Claude", () => paused, value => { pauses++; paused = value; return paused; },
+            () => cursor, () => true, "Navisworks 2027 · Claude", () => paused, value => { pauses++; paused = value; return paused; },
             onOpenSettings: () => settingsOpens++);
         try
         {
@@ -65,21 +65,24 @@ internal static class RecentActivityVisualTests
             var pid = Field<SolidColorBrush>(window, "_pidBrush");
             int processId;
             using (var process = Process.GetCurrentProcess()) processId = process.Id;
-            if (Program.PlainText(title) != "nwd-mcp 2027 · Claude · PID " + processId || pid.Opacity != 0
-                || (string)title.ToolTip != "nwd-mcp 2027 · Claude · PID " + processId)
-                throw new Exception("The title must name the instance and agent, with the PID laid out but hidden: " + Program.PlainText(title));
-            var compactWidth = title.ActualWidth;
+            if (Program.PlainText(title) != "Navisworks 2027 · Claude" || pid.Opacity != 0
+                || (string)title.ToolTip != "Navisworks 2027 · Claude · PID " + processId)
+                throw new Exception("The title must name the app and agent, with the PID in the tooltip only: " + Program.PlainText(title));
+            var compactAt = title.TranslatePoint(new Point(0, 0), window);
 
             Raise(window, Mouse.MouseEnterEvent); // stationary pointer under a new card
             Pump(250);
             if (pid.Opacity != 0)
                 throw new Exception("A stationary pointer revealed the PID.");
+            var mark = Field<ToastStatusMark>(window, "_mark");
+            for (var i = 0; i < 100 && mark.IsPlaying; i++) Pump(20); // a new card rests once its mark is written
             cursor = new Point(24, 10); Raise(window, Mouse.MouseEnterEvent);
             var fade = Sample(() => pid.Opacity, () => pid.Opacity == 1 && !pid.HasAnimatedProperties);
             AssertGradual(fade, 0, 1, "PID reveal");
             window.UpdateLayout();
-            if (Math.Abs(title.ActualWidth - compactWidth) > .1)
-                throw new Exception("Revealing the PID moved the title.");
+            if ((title.TranslatePoint(new Point(0, 0), window) - compactAt).Length > .1
+                || Program.PlainText(title) != "Navisworks 2027 · Claude · PID " + processId)
+                throw new Exception("A deliberate hover must add the PID without moving the title: " + Program.PlainText(title));
 
             var row = Field<Border>(window, "_detailsRow");
             Sample(() => row.Height, () => row.Height > 0 && !row.HasAnimatedProperties);
@@ -143,15 +146,17 @@ internal static class RecentActivityVisualTests
             if (!ReferenceEquals(settingsGlyph.Foreground, ToastPalette.Light.TextSecondary))
                 throw new Exception("Switching back to light theme must re-theme the settings icon.");
 
-            window.SetIdentityTitle("nwd-mcp 2027 · Codex");
-            if (Program.PlainText(title) != "nwd-mcp 2027 · Codex · PID " + processId)
+            window.SetIdentityTitle("Navisworks 2027 · Codex");
+            if (Program.PlainText(title) != "Navisworks 2027 · Codex · PID " + processId)
                 throw new Exception("An update from another agent must rename the title.");
             window.SetIdentityTitle(null);
-            if (Program.PlainText(title) != "nwd-mcp · PID " + processId)
-                throw new Exception("No identity must fall back to the product name.");
+            if (Program.PlainText(title) != "Navisworks · PID " + processId)
+                throw new Exception("No identity must fall back to the app name.");
 
             cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
             Sample(() => pid.Opacity, () => pid.Opacity == 0 && !pid.HasAnimatedProperties);
+            if (Program.PlainText(title) != "Navisworks")
+                throw new Exception("The hidden PID must not take room from the app name: " + Program.PlainText(title));
         }
         finally { window.CloseImmediate(); }
         if (window.HasAnimatedProperties || Field<SolidColorBrush>(window, "_pidBrush").HasAnimatedProperties)
@@ -207,25 +212,33 @@ internal static class RecentActivityVisualTests
             var panel = Field<ToastActivityPanel>(window, "_detailsPanel");
             var width = window.ActualWidth;
             var compactHeight = window.ActualHeight;
+            var sizeChanges = 0;
+            window.SizeChanged += (_, __) => sizeChanges++;
             Raise(window, Mouse.MouseEnterEvent); // card under a stationary cursor
             Pump(250);
             if (row.Visibility != Visibility.Collapsed)
                 throw new Exception("A stationary pointer exposed recent activity.");
 
             cursor = new Point(20, 10); Raise(window, Mouse.MouseEnterEvent);
-            Pump(40);
+            Pump(40, DispatcherPriority.Send);
             cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
             Pump(250);
             if (row.Visibility != Visibility.Collapsed)
                 throw new Exception("A quick pointer pass flashed recent activity.");
 
             cursor = new Point(24, 10); Raise(window, Mouse.MouseEnterEvent);
-            Pump(80);
+            Pump(80, DispatcherPriority.Send);
             if (row.Height != 0)
                 throw new Exception("Recent activity did not wait for the intent delay.");
-            var open = Sample(() => row.Height, () => row.Height > 0 && !row.HasAnimatedProperties);
+            var openHeight = new List<double>();
+            var openOpacity = Sample(() =>
+            {
+                openHeight.Add(row.Height);
+                return panel.Opacity;
+            }, () => row.Height > 0 && !row.HasAnimatedProperties && panel.Opacity >= 0.99 && !panel.HasAnimatedProperties);
             var expanded = row.Height;
-            AssertGradual(open, 0, expanded, "Details opening");
+            AssertGradual(openOpacity, 0, 1, "Details fade-in");
+            AssertGradual(openHeight, 0, expanded, "Details height morph-in");
             window.UpdateLayout();
             if (panel.Entries.Count != 5 || panel.Opacity != 1 || expanded <= 30
                 || window.ActualHeight <= compactHeight + 30 || Math.Abs(window.ActualWidth - width) > .1)
@@ -237,17 +250,25 @@ internal static class RecentActivityVisualTests
                 throw new Exception("Reading the detail panel invoked the card dismiss action.");
 
             cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
-            Pump(40);
+            Pump(40, DispatcherPriority.Send);
             if (Math.Abs(row.Height - expanded) > .1)
                 throw new Exception("Leaving must allow a short boundary-crossing grace period.");
-            var close = Sample(() => row.Height, () => row.Visibility == Visibility.Collapsed);
-            AssertGradual(close, expanded, 0, "Details closing");
+            var closeHeight = new List<double>();
+            var closeOpacity = Sample(() =>
+            {
+                closeHeight.Add(row.Height);
+                return panel.Opacity;
+            }, () => row.Visibility == Visibility.Collapsed && !row.HasAnimatedProperties);
+            AssertGradual(closeOpacity, 1, 0, "Details fade-out");
+            AssertGradual(closeHeight, expanded, 0, "Details height morph-out");
             window.UpdateLayout();
-            if (Math.Abs(window.ActualHeight - compactHeight) > 1 || panel.HasAnimatedProperties)
+            if (Math.Abs(window.ActualHeight - compactHeight) > 1 || panel.HasAnimatedProperties || row.HasAnimatedProperties)
                 throw new Exception("Collapsed details retained height or animation clocks.");
+            if (sizeChanges > 2)
+                throw new Exception($"Expand+collapse must resize the layered HWND at most twice (1 open + 1 close), got {sizeChanges}.");
         }
         finally { window.CloseImmediate(); }
-        Console.WriteLine("PASS: deliberate hover, no quick-pass flash, gradual open/close, fixed width and non-dismissable details");
+        Console.WriteLine("PASS: deliberate hover, no quick-pass flash, smooth height morph inside <=2 HWND resizes, fixed width and non-dismissable details");
     }
 
     private static void CheckLiveUpdatesAndInterruptedLeave()
@@ -269,20 +290,19 @@ internal static class RecentActivityVisualTests
             var entries = panel.Entries;
 
             // Re-enter during the grace period: keep the same preview without animation.
-            cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent); Pump(40);
+            cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent); Pump(40, DispatcherPriority.Send);
             cursor = new Point(22, 10); Raise(window, Mouse.MouseEnterEvent); Pump(160);
             if (row.HasAnimatedProperties || !ReferenceEquals(entries, panel.Entries))
                 throw new Exception("Boundary re-entry restarted or replaced the preview.");
 
-            // Re-enter during the close: reverse from the current height, never snap to zero.
+            // Re-enter during the close fade: reverse smoothly without collapsing or jumping height.
             cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
-            Sample(() => row.Height, () => row.Height > 0 && row.Height < height - 1);
-            var midway = row.Height;
+            Sample(() => panel.Opacity, () => panel.HasAnimatedProperties && panel.Opacity > 0.05 && panel.Opacity < 0.95);
             cursor = new Point(24, 10); Raise(window, Mouse.MouseEnterEvent);
-            if (Math.Abs(row.Height - midway) > 1)
+            if (Math.Abs(row.Height - height) > 1)
                 throw new Exception("Reversing a close jumped the panel height.");
             Pump(350);
-            if (Math.Abs(row.Height - height) > 1 || !ReferenceEquals(entries, panel.Entries))
+            if (Math.Abs(row.Height - height) > 1 || panel.Opacity < 0.99 || !ReferenceEquals(entries, panel.Entries))
                 throw new Exception("Interrupted close did not restore the current preview.");
 
             cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent); Pump(450);
@@ -336,16 +356,16 @@ internal static class RecentActivityVisualTests
                 var row = Field<Border>(window, "_detailsRow");
                 var panel = Field<ToastActivityPanel>(window, "_detailsPanel");
                 var shift = Field<TranslateTransform>(window, "_detailsShift");
-                Sample(() => row.Height, () => row.HasAnimatedProperties && row.Height > 0);
+                Sample(() => panel.Opacity, () => panel.HasAnimatedProperties && row.Height > 0);
                 if (closeWhileHiding)
                 {
-                    Pump(350);
+                    Pump(300);
                     cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
-                    Sample(() => row.Height, () => row.HasAnimatedProperties);
+                    Sample(() => panel.Opacity, () => panel.HasAnimatedProperties);
                 }
                 window.CloseImmediate(); Pump(300);
                 if (row.HasAnimatedProperties || panel.HasAnimatedProperties || shift.HasAnimatedProperties
-                    || Field<ActivitySnapshot>(window, "_lastSnapshot") != null
+                    || Field<ActivitySnapshot>(Field<ToastCardViewModel>(window, "_card"), "_snapshot") != null
                     || Field<DispatcherTimer>(window, "_detailsRevealTimer") != null
                     || Field<DispatcherTimer>(window, "_detailsHideTimer") != null)
                     throw new Exception("Close during a detail animation retained clocks, timers or a snapshot.");
@@ -448,11 +468,11 @@ internal static class RecentActivityVisualTests
             window.CapturePointerBaseline(); window.SetPosition(50, 50); window.Show();
             cursor = new Point(20, 10); Raise(window, Mouse.MouseEnterEvent);
             var stressRow = Field<Border>(window, "_detailsRow");
-            var stressMotion = Sample(() => stressRow.Height, () => stressRow.Height > 0 && !stressRow.HasAnimatedProperties);
-            AssertGradual(stressMotion, 0, stressRow.Height, "Details opening with 5,000 calls");
-            Pump(100);
             var panel = Field<ToastActivityPanel>(window, "_detailsPanel");
-            var row = Field<Border>(window, "_detailsRow");
+            var stressMotion = Sample(() => panel.Opacity, () => stressRow.Height > 0 && panel.Opacity >= 0.99 && !panel.HasAnimatedProperties);
+            AssertGradual(stressMotion, 0, 1, "Details fade-in with 5,000 calls");
+            Pump(100);
+            var row = stressRow;
             var list = Field<ListBox>(panel, "_list");
             var viewer = Field<ScrollViewer>(panel, "_scrollViewer");
             var bar = Field<System.Windows.Controls.Primitives.ScrollBar>(panel, "_verticalBar");
@@ -488,7 +508,7 @@ internal static class RecentActivityVisualTests
                 throw new Exception("Incoming results were not appended while preserving the older-call scroll position.");
             var entries = panel.Entries;
             cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
-            Sample(() => row.Height, () => row.Height > 0 && row.Height < height - 1);
+            Sample(() => panel.Opacity, () => panel.HasAnimatedProperties && panel.Opacity > 0.05 && panel.Opacity < 0.95);
             cursor = new Point(22, 10); Raise(window, Mouse.MouseEnterEvent); Pump(350);
             if (viewer.VerticalOffset != 0 || !ReferenceEquals(entries, panel.Entries))
                 throw new Exception("Close reversal reset the reader to the bottom.");
@@ -598,10 +618,14 @@ internal static class RecentActivityVisualTests
         .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(owner);
     private static void Raise(McpToastWindow window, RoutedEvent kind) => window.RaiseEvent(
         new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = kind });
-    private static void Pump(int milliseconds)
+    /// <summary>
+    /// Pass Send for a wait that must end inside the card's hover delays (120 and 140 ms, Input priority): on a busy
+    /// machine both timers can be overdue at once, and Send is handled first.
+    /// </summary>
+    private static void Pump(int milliseconds, DispatcherPriority priority = DispatcherPriority.Background)
     {
         var frame = new DispatcherFrame();
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+        var timer = new DispatcherTimer(priority) { Interval = TimeSpan.FromMilliseconds(milliseconds) };
         timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
         timer.Start(); Dispatcher.PushFrame(frame);
     }

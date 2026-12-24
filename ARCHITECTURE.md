@@ -12,7 +12,7 @@ The system operates across a clear process boundary:
 AI client (e.g. Claude Code)
   └─ Stdio
       ▼
-.NET 8 MCP Server (Bimwright.Nwd.Server)
+.NET 10 MCP Server (Bimwright.Nwd.Server)
   └─ localhost TCP NDJSON (Local port + token auth)
       ▼
 Autodesk Navisworks Manage (net48 In-Process Plug-In)
@@ -21,7 +21,7 @@ Autodesk Navisworks Manage (net48 In-Process Plug-In)
 Autodesk.Navisworks.Api
 ```
 
-1. **MCP stdio Server (`Bimwright.Nwd.Server`):** A modern, lightweight `.NET 8` console application that AI clients launch over stdin/stdout. It translates MCP tool calls into NDJSON TCP packets, routes them, and performs response-size auditing.
+1. **MCP stdio Server (`Bimwright.Nwd.Server`):** A modern, lightweight `.NET 10` console application that AI clients launch over stdin/stdout. It translates MCP tool calls into NDJSON TCP packets, routes them, and performs response-size auditing.
 2. **Navisworks Plug-in (`net48`):** A single-threaded in-process plug-in (`Bimwright.Nwd.Plugin.NavisYY` where `YY` is `22..27`) running inside Navisworks Manage. It runs a localhost-only TCP listener, marshals socket payloads to the main UI thread via the `NavisworksUiThreadInvoker`, dispatches actions to concrete `INwdCommand` handlers, and returns results.
 
 ---

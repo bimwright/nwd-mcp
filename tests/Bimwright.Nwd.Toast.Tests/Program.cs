@@ -4,16 +4,42 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using Bimwright.Nwd.Shared.Views.Toast;
 
 internal static class Program
 {
+    /// <summary>
+    /// The checks raise their own mouse events and pass in the pointer position. Windows also reports the real pointer
+    /// to a card that opens or moves under it, even when nobody touches the mouse. Without a pressed button that ends
+    /// the drag of a check, and a pointer that rests on the card opens it. Keep the real pointer out, so that a run
+    /// does not depend on where it is.
+    /// </summary>
+    private static void IgnoreRealPointer()
+    {
+        const int wmMouseFirst = 0x0200, wmMouseLast = 0x020E;
+        UIElement.IsHitTestVisibleProperty.OverrideMetadata(typeof(McpToastWindow), new UIPropertyMetadata(false));
+        ComponentDispatcher.ThreadFilterMessage += (ref MSG message, ref bool handled) =>
+            handled |= message.message >= wmMouseFirst && message.message <= wmMouseLast;
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
         try
         {
+            if (args.Length == 0 || (args[0] != "--demo" && args[0] != "--preview")) IgnoreRealPointer();
+            if (args.Length == 1 && args[0] == "--lightweight")
+            {
+                LightweightContractTests.Run();
+                return 0;
+            }
+            if (args.Length == 1 && args[0] == "--delivery")
+            {
+                LiveDeliveryTests.Run();
+                return 0;
+            }
             if (args.Length > 0 && args[0] == "--settings")
             {
                 StatusVisualTests.Run();
@@ -60,6 +86,21 @@ internal static class Program
                 PositionVisualTests.Run();
                 return 0;
             }
+            if (args.Length == 1 && args[0] == "--position-layout")
+            {
+                PositionVisualTests.Run(includeNativeDrag: false);
+                return 0;
+            }
+            if (args.Length == 1 && args[0] == "--ready-card")
+            {
+                ReadyCardChecks.Run();
+                return 0;
+            }
+            if (args.Length == 1 && args[0] == "--update-notice")
+            {
+                UpdateNoticeChecks.Run();
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--manager")
             {
                 CheckSingleActivityCard();
@@ -85,6 +126,7 @@ internal static class Program
             CheckNaNSafePlacement();
             CheckBrandingFollowsPreference();
             CheckIdentityRow();
+            ReadyCardChecks.Run();
             CheckThumbnailRow();
             CheckStationaryPointerFiltering();
             CheckSingleActivityCard();
@@ -96,6 +138,9 @@ internal static class Program
             StatusVisualTests.RunPause();
             StatusVisualTests.RunAppearance();
             ReportsWindowTests.Run();
+            UpdateNoticeChecks.Run();
+            LightweightContractTests.Run();
+            LiveDeliveryTests.Run();
             Console.WriteLine("PASS: single-card activity manager and WPF guards");
             return 0;
         }
@@ -131,11 +176,13 @@ internal static class Program
             var root = (Border)typeof(McpToastWindow)
                 .GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic)
                 .GetValue(bad);
-            var icon = (System.Windows.Shapes.Path)typeof(McpToastWindow)
-                .GetField("_iconPath", BindingFlags.Instance | BindingFlags.NonPublic)
+            var mark = (ToastStatusMark)typeof(McpToastWindow)
+                .GetField("_mark", BindingFlags.Instance | BindingFlags.NonPublic)
                 .GetValue(bad);
+            root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            root.Arrange(new Rect(root.DesiredSize));
             if (!ReferenceEquals(root.Background, McpToastTheme.OpticalRimBrush)
-                || !(icon.Stroke is System.Windows.Media.SolidColorBrush ink) || ink.Color != McpToastTheme.Error.Color)
+                || !ToastVisualTests.ShowsOnly(mark, ToastPalette.Light, ToastEventKind.Error))
                 throw new Exception("A failed result must keep the neutral rim and draw its cross in crimson ink.");
         }
         finally { bad.CloseImmediate(); }
@@ -191,6 +238,8 @@ internal static class Program
 
     private static void CheckCompactLayout()
     {
+        int processId;
+        using (var process = System.Diagnostics.Process.GetCurrentProcess()) processId = process.Id;
         double Measure(string body)
         {
             var snapshot = new ActivitySnapshot(1, false, 2, 1, 1, "List Layers", body, true, true);
@@ -200,13 +249,10 @@ internal static class Program
                 var root = (Border)typeof(McpToastWindow).GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 if (root.CornerRadius != new CornerRadius(McpToastTheme.RestingOuterCornerRadius))
                     throw new Exception("Resting Dynamic Island pill must keep stadium outer corners.");
-                var rootLayers = (Grid)root.Child;
-                var glassBody = (Border)rootLayers.Children[0];
+                var glassBody = (Border)root.Child;
                 if (glassBody.CornerRadius != new CornerRadius(McpToastTheme.RestingInnerCornerRadius))
                     throw new Exception("Inner glass body must nest cleanly inside the outer rim.");
-                var glassLayers = (Grid)glassBody.Child;
-                // Content is the top glass layer (event wash and caustic sit below it).
-                var grid = (Grid)glassLayers.Children[glassLayers.Children.Count - 1];
+                var grid = (Grid)glassBody.Child;
                 if (grid.RowDefinitions.Count != 5 || grid.Children.Count != 5)
                     throw new Exception("Expected the five-row Dynamic Island activity card layout.");
                 var titleBlock = (TextBlock)typeof(McpToastWindow).GetField("_titleText", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
@@ -216,12 +262,12 @@ internal static class Program
                 var miniPill = (Border)typeof(McpToastWindow).GetField("_miniPill", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 var miniStatusPill = (Border)typeof(McpToastWindow).GetField("_miniStatusPill", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 var counterRow = (Viewbox)typeof(McpToastWindow).GetField("_counterRow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
-                if (PlainText(titleBlock) != ExpectedTitle("nwd-mcp"))
-                    throw new Exception("The activity card must name the product and owning process PID in its title: " + PlainText(titleBlock));
+                if (PlainText(titleBlock) != "Navisworks" || (string)titleBlock.ToolTip != "Navisworks · PID " + processId)
+                    throw new Exception("The resting card must name the app, with the owning process PID in the tooltip: " + PlainText(titleBlock));
                 if (toolBlock.Text != "List Layers")
                     throw new Exception("The primary line must name the latest tool.");
-                if (identityRow.Height != 0 || dockExpandRow.Height != 0 || miniPill.Visibility != Visibility.Visible || miniStatusPill.Visibility != Visibility.Collapsed)
-                    throw new Exception("Resting Dynamic Island must stay a 1-row pill with mini count badge until hover.");
+                if (identityRow.Height != 16 || dockExpandRow.Height != 0 || miniPill.Visibility != Visibility.Visible || miniStatusPill.Visibility != Visibility.Collapsed)
+                    throw new Exception("The resting card must show the app line, the tool line and the mini count badge only.");
                 if (miniPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
                     || miniStatusPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
                     || miniPill.CornerRadius.TopLeft > miniPill.Height / 2.0 + 0.01)
@@ -243,9 +289,16 @@ internal static class Program
                     throw new Exception("Brand must align right and stay collapsed in the resting Dynamic Island.");
                 root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 root.Arrange(new Rect(root.DesiredSize));
+                var compactTotalHeight = root.DesiredSize.Height;
+                var visibleCapsuleHeight = compactTotalHeight - root.Margin.Top - root.Margin.Bottom;
+                if (visibleCapsuleHeight > 57)
+                    throw new Exception($"The resting two-line card should stay compact (~55 DIP), got {visibleCapsuleHeight:0.#}.");
 
-                // The unified recessed counter dock has four equal columns (success, failed, capture, report)
-                // across the full island body.
+                // Expand the dock row to verify the unified 4-column counter dock layout (success, failed, capture, report).
+                dockExpandRow.Visibility = Visibility.Visible;
+                dockExpandRow.Height = 41;
+                dockExpandRow.Measure(new Size(300, 41));
+                dockExpandRow.Arrange(new Rect(0, 0, 300, 41));
                 var dock = (Border)counterRow.Child;
                 var dockGrid = (Grid)dock.Child;
                 if (dockGrid.ColumnDefinitions.Count != 4)
@@ -254,12 +307,9 @@ internal static class Program
                 var col1 = dockGrid.ColumnDefinitions[1].ActualWidth;
                 var col2 = dockGrid.ColumnDefinitions[2].ActualWidth;
                 var col3 = dockGrid.ColumnDefinitions[3].ActualWidth;
-                if (Math.Abs(col0 - col1) > 0.5 || Math.Abs(col1 - col2) > 0.5 || Math.Abs(col2 - col3) > 0.5)
+                if (col0 <= 0 || Math.Abs(col0 - col1) > 0.5 || Math.Abs(col1 - col2) > 0.5 || Math.Abs(col2 - col3) > 0.5)
                     throw new Exception($"Counter dock columns must be equal ({col0} / {col1} / {col2} / {col3}).");
-                var visibleCapsuleHeight = root.DesiredSize.Height - root.Margin.Top - root.Margin.Bottom;
-                if (visibleCapsuleHeight > 52)
-                    throw new Exception($"Resting 1-row Dynamic Island capsule should stay compact (~50 DIP), got {visibleCapsuleHeight:0.#}.");
-                return root.DesiredSize.Height;
+                return compactTotalHeight;
             }
             finally { window.CloseImmediate(); }
         }
@@ -273,6 +323,42 @@ internal static class Program
 
     private static void CheckNaNSafePlacement()
     {
+        void VerifyFixedGeometry(string label, ToastBounds owner, ToastBounds work, double expectedTop, double expectedLeft)
+        {
+            var agg = new ActivityAggregator();
+            var mgr = new McpToastManager(Dispatcher.CurrentDispatcher, agg, motionEnabled: () => false,
+                geometry: () => Tuple.Create(owner, work));
+            try
+            {
+                if (!agg.RecordResult("nwd_find_items", "Done", true, null, true))
+                    throw new Exception($"{label}: first activity result did not request a render.");
+                mgr.Render();
+                Pump();
+                var card = Current(mgr);
+                if (card == null)
+                    throw new Exception($"{label}: first activity card was not created.");
+                AssertPosition(card, expectedTop, expectedLeft);
+            }
+            finally { mgr.DismissAllImmediate(); mgr.Dispose(); }
+        }
+
+        // T03a.1: zero-origin work area lands at (72, 16).
+        VerifyFixedGeometry("zero-origin",
+            new ToastBounds(0, 0, 1920, 1080), new ToastBounds(0, 0, 1920, 1040),
+            ToastPlacement.Margin + ToastPlacement.RibbonClearance, ToastPlacement.Margin);
+
+        // T03a.2: left-docked bar (WorkArea.Left = 440), top-docked bar (WorkArea.Top = 96), negative-origin monitor.
+        VerifyFixedGeometry("left-docked-440",
+            new ToastBounds(0, 0, 1920, 1080), new ToastBounds(440, 0, 1480, 1032),
+            ToastPlacement.Margin + ToastPlacement.RibbonClearance, 440);
+        VerifyFixedGeometry("top-docked-96",
+            new ToastBounds(0, 0, 1920, 1080), new ToastBounds(0, 96, 1920, 984),
+            96, ToastPlacement.Margin);
+        VerifyFixedGeometry("negative-monitor",
+            new ToastBounds(-1920, 0, 1920, 1080), new ToastBounds(-1920, 0, 1920, 1040),
+            ToastPlacement.Margin + ToastPlacement.RibbonClearance, -1920 + ToastPlacement.Margin);
+
+        // T03a.3: default manager (no injected geometry) clamps zero-origin fallback to live SystemParameters.WorkArea.
         var aggregator = new ActivityAggregator();
         var manager = new McpToastManager(Dispatcher.CurrentDispatcher, aggregator);
         try
@@ -290,12 +376,13 @@ internal static class Program
             AssertPosition(first, Math.Max(work.Top, ToastPlacement.Margin + ToastPlacement.RibbonClearance),
                 Math.Max(work.Left, ToastPlacement.Margin));
         }
-        finally { manager.DismissAllImmediate(); }
-        Console.WriteLine("PASS: first placement from unset WPF coordinates via manager");
+        finally { manager.DismissAllImmediate(); manager.Dispose(); }
+        Console.WriteLine("PASS: first placement from unset WPF coordinates via manager (zero-origin, docked work areas, negative monitor, live WorkArea)");
     }
 
     private static void CheckBrandingFollowsPreference()
     {
+        const string expectedTitle = "Navisworks";
         var show = false;
         var aggregator = new ActivityAggregator();
         var manager = new McpToastManager(Dispatcher.CurrentDispatcher, aggregator, showBranding: () => show);
@@ -309,13 +396,13 @@ internal static class Program
             if (window == null)
                 throw new Exception("The activity card was not created.");
             var footer = BrandRow(window);
-            if (TitleText(window) != ExpectedTitle("nwd-mcp") || ToolText(window) != "List Layers"
+            if (TitleText(window) != expectedTitle || ToolText(window) != "List Layers"
                 || footer.Visibility != Visibility.Collapsed)
                 throw new Exception("A card opened with branding off must omit the wordmark row.");
             show = true;
             manager.ApplyShowBranding();
             Pump();
-            if (TitleText(window) != ExpectedTitle("nwd-mcp") || ToolText(window) != "List Layers"
+            if (TitleText(window) != expectedTitle || ToolText(window) != "List Layers"
                 || footer.Visibility != Visibility.Collapsed)
                 throw new Exception("Turning branding on keeps the resting Dynamic Island compact until hover.");
         }
@@ -328,16 +415,16 @@ internal static class Program
         var snapshot = new ActivitySnapshot(1, false, 1, 0, 0, "List Layers", "Done", true, false);
 
         var window = new McpToastWindow(snapshot, null, null, null, null, null,
-            instanceIdentity: "nwd-mcp 2024");
+            instanceIdentity: "Navisworks 2027");
         try
         {
-            if (TitleText(window) != ExpectedTitle("nwd-mcp 2024") || ToolText(window) != "List Layers")
-                throw new Exception("The title must carry the supplied instance identity above the tool.");
+            if (TitleText(window) != "Navisworks 2027" || ToolText(window) != "List Layers")
+                throw new Exception("The title must carry the app and year above the tool.");
             window.SetShowBranding(false);
-            if (TitleText(window) != ExpectedTitle("nwd-mcp 2024") || BrandRow(window).Visibility != Visibility.Collapsed)
+            if (TitleText(window) != "Navisworks 2027" || BrandRow(window).Visibility != Visibility.Collapsed)
                 throw new Exception("Turning branding off must keep the title and collapse the wordmark row.");
             window.SetShowBranding(true);
-            if (TitleText(window) != ExpectedTitle("nwd-mcp 2024") || BrandRow(window).Visibility != Visibility.Collapsed)
+            if (TitleText(window) != "Navisworks 2027" || BrandRow(window).Visibility != Visibility.Collapsed)
                 throw new Exception("Turning branding on keeps the resting Dynamic Island collapsed until hover.");
         }
         finally { window.CloseImmediate(); }
@@ -345,8 +432,8 @@ internal static class Program
         var plain = new McpToastWindow(snapshot, null, null, null, null, null);
         try
         {
-            if (TitleText(plain) != ExpectedTitle("nwd-mcp"))
-                throw new Exception("A card without identity must fall back to the product name.");
+            if (TitleText(plain) != "Navisworks")
+                throw new Exception("A card without instance metadata must still name the app.");
         }
         finally { plain.CloseImmediate(); }
         Console.WriteLine("PASS: title names the instance independently of branding");
@@ -367,6 +454,7 @@ internal static class Program
             var image = (Image)typeof(McpToastWindow)
                 .GetField("_thumbnailImage", BindingFlags.Instance | BindingFlags.NonPublic)
                 .GetValue(window);
+            WaitUntil(() => host.Visibility == Visibility.Visible && image.Source != null, 1500);
             if (host.Visibility != Visibility.Visible || image.Source == null)
                 throw new Exception("A capture result must render its thumbnail in the card.");
 
@@ -375,10 +463,11 @@ internal static class Program
             if (host.Visibility != Visibility.Collapsed || image.Source != null)
                 throw new Exception("The thumbnail must clear when the latest result has no image.");
 
-            // An unsafe path never renders.
+            // An unsafe path never renders (validated asynchronously off UI thread).
             window.Update(new ActivitySnapshot(1, false, 3, 0, 1, "Capture View", "Saved", true, false,
                 imagePath: @"C:\Windows\System32\cmd.exe.png"));
-            if (host.Visibility != Visibility.Collapsed)
+            Pump();
+            if (host.Visibility != Visibility.Collapsed || image.Source != null)
                 throw new Exception("An out-of-allowlist path must not render a thumbnail.");
         }
         finally { window.CloseImmediate(); }
@@ -411,13 +500,6 @@ internal static class Program
     {
         var title = (TextBlock)typeof(McpToastWindow).GetField("_titleText", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
         return PlainText(title);
-    }
-
-    /// <summary>The full card title: identity, then the PID laid out (transparent until hover).</summary>
-    internal static string ExpectedTitle(string identity)
-    {
-        using (var process = System.Diagnostics.Process.GetCurrentProcess())
-            return identity + " \u00B7 PID " + process.Id;
     }
 
     /// <summary>Text of a TextBlock built from Runs (TextBlock.Text stays empty then).</summary>
@@ -690,6 +772,19 @@ internal static class Program
         return (McpToastWindow)typeof(McpToastManager)
             .GetField("_window", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             .GetValue(manager);
+    }
+
+    private static void WaitUntil(Func<bool> condition, int maxMilliseconds)
+    {
+        var start = Environment.TickCount;
+        while (!condition() && unchecked(Environment.TickCount - start) < maxMilliseconds)
+        {
+            var frame = new DispatcherFrame();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+            timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+            timer.Start();
+            Dispatcher.PushFrame(frame);
+        }
     }
 
     private static void Pump()

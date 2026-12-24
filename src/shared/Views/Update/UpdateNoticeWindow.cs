@@ -3,11 +3,8 @@ using System;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Threading;
 using Bimwright.Nwd.Shared.Update;
 using Bimwright.Nwd.Shared.Views.Toast;
 
@@ -31,23 +28,16 @@ namespace Bimwright.Nwd.Shared.Views.Update
             _prompt = UpdateNoticeText.BuildAgentPrompt(info);
 
             Title = BrandAssets.ProductName + " update available";
-            Width = 480;
-            SizeToContent = SizeToContent.Height;
+            SizeToContent = SizeToContent.WidthAndHeight;
             ResizeMode = ResizeMode.NoResize;
             WindowStyle = WindowStyle.ToolWindow;
             ShowInTaskbar = false;
             ShowActivated = false;
             WindowStartupLocation = WindowStartupLocation.Manual;
             FontFamily = McpToastTheme.UiFont;
-            FontSize = 13;
+            FontSize = 12;
             UseLayoutRounding = true;
             SnapsToDevicePixels = true;
-
-            var scrollResources = ToastScrollBarStyles.Create();
-            Resources.MergedDictionaries.Add(scrollResources);
-            var thinScrollBarStyle = scrollResources["ToastThinScrollBar"] as Style;
-            if (thinScrollBarStyle != null)
-                Resources[typeof(ScrollBar)] = thinScrollBarStyle;
 
             var bg = McpToastTheme.Background;
             var fg = McpToastTheme.Text;
@@ -62,9 +52,9 @@ namespace Bimwright.Nwd.Shared.Views.Update
             Background = bg;
             Foreground = fg;
 
-            var root = new StackPanel { Margin = new Thickness(16, 14, 16, 12) };
+            var root = new StackPanel { Margin = new Thickness(14, 12, 14, 12) };
 
-            // Header: version pill on the left, subtle release-page link on the right.
+            // Header: version pill on the left; what is new is read on the release page.
             var header = new Grid { Margin = new Thickness(0, 0, 0, 8) };
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -87,7 +77,7 @@ namespace Bimwright.Nwd.Shared.Views.Update
             Grid.SetColumn(versionPill, 0);
             header.Children.Add(versionPill);
 
-            var openLink = CreateLinkButton("Open release page ↗", primary, FontWeights.SemiBold);
+            var openLink = CreateLinkButton("What's new ↗", primary, FontWeights.SemiBold);
             openLink.Click += (_, __) => OpenUrl(_info.ReleaseUrl);
             Grid.SetColumn(openLink, 1);
             header.Children.Add(openLink);
@@ -97,80 +87,39 @@ namespace Bimwright.Nwd.Shared.Views.Update
             {
                 Text = "A new version of " + BrandAssets.ProductName + " is available (" + info.LatestVersion + "). Copy the prompt below and paste it to your AI agent to update.",
                 TextWrapping = TextWrapping.Wrap,
-                FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, 0, 0, 10),
+                Margin = new Thickness(0, 0, 0, 8),
             });
 
-            if (!string.IsNullOrWhiteSpace(info.ReleaseNotes))
-            {
-                root.Children.Add(new TextBlock
-                {
-                    Text = "What's new",
-                    Foreground = secondary,
-                    FontSize = 12,
-                    FontWeight = FontWeights.SemiBold,
-                    Margin = new Thickness(0, 0, 0, 4),
-                });
-                var notesBox = new TextBox
-                {
-                    Text = info.ReleaseNotes,
-                    IsReadOnly = true,
-                    TextWrapping = TextWrapping.Wrap,
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    MaxHeight = 160,
-                    BorderThickness = new Thickness(0),
-                    Background = Brushes.Transparent,
-                    Foreground = fg,
-                    FontSize = 12,
-                    Padding = new Thickness(10, 8, 10, 8),
-                };
-                AttachSmoothScrollBarFade(notesBox);
-                root.Children.Add(new Border
-                {
-                    Background = surface,
-                    BorderBrush = border,
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(6),
-                    Margin = new Thickness(0, 0, 0, 10),
-                    Child = notesBox,
-                });
-            }
-
-            var promptExpanded = string.IsNullOrWhiteSpace(info.ReleaseNotes);
-            var promptTextBox = new TextBox
-            {
-                Text = _prompt,
-                IsReadOnly = true,
-                TextWrapping = TextWrapping.Wrap,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                MaxHeight = 130,
-                BorderThickness = new Thickness(0),
-                Background = Brushes.Transparent,
-                Foreground = fg,
-                FontFamily = new FontFamily("Consolas"),
-                FontSize = 11,
-                Padding = new Thickness(8, 6, 8, 6),
-            };
-            AttachSmoothScrollBarFade(promptTextBox);
             var promptBox = new Border
             {
                 Background = surface,
                 BorderBrush = border,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
-                Margin = new Thickness(0, 4, 0, 12),
-                Visibility = promptExpanded ? Visibility.Visible : Visibility.Collapsed,
-                Child = promptTextBox,
+                Margin = new Thickness(0, 4, 0, 10),
+                Visibility = Visibility.Collapsed, // folded until the user wants to read it
+                Child = new TextBox
+                {
+                    Text = _prompt,
+                    IsReadOnly = true,
+                    TextWrapping = TextWrapping.Wrap,
+                    BorderThickness = new Thickness(0),
+                    Background = Brushes.Transparent,
+                    Foreground = fg,
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 11,
+                    Padding = new Thickness(8, 6, 8, 6),
+                },
             };
-            var promptToggle = CreateLinkButton((promptExpanded ? "▾ " : "▸ ") + "Preview agent update prompt", secondary, FontWeights.Normal);
+            var promptToggle = CreateLinkButton("▸ Preview agent update prompt", secondary, FontWeights.Normal);
             promptToggle.HorizontalAlignment = HorizontalAlignment.Left;
-            promptToggle.Margin = new Thickness(0, 0, 0, promptExpanded ? 0 : 8);
+            promptToggle.Margin = new Thickness(0, 0, 0, 8);
             promptToggle.Click += (_, __) =>
             {
-                promptExpanded = !promptExpanded;
-                promptToggle.Content = (promptExpanded ? "▾ " : "▸ ") + "Preview agent update prompt";
-                promptToggle.Margin = new Thickness(0, 0, 0, promptExpanded ? 0 : 8);
-                promptBox.Visibility = promptExpanded ? Visibility.Visible : Visibility.Collapsed;
+                var expand = promptBox.Visibility != Visibility.Visible;
+                promptToggle.Content = (expand ? "▾ " : "▸ ") + "Preview agent update prompt";
+                promptToggle.Margin = new Thickness(0, 0, 0, expand ? 0 : 8);
+                promptBox.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
             };
             root.Children.Add(promptToggle);
             root.Children.Add(promptBox);
@@ -188,6 +137,7 @@ namespace Bimwright.Nwd.Shared.Views.Update
 
             var skip = CreateLinkButton("Skip this version", secondary, FontWeights.Normal);
             skip.HorizontalAlignment = HorizontalAlignment.Left;
+            skip.Margin = new Thickness(0, 0, 14, 0);
             skip.Click += (_, __) => { UpdateChecker.SkipVersion(_info.LatestVersion, _statePath); Close(); };
             Grid.SetColumn(skip, 0);
             footer.Children.Add(skip);
@@ -212,8 +162,12 @@ namespace Bimwright.Nwd.Shared.Views.Update
             root.Children.Add(footerDivider);
             Content = root;
 
+            // Never narrower than the button row needs.
+            footer.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            root.Width = Math.Max(336, footer.DesiredSize.Width);
+
             Loaded += (_, __) => PlaceBottomRight();
-            SizeChanged += (_, __) => ClampInsideWorkArea();
+            SizeChanged += (_, e) => KeepBottomRight(e);
         }
 
         private static SolidColorBrush FrozenBrush(byte r, byte g, byte b)
@@ -282,47 +236,6 @@ namespace Bimwright.Nwd.Shared.Views.Update
             };
         }
 
-        private static void AttachSmoothScrollBarFade(TextBox textBox)
-        {
-            var idleTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
-
-            ScrollBar FindVerticalScrollBar()
-            {
-                textBox.ApplyTemplate();
-                var sv = textBox.Template?.FindName("PART_ContentHost", textBox) as ScrollViewer;
-                sv?.ApplyTemplate();
-                return sv?.Template?.FindName("PART_VerticalScrollBar", sv) as ScrollBar;
-            }
-
-            void AnimateOpacity(double to, int durationMs)
-            {
-                var sb = FindVerticalScrollBar();
-                if (sb == null) return;
-                sb.BeginAnimation(OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(durationMs))
-                {
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-                });
-            }
-
-            void Wake()
-            {
-                idleTimer.Stop();
-                AnimateOpacity(0.92, 140);
-                idleTimer.Start();
-            }
-
-            idleTimer.Tick += (_, __) =>
-            {
-                idleTimer.Stop();
-                if (!textBox.IsMouseOver)
-                    AnimateOpacity(0.22, 320);
-            };
-
-            textBox.MouseEnter += (_, __) => { idleTimer.Stop(); AnimateOpacity(0.92, 140); };
-            textBox.MouseLeave += (_, __) => { idleTimer.Stop(); AnimateOpacity(0.22, 320); };
-            textBox.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, __) => Wake()));
-        }
-
         private void CopyPrompt()
         {
             try
@@ -344,16 +257,12 @@ namespace Bimwright.Nwd.Shared.Views.Update
             catch { }
         }
 
-        private void ClampInsideWorkArea()
+        /// <summary>The prompt changes the height: the corner the window sits in stays where it is.</summary>
+        private void KeepBottomRight(SizeChangedEventArgs e)
         {
             if (!IsLoaded) return;
-            try
-            {
-                var area = SystemParameters.WorkArea;
-                if (Top + ActualHeight > area.Bottom - 16)
-                    Top = Math.Max(area.Top + 16, area.Bottom - ActualHeight - 16);
-            }
-            catch { }
+            Left += e.PreviousSize.Width - e.NewSize.Width;
+            Top += e.PreviousSize.Height - e.NewSize.Height;
         }
 
         private static void OpenUrl(string url)

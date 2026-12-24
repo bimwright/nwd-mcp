@@ -17,7 +17,7 @@ public sealed class UpdateCheckTests : IDisposable
     }
 
     [Fact]
-    public void ParseLatestRelease_extracts_tag_url_and_formatted_notes()
+    public void ParseLatestRelease_returns_only_the_tag_and_the_release_page()
     {
         var json = """
         {
@@ -30,14 +30,7 @@ public sealed class UpdateCheckTests : IDisposable
         """;
 
         var parsed = UpdateChecker.ParseLatestRelease(json);
-        Assert.NotNull(parsed);
-        Assert.Equal("v2.6.0", parsed!.Item1);
-        Assert.Equal("https://github.com/bimwright/nwd-mcp/releases/tag/v2.6.0", parsed.Item2);
-        Assert.Contains("Highlights", parsed.Item3);
-        Assert.Contains("• Faster search using nwd_find_items (PR #42)", parsed.Item3);
-        Assert.DoesNotContain("Distribution", parsed.Item3);
-        Assert.DoesNotContain("**", parsed.Item3);
-        Assert.DoesNotContain("`", parsed.Item3);
+        Assert.Equal(Tuple.Create("v2.6.0", "https://github.com/bimwright/nwd-mcp/releases/tag/v2.6.0"), parsed);
     }
 
     [Fact]
@@ -49,7 +42,7 @@ public sealed class UpdateCheckTests : IDisposable
     }
 
     [Fact]
-    public async Task CheckAsync_respects_startup_and_interactive_intervals_and_caches_notes()
+    public async Task CheckAsync_respects_startup_and_interactive_intervals_and_caches_the_release()
     {
         var calls = 0;
         var t0 = new DateTime(2026, 11, 26, 10, 0, 0, DateTimeKind.Utc);
@@ -64,17 +57,48 @@ public sealed class UpdateCheckTests : IDisposable
         Assert.Equal(1, calls);
         Assert.Equal("v2.5.2", first!.CurrentVersion);
         Assert.Equal("v2.6.0", first.LatestVersion);
-        Assert.Equal("• New clash filter", first.ReleaseNotes);
+        Assert.DoesNotContain("New clash filter", File.ReadAllText(StatePath)); // release notes are not kept
 
-        // 20 minutes later: within both 24h and 30m cooldowns -> no extra fetch, cached notes preserved
+        // 20 minutes later: within both 24h and 30m cooldowns -> no extra fetch, cached release preserved
         var second = await UpdateChecker.CheckAsync("2.5.2", StatePath, Fetch, t0.AddMinutes(20), UpdateChecker.InteractiveCheckInterval);
         Assert.Equal(1, calls);
-        Assert.Equal("• New clash filter", second?.ReleaseNotes);
+        Assert.Equal("v2.6.0", second?.LatestVersion);
+        Assert.Equal("https://github.com/bimwright/nwd-mcp/releases/tag/v2.6.0", second?.ReleaseUrl);
 
         // 35 minutes later with interactive 30m interval -> fetches again
         var third = await UpdateChecker.CheckAsync("2.5.2", StatePath, Fetch, t0.AddMinutes(35), UpdateChecker.InteractiveCheckInterval);
         Assert.Equal(2, calls);
         Assert.Equal("v2.6.0", third?.LatestVersion);
+    }
+
+    [Fact]
+    public async Task State_file_of_an_older_version_with_release_notes_still_reads()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(StatePath, """
+        {
+          "lastCheckedUtc": "2026-11-26T10:00:00Z",
+          "latestTag": "v2.6.0",
+          "latestUrl": "https://github.com/bimwright/nwd-mcp/releases/tag/v2.6.0",
+          "latestNotes": "Highlights\n• New clash filter",
+          "skippedVersion": "v2.6.0"
+        }
+        """);
+
+        var info = await UpdateChecker.CheckAsync("2.5.2", StatePath,
+            _ => throw new InvalidOperationException("The saved check is recent, so nothing may be requested."),
+            new DateTime(2026, 11, 26, 11, 0, 0, DateTimeKind.Utc));
+
+        Assert.NotNull(info);
+        Assert.Equal("v2.6.0", info!.LatestVersion);
+        Assert.Equal("https://github.com/bimwright/nwd-mcp/releases/tag/v2.6.0", info.ReleaseUrl);
+        Assert.True(info.IsSkipped);
+
+        UpdateChecker.SkipVersion("v2.6.1", StatePath);
+        var saved = UpdateCheckState.Load(StatePath);
+        Assert.Equal("v2.6.0", saved.LatestTag);
+        Assert.Equal("v2.6.1", saved.SkippedVersion);
+        Assert.DoesNotContain("latestNotes", File.ReadAllText(StatePath));
     }
 
     [Fact]
@@ -90,18 +114,24 @@ public sealed class UpdateCheckTests : IDisposable
         Assert.True(info!.IsSkipped);
     }
 
-    [Fact]
-    public void BuildAgentPrompt_never_doubles_v_prefix()
+    [Theory]
+    [InlineData("v2.6.0")]
+    [InlineData("2.6.0")]
+    public void BuildAgentPrompt_is_four_lines_and_never_doubles_v_prefix(string latest)
     {
         var prompt = UpdateNoticeText.BuildAgentPrompt(new UpdateInfo
         {
             CurrentVersion = "v2.5.2",
-            LatestVersion = "v2.6.0",
+            LatestVersion = latest,
             ReleaseUrl = "https://github.com/bimwright/nwd-mcp/releases/tag/v2.6.0",
         });
 
-        Assert.Contains("NwdMcp.Setup-v2.6.0-win-x64.zip", prompt);
-        Assert.DoesNotContain("vv2.6.0", prompt);
-        Assert.Contains("nwd_health_check", prompt);
+        Assert.Equal(new[]
+        {
+            "Please help me update nwd-mcp (the Navisworks MCP server and plug-in by bimwright).",
+            "Installed version: v2.5.2",
+            "Latest version: v2.6.0",
+            "Release page: https://github.com/bimwright/nwd-mcp/releases/tag/v2.6.0",
+        }, prompt.Replace("\r\n", "\n").Split('\n'));
     }
 }

@@ -30,7 +30,7 @@
 | 项目 | 说明 |
 |---|---|
 | 宿主应用 | Autodesk Navisworks Manage 2022-2027（Windows；不支持 Freedom 与 Simulate） |
-| 架构 | .NET 8 MCP stdio 服务端 + 按年份编译的 `net48` 进程内插件 |
+| 架构 | .NET 10 MCP stdio 服务端 + 按年份编译的 `net48` 进程内插件 |
 | 本地传输 | 全年份（2022-2027）统一采用回环 TCP NDJSON，32 字节令牌认证 |
 | 工具集 | 15 个工具组共 44 个类型化工具（默认全部启用），附带 C# 脚本与 ToolBaker |
 | 安全控制 | `--read-only` 模式（28 个只读工具）、PID/文档绑定、`HOST_BUSY` 保护 |
@@ -69,7 +69,11 @@
 Check the current version of Navisworks Manage in this PC and install the BIMwright nwd-mcp latest release for me
 ```
 
-### 方式 2：手动安装（PowerShell Setup ZIP）
+### 方式 2：手动安装（Windows 安装程序或 PowerShell ZIP）
+
+**Windows 安装程序（.exe，自 v2.6.1 起）：** 从 [GitHub Releases](https://github.com/bimwright/nwd-mcp/releases/latest) 下载 `NwdMcp.Setup-<tag>-win-x64.exe`，关闭 Navisworks Manage 后运行，然后选择 Navisworks 版本和要连接的 AI 应用。无需管理员权限。该文件尚未进行代码签名，如果 Windows 在运行前提示确认，请先与 `.sha256` 文件核对。如需卸载，请打开 **Windows 设置 -> 应用 -> 安装的应用 -> nwd-mcp**。
+
+**PowerShell Setup ZIP：**
 
 1. **下载最新版本：** 打开 [GitHub Releases](https://github.com/bimwright/nwd-mcp/releases/latest)，下载 `NwdMcp.Setup-<tag>-win-x64.zip` 并解压到任意文件夹。
 2. **运行安装脚本：** 关闭 Navisworks Manage，在解压目录打开 PowerShell，先用 `-WhatIf` 预览再执行安装：
@@ -100,7 +104,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-bundle.ps1 -Year 2025
 AI 客户端 (Claude / Antigravity / Codex / Grok Build / Pi / OpenCode / ...)
   |  stdio MCP 协议
   v
-Bimwright.Nwd.Server (.NET 8 控制台网关)
+Bimwright.Nwd.Server (.NET 10 控制台网关)
   |  回环 TCP NDJSON (2022-2027) + 32 字节会话令牌
   v
 Bimwright.Nwd.Plugin.NavisYY (Navisworks Manage 进程内 net48 插件)
@@ -109,7 +113,7 @@ Bimwright.Nwd.Plugin.NavisYY (Navisworks Manage 进程内 net48 插件)
 Autodesk.Navisworks.Api (2022-2027)
 ```
 
-- 双本地进程设计：`.NET 8` 服务端不依赖 Navisworks SDK，可在未安装 Navisworks 的机器上独立构建与测试。
+- 双本地进程设计：`.NET 10` 服务端不依赖 Navisworks SDK，可在未安装 Navisworks 的机器上独立构建与测试。
 - 统一运行时与传输：全部 6 个年份插件均面向 `net48` 并统一使用回环 TCP NDJSON（不拆分 Named Pipe）。
 - 完整架构、会话发现描述符与存活校验规则：[ARCHITECTURE.md](ARCHITECTURE.md)。
 

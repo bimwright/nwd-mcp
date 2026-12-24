@@ -9,7 +9,42 @@
 - Navisworks 2026 and 2027 use `Assignee` objects and 2027 dropped `DocumentClashTests.Tests`; the plug-in reads tests through `TestsData.Value.TestsRoot` in every year and handles the assignee change per year.
 - Catalog counts: default / `--toolsets all` **44** tools, `--read-only` **28** tools, `--disable-send-code` **41** tools (were 40 / 26 / 37).
 
-## v2.6.0 - 2026-12-15
+### Other changes
+
+- `install.ps1 -Years` and the Windows Setup now change only the Navisworks versions you choose, as in rvt-mcp. Until now every version that already had nwd-mcp was updated as well. A version you leave out keeps its plug-in and is reported as `unchanged`, with the warning `MANAGED_YEAR_KEPT` when it does not match the new server. Without `-Years`, all of them are updated as before.
+- Move the server to .NET 10 LTS. The Setup ZIP and the Windows Setup include the runtime, so nothing changes for them; the framework-dependent NuGet tool `Bimwright.Nwd.Server` now needs .NET 10. The plug-ins stay on .NET Framework 4.8.
+- Update `ModelContextProtocol` and its Skills and Tasks extensions from 2.4.1 to 2.5.0, which no longer supports .NET 8.
+- Make the activity toast lighter on Navisworks' UI thread, as in rvt-mcp v2.6.1. Settings, notification text and tools do not change.
+  - The card is drawn without blur, drop-shadow effects or opacity masks. The shadow is now two plain layers in a 12 DIP margin (was 24), the colour wave around the card is now a ripple on its status icon, and the highlight that followed the pointer is gone.
+  - Expanding and then collapsing the card resizes its window at most twice, instead of on every animation frame.
+  - Results that arrive in a burst are painted at most once every 60 ms, and the last one always shows. The first result after a pause, status cards, and turning toasts on or off are painted without that wait, unless a repaint is already waiting; then they show with it. History still records every call.
+  - A new result is added to the open timeline without rebuilding the rows already there, and image previews are read and decoded off the UI thread.
+  - Motion is off in a Remote Desktop session.
+- Finish the look of the activity toast, as in rvt-mcp.
+  - The card always names the app and the agent (`Navisworks 2025 · Claude`), above the tool name. Until now a resting card showed `nwd-mcp 2025` for about a second and then only the tool, so toasts from several Autodesk apps were easy to mix up. The tool name now shows at once. The History window is still titled `nwd-mcp 2025`.
+  - The rounded top stays when the card opens under the pointer. All four corners used to become smaller; now only the two on the far side do.
+  - The card opens downward unless the full card, with a capture, does not fit below it and there is more space above. The place of the card decides, not the corner set in Status, and it is checked again after each drag. A card that opens upward is the mirror image: the header stays under the pointer, and the card no longer flashes too high when it closes.
+  - The mark on the card has the colour of the latest result: a green tick for a success, blue for a capture, violet for an agent report and a red cross for anything that failed. It is drawn stroke by stroke; results that come fast show the finished mark at once.
+  - A thin streak of light runs once around the card in the last 10 seconds before it closes. A new result takes it away, and it is hidden while the pointer is on the card.
+  - The first card slides in from above and out the same way, or from below when it opens upward. It used to slide in from the side.
+  - The light, the slide and the drawing of the mark are off when Windows animations are off or over Remote Desktop.
+- Show **nwd-mcp is ready** as a toast in the first Navisworks session of each day, on the computer's own clock. It names the Navisworks year and closes after 20 seconds. It does not appear when toasts are off or paused.
+- Make the update window in Navisworks much smaller. It no longer lists the release notes: **What's new** opens the release page. The prompt for your AI agent is now four lines: what to update, the installed and latest version, and the release page. The window keeps its bottom right corner when you open the prompt.
+- Fix the activity toast opening and closing late under the pointer when the computer is busy. The short hover delay waited until Navisworks' UI thread was idle, which could take seconds; it now runs on time.
+- Fix a toast that could appear after the add-in had shut down its toast, when a call finished at that moment.
+- Fix the score in a ToolBaker issue draft (`nwd_create_bake_issue_draft`) following the Windows regional format: `4.5` came out as `4,5` on a computer set to Vietnamese, Russian or another format with a decimal comma. It now always uses a dot.
+
+## v2.6.1 - 2026-12-19
+
+Installer fixes and a Windows Setup. The tools are the same as in v2.6.0. If Navisworks did not load the plug-in after an install from a downloaded ZIP, run the v2.6.1 installer over it.
+
+- Add a Windows Setup: `NwdMcp.Setup-v<version>-win-x64.exe` with a `.sha256`, next to the Setup ZIP. The wizard shows the Navisworks versions and AI apps it finds, connects only the apps you tick, and changes nothing before **Install**. nwd-mcp then appears in Windows **Installed apps**, where it can be removed without the downloaded file; your settings and history are kept unless you choose to delete them. It runs the same `install.ps1` and `uninstall-all.ps1` as the ZIP. The file is not code-signed yet.
+- `uninstall-all.ps1` also removes the Windows Setup's `setup\` folder and Installed apps entry once everything else is gone (an incomplete removal keeps both, so it can be repeated from there), and `install.ps1` keeps the version shown there up to date. `-Inspect` now gives the reason when a detected client cannot be configured (for example `codex CLI not on PATH`).
+- Fix `uninstall-all.ps1 -Purge` stopping at the first file that is in use: it now deletes the rest of the data folder where it can, and the result lists what is left in `data.remaining` instead of an empty list.
+- Find the Claude Desktop config where version 19 keeps it on Windows: `%LOCALAPPDATA%\Claude-Data\<package>\`. The installer still read the file that the app left behind, so it could report an old `nwd-mcp` entry that no longer counts, and miss or not remove the real one.
+- Fix the plug-in keeping the "downloaded from the internet" mark when the Setup ZIP was downloaded in a browser and extracted with File Explorer. Navisworks could then refuse to load it (`0x80131515`). The installer already cleared the mark from the server and now clears it from the plug-in too. To repair an existing install, run the installer again.
+
+## v2.6.0 - 2026-12-17
 
 MCP SDK 2.4.1, the family installer contract (BW-INSTALL-001), and the security hardening, argument validation, Roslyn reference caching and public docs standardization prepared as v2.5.3. v2.5.3 was not published; its changes ship here.
 
@@ -63,7 +98,7 @@ Brings the Navisworks toast to the rvt-mcp glass card. Update the server and plu
 - The card is optical glass that rests as one row and expands on a deliberate hover. Its dock counts Success, Failed, Capture and Report; a click on a counter filters the recent results. Agent reports appear as rows, and a click on a report row opens the Reports window at that report. The expanded footer has **Pause for today** on the left and a gear on the right that opens Status and keeps the card open.
 - When a new activity card opens, the resting 1-row capsule briefly shows the host identity (`nwd-mcp <year>`, without agent or PID) and rolls it upward into the latest tool name (skipped on status cards and reduced motion, cancelled immediately on hover or drag); the left status orb reflects the latest call's outcome (`✓` emerald vs `✕` crimson) while the red failed counter keeps the card's total failure count.
 - **Behavior change:** a card that holds an agent report keeps the normal idle time; the extra 30 s hold is gone. A click on the card no longer opens History; use History in Status.
-- Appearance: `toastTheme` is `light` (default) or `dark`; a legacy `auto` or any other value reads as light. The same setting themes the toast and the Reports window, and both follow a change at once. `toastOpacity` sets the glass opacity, 70-100 % in 2 % steps (default 80 %). Status has an Appearance choice and a Glass opacity slider that previews while it moves and saves when released. A failed save shows an error and keeps the file unchanged.
+- Appearance: `toastTheme` is `light` (default) or `dark`; a legacy `auto` or any other value reads as light. The same setting themes the toast and the Reports window, and both follow a change at once. `toastOpacity` sets the glass opacity, 50-100 % in 2 % steps (default 80 %). Status has an Appearance choice and a Glass opacity slider that previews while it moves and saves when released. A failed save shows an error and keeps the file unchanged.
 - New read-only **Reports** window over the reports the server saves in `%LOCALAPPDATA%\Bimwright\nwd-mcp\reports`: list by day, Open document or All documents filter, detail with the Markdown body and the recorded writes, Copy text, and Delete with a confirm step. It has no item or 3D links. Open it from **Reports** in Status or from a report row. Its size, place, view mode and text size are saved as `reportsWindow`. `nwd_report_task_result` now saves the report before it shows the card and sends its `report_id` to the plug-in; an older plug-in ignores it.
 - The Reports window does less work on a large report folder. A reload reads only reports that are new or changed since the last load. A report file over 8 MiB is skipped. A hidden window no longer reloads on every new report; it reloads once when shown again. A reload no longer waits forever when Navisworks shuts down during it.
 - **Behavior change:** dragging is on by default (`toastDragEnabled` is `true` unless the file sets `false`). A drag that loses the mouse capture or misses the mouse-up keeps the new place. While dragging, the card is not replaced, parked or resized, does not animate and stops its hover timers; a bottom-anchored card no longer jumps when its rows collapse.
@@ -76,6 +111,12 @@ Brings the Navisworks toast to the rvt-mcp glass card. Update the server and plu
 ### Report sharing
 
 - The Reports window can **Share** a report as a `.bwreport` file (sender, optional note) and **Import** such files, by button or drag and drop: up to 20 files at a time, 2 MiB each. Shared files keep only the agent-written body (omitting the adapter-appended `Recorded writes` section and raw `calls[]`), derive normalized document match names without local directories/tokens, set `source` and `changes` to `null` and `links` to `[]`, and mask structured credentials (`SecretMasker.MaskStructured`) in summary, body, sender and note. A file from another bimwright product, a newer format, or one that fails the report limits is refused and changes nothing. Imported reports live under `reports\imported\` (at most 200), show `Shared` / `From` chips and the plain-text sender note, match the active model by normalized filename for the **Open document** filter, and are never read by `nwd_get_report_history` or deleted by server `Prune()`. Navisworks reports do not carry element deep links in v1, so no rebind skill is added. See [docs/host-ui.md](docs/host-ui.md).
+
+### History: Activities tab
+
+- Redesign the History **Activities** tab ([#37](https://github.com/bimwright/nwd-mcp/pull/37)), as in rvt-mcp: commands are grouped into bursts, and each call shows WHAT (the tool's full description), INPUT (highlighted C# for `nwd_send_code`, typed parameters, baked-tool view), RUN (status, duration, estimated tokens, input and output sizes) and OUTPUT (highlighted JSON, a Table view for row arrays and the local spill receipt). It replaces the previous toast History window.
+- A call that times out is now recorded as `TIMEOUT` in History and in the call log.
+- History opens only spill files inside the local spill folder (no UNC, relative, out-of-root or reparse paths).
 
 ### Argument validation, queries, scripting, and UI
 

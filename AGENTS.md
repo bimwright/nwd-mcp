@@ -7,12 +7,12 @@ This file is machine-readable install instructions for AI coding agents. A user 
 
 **What you can do:**
 
-- Install the client setup ZIP from the latest GitHub Release (`NwdMcp.Setup-*-win-x64.zip`).
+- Install the client setup ZIP from the latest GitHub Release (`NwdMcp.Setup-*-win-x64.zip`). The `.exe` beside it is the same package with a wizard for people; as an agent, use the ZIP, because it reports a JSON plan and result. The ZIP also updates or removes an installation made with the `.exe`.
 - Deploy the bundled add-in to `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Nwd.bundle\` and the server to `%LOCALAPPDATA%\Bimwright\nwd-mcp\server\current\nwd-mcp.exe`.
 - Point the MCP client(s) the user asks for at that executable, with `install.ps1 -Client <names>` or the client's own method. Without `-Client` the installer changes no client config.
 - Verify `tools/list` and `nwd_health_check` after the client restarts. A failed install or upgrade rolls the bundle and server back together; do not use uninstall as an upgrade rollback.
 
-**Current status — 2026-12-15:** the latest published release is **v2.6.0** (v2.5.3 was not published). Use `/repos/bimwright/nwd-mcp/releases/latest`. The ZIP ships plug-ins for Manage **2022–2027**; only 2025 and 2027 have been run live, the other years are build-verified against their Autodesk API.
+**Current status — 2026-12-19:** the latest published release is **v2.6.1** (v2.5.3 was not published). Use `/repos/bimwright/nwd-mcp/releases/latest`. The ZIP ships plug-ins for Manage **2022–2027**; only 2025 and 2027 have been run live, the other years are build-verified against their Autodesk API.
 
 **What you cannot do:**
 

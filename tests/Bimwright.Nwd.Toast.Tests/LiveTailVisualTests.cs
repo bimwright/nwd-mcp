@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -122,10 +123,18 @@ internal static class LiveTailVisualTests
         {
             window.CapturePointerBaseline(); window.Show(); window.PlayEnterAnimation();
             var compactHeight = window.ActualHeight;
-            cursor = new Point(20, 10); Enter(window); Pump(245); // incoming while the first row is still opening
+            var panel = Children<ToastActivityPanel>(window).Single();
+            // The clipped details row is the panel's nearest Border ancestor (the pause button shares the row).
+            DependencyObject ancestor = VisualTreeHelper.GetParent(panel);
+            while (!(ancestor is Border)) ancestor = VisualTreeHelper.GetParent(ancestor);
+            var row = (Border)ancestor;
+            cursor = new Point(20, 10); Enter(window);
+            WaitForFrame(() => row.Height > 0 && panel.HasAnimatedProperties, "first row opening");
             var list = Children<ListBox>(window).Single(); var viewer = Children<ScrollViewer>(list).Single();
-            for (var i = 0; i < 1000; i++) activity.RecordResult("Burst " + i, "Done", true, false, true);
-            window.Update(activity.TakeRender().Card); Pump(400);
+            for (var i = 0; i < 1000; i++) activity.RecordResult("Burst " + i, "Done", true, null, true);
+            window.Update(activity.TakeRender().Card);
+            WaitForFrame(() => row.Height > 0 && !panel.HasAnimatedProperties && panel.Opacity >= 0.99, "burst opening settled");
+            window.UpdateLayout();
             ExpectRows(list, viewer, "Burst 997", "Burst 998", "Burst 999");
             var fullHeight = window.ActualHeight;
             if (list.Items.Count != 1001 || viewer.ViewportHeight != 126
@@ -134,23 +143,57 @@ internal static class LiveTailVisualTests
             viewer.ScrollToVerticalOffset(220.5); Pump(40);
             var olderOffset = viewer.VerticalOffset;
             var olderRows = VisibleRows(list, viewer);
-            cursor = new Point(90, 90); Leave(window); Pump(165); // within the 220 ms collapse, after leave grace
-            activity.RecordResult("During close", "Done", false, false, true);
+            cursor = new Point(90, 90); Leave(window);
+            // Observe an actual in-flight close fade. A fixed sleep may overshoot it on a busy dispatcher.
+            WaitForFrame(() => panel.HasAnimatedProperties && panel.Opacity > 0.05 && panel.Opacity < 0.95,
+                "interrupted collapse");
+            var interruptedHeight = window.ActualHeight;
+            var interruptedCount = list.Items.Count;
+            activity.RecordResult("During close", "Done", false, null, true);
             window.Update(activity.TakeRender().Card);
-            cursor = new Point(22, 10); Enter(window); Pump(400);
+            cursor = new Point(22, 10); Enter(window);
+            WaitForFrame(() => row.Height > 0 && !panel.HasAnimatedProperties && panel.Opacity >= 0.99, "reversal settled");
+            window.UpdateLayout();
             if (list.Items.Count != 1002 || Math.Abs(viewer.VerticalOffset - olderOffset) > .1
                 || !VisibleRows(list, viewer).SequenceEqual(olderRows) || Math.Abs(window.ActualHeight - fullHeight) > .1)
-                throw new Exception("Incoming result plus interrupted collapse moved an older-call reader.");
-            cursor = new Point(90, 90); Leave(window); Pump(500);
-            activity.RecordResult("While collapsed", "Done", true, false, true);
+                throw new Exception("Incoming result plus interrupted collapse: count=" + list.Items.Count
+                    + ", offset=" + viewer.VerticalOffset + " expected=" + olderOffset
+                    + ", rows=[" + string.Join(", ", VisibleRows(list, viewer)) + "] expected=[" + string.Join(", ", olderRows)
+                    + "], height=" + window.ActualHeight + " expected=" + fullHeight
+                    + ", interrupted height=" + interruptedHeight + " compact=" + compactHeight + ", count=" + interruptedCount);
+            cursor = new Point(90, 90); Leave(window);
+            WaitForFrame(() => row.Visibility == Visibility.Collapsed && !panel.HasAnimatedProperties, "fully collapsed");
+            activity.RecordResult("While collapsed", "Done", true, null, true);
             window.Update(activity.TakeRender().Card); Pump(100);
             if (list.Items.Count != 0 || Math.Abs(window.ActualHeight - compactHeight) > .1)
                 throw new Exception("A collapsed toast retained detail rows or auto-expanded on an incoming result.");
-            cursor = new Point(24, 10); Enter(window); Pump(600);
+            cursor = new Point(24, 10); Enter(window);
+            WaitForFrame(() => row.Height > 0 && !panel.HasAnimatedProperties && panel.Opacity >= 0.99, "next hover settled");
+            window.UpdateLayout();
             ExpectRows(list, viewer, "Burst 999", "During close", "While collapsed");
         }
         finally { window.CloseImmediate(); }
         Console.WriteLine("PASS: live burst retargets opening; incoming during interrupted collapse preserves reading; closed cards stay compact and reopen at latest");
+    }
+
+    private static void WaitForFrame(Func<bool> condition, string phase)
+    {
+        var frame = new DispatcherFrame();
+        var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        var clock = Stopwatch.StartNew();
+        var reached = false;
+        EventHandler render = (_, __) =>
+        {
+            if (!condition()) return;
+            reached = true;
+            frame.Continue = false;
+        };
+        timeout.Tick += (_, __) => frame.Continue = false;
+        CompositionTarget.Rendering += render;
+        timeout.Start();
+        try { Dispatcher.PushFrame(frame); }
+        finally { timeout.Stop(); CompositionTarget.Rendering -= render; }
+        if (!reached) throw new Exception("Did not observe " + phase + " within " + clock.ElapsedMilliseconds + " ms.");
     }
 
     private static void ExpectRows(ListBox list, ScrollViewer viewer, params string[] expected)

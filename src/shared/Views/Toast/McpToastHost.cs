@@ -32,6 +32,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         public event Action<bool> PositionSaved;
         public ToastPositionOptions PositionOptions => _positionOptions;
         private volatile string _instanceIdentity;
+        private volatile string _historyIdentity;
         private volatile string _agentName;
         private volatile Func<bool> _isPaused;
         private volatile Func<bool, bool> _setPaused;
@@ -75,7 +76,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             {
                 if (_history == null)
                 {
-                    _history = new HistoryWindow(SessionLog, _instanceIdentity);
+                    _history = new HistoryWindow(SessionLog, _historyIdentity);
                     if (_ownerHandle != IntPtr.Zero)
                     {
                         try { new System.Windows.Interop.WindowInteropHelper(_history).Owner = _ownerHandle; }
@@ -111,7 +112,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             PostToManager(manager => manager.ApplyShowBranding());
         }
 
-        /// <summary>Frosted glass background opacity percentage (70-100, step 2; default 80).</summary>
+        /// <summary>Frosted glass background opacity percentage (50-100, step 2; default 80).</summary>
         public int GlassOpacity => _glassOpacity;
 
         public void SetGlassOpacity(int opacityPercent)
@@ -184,11 +185,13 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         }
 
         /// <summary>
-        /// Card title naming this instance, such as "nwd-mcp 2024". Read when each card is created.
+        /// Card title naming this instance, such as "Navisworks 2024", read when each card is created, and the gateway
+        /// name in the title of the History window, such as "nwd-mcp 2024".
         /// </summary>
-        public void SetInstanceIdentity(string identity)
+        public void SetInstanceIdentity(string identity, string historyIdentity)
         {
             _instanceIdentity = string.IsNullOrWhiteSpace(identity) ? null : identity;
+            _historyIdentity = historyIdentity;
         }
 
         /// <summary>
@@ -200,13 +203,13 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _agentName = string.IsNullOrWhiteSpace(agent) ? null : agent;
         }
 
-        /// <summary>"nwd-mcp 2025 · Claude"; null leaves the card's own product-name fallback.</summary>
+        /// <summary>"Navisworks 2025 · Claude"; null leaves the card's own app-name fallback.</summary>
         private string IdentityTitle()
         {
             var identity = _instanceIdentity;
             var agent = _agentName;
             if (agent == null) return identity;
-            return (identity ?? BrandAssets.ProductName) + " \u00B7 " + agent;
+            return (identity ?? BrandAssets.HostName) + " \u00B7 " + agent;
         }
 
         /// <summary>The expanded card's Pause / Resume. Without handlers the card has no pause button.</summary>
@@ -300,7 +303,11 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                     }
 
                     if (startupError != null)
+                    {
+                        _manager?.Dispose();
+                        _manager = null;
                         return;
+                    }
 
                     try
                     {
@@ -308,6 +315,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                     }
                     finally
                     {
+                        _manager?.Dispose();
                         if (_toastApplication != null)
                         {
                             try { _toastApplication.Shutdown(); }
@@ -414,6 +422,10 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 _shutdownRequested = true;
             }
 
+            // No manager can be created past the flag. Release its process-wide display subscription even when the
+            // dispatcher is already shutting down; Dispose is safe from any thread and may run twice.
+            _manager?.Dispose();
+
             if (!_usesDedicatedThread)
                 return;
 
@@ -460,8 +472,11 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             if (dispatcher == null || manager == null || dispatcher.HasShutdownStarted)
                 return;
 
-            dispatcher.BeginInvoke(new Action(() =>
+            dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
+                // Navisworks' dispatcher outlives this host, so work queued before Shutdown still runs after it.
+                if (_shutdownRequested)
+                    return;
                 try
                 {
                     action(manager);

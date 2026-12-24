@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using Bimwright.Nwd.Server;
 using Bimwright.Nwd.Server.Bake;
@@ -317,6 +318,36 @@ public sealed class BakeLifecycleTests : IDisposable
         Assert.DoesNotContain("dXNlcjpwYXNz", combined, StringComparison.Ordinal);
         Assert.DoesNotContain("eyJhbGciOi", combined, StringComparison.Ordinal);
         Assert.DoesNotContain("sk-live1234567890", combined, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("vi-VN")]
+    [InlineData("ru-RU")]
+    [InlineData("es-ES")]
+    [InlineData("fr-FR")]
+    [InlineData("ar-SA")]
+    public void CreateBakeIssueDraft_writes_the_score_with_a_dot_in_any_culture(string culture)
+    {
+        using (var db = new BakeDb(BakePaths.Db(Config)))
+        {
+            db.Migrate();
+            db.UpsertSuggestion(new BakeSuggestionRecord
+            {
+                Id = "sug-score-01", ClusterKey = "cluster-score", Source = "preset", Title = "Score", Description = "test", Score = 4.5,
+                State = BakeSuggestionStates.Open, PayloadJson = "{\"tool\":\"find_items_by_name\"}"
+            });
+        }
+
+        var saved = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo(culture);
+            var response = JObject.Parse(new ToolBakerTools(Config).CreateBakeIssueDraft("sug-score-01"));
+            var line = response["issue"]!.Value<string>("body")!.Split('\n').Single(x => x.StartsWith("- score:", StringComparison.Ordinal));
+            Assert.Equal("- score: `4.5`", line);
+        }
+        finally { CultureInfo.CurrentCulture = saved; }
     }
 
     public void Dispose()

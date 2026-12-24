@@ -25,6 +25,11 @@ internal static class BrandAssets
     public const string WordmarkRight = "wright";
     public const string Wordmark = "BIMwright";
     public const string ProductTag = "bimwright nwd-mcp";
-    /// <summary>Gateway name in the toast title, followed by the Navisworks year.</summary>
+    /// <summary>Gateway name in the titles of the History and update windows.</summary>
     public const string ProductName = "nwd-mcp";
+    /// <summary>
+    /// App name in the toast title, followed by the Navisworks year. Several hosts can show toasts at once, so the card
+    /// names the app, not the gateway.
+    /// </summary>
+    public const string HostName = "Navisworks";
 }
