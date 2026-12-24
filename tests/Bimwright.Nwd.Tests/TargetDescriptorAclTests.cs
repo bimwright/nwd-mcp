@@ -76,12 +76,13 @@ public sealed class TargetDescriptorAclTests : IDisposable
         Assert.True(TargetDescriptorWriter.Write(_dir, Descriptor(pid, "tok-retry", "v1.nwd")));
 
         using var locked = new ManualResetEventSlim();
-        var blocker = Task.Run(() =>
+        // Its own thread: on a busy build machine the thread pool can take seconds to start a task.
+        var blocker = Task.Factory.StartNew(() =>
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             locked.Set();
             Thread.Sleep(120);
-        });
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         Assert.True(locked.Wait(2000));
         var written = TargetDescriptorWriter.Write(_dir, Descriptor(pid, "tok-retry", "v2.nwd"), requireOwnership: true);
