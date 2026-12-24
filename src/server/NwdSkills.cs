@@ -70,7 +70,7 @@ internal static class NwdSkills
     private static readonly string[] DocumentWriteTools =
     {
         "nwd_open_file", "nwd_import_model", "nwd_save_viewpoint", "nwd_hide_items", "nwd_unhide_all",
-        "nwd_run_baked_tool", "nwd_send_code",
+        "nwd_run_clash_test", "nwd_update_clash_results", "nwd_run_baked_tool", "nwd_send_code",
     };
 
     internal static readonly IReadOnlyList<Definition> All = new[]
@@ -85,9 +85,9 @@ internal static class NwdSkills
                 "nwd_get_item_properties", "nwd_batch_get_properties"),
             FindAndInspectSteps),
         new Definition("nwd-review",
-            "Coordination review in Navisworks: move through saved viewpoints, select the items under review, isolate them where this gateway allows, and summarize findings per view.",
+            "Coordination review in Navisworks: read clash test results, move through saved viewpoints, select the items under review, isolate them where this gateway allows, and summarize findings per view.",
             t => t.Any("nwd_list_viewpoints", "nwd_goto_viewpoint", "nwd_get_current_selection", "nwd_select_items_by_search",
-                "nwd_hide_items"),
+                "nwd_hide_items", "nwd_list_clash_tests", "nwd_get_clash_results"),
             ReviewSteps),
         new Definition("nwd-change",
             "Change the open Navisworks document safely: confirm the file, survey, agree the smallest change, make it, read it back and report.",
@@ -129,6 +129,10 @@ internal static class NwdSkills
 
     private static IEnumerable<string?> ReviewSteps(RegisteredTools t)
     {
+        yield return t.Step("For a clash review, list the tests with nwd_list_clash_tests; status old means the model or the test changed since the last run.",
+            "nwd_list_clash_tests");
+        yield return t.Step("Page through one test with nwd_get_clash_results(testId, statuses, maxItems, offset) and count distinct item pairs: one pair can give several results.",
+            "nwd_get_clash_results");
         yield return t.Step("List saved viewpoints and folders with nwd_list_viewpoints.", "nwd_list_viewpoints");
         yield return t.Step("Read the active camera with nwd_get_current_viewpoint so you can say where the review started.", "nwd_get_current_viewpoint");
         yield return t.Step("Go to each viewpoint under review with nwd_goto_viewpoint(viewpointId); it moves the camera only.", "nwd_goto_viewpoint");
@@ -156,13 +160,15 @@ internal static class NwdSkills
                 ("nwd_hide_items", "nwd_hide_items for visibility"),
                 ("nwd_unhide_all", "nwd_unhide_all to show everything"),
                 ("nwd_save_viewpoint", "nwd_save_viewpoint for viewpoints"),
+                ("nwd_update_clash_results", "nwd_update_clash_results for clash status, assignee and comments"),
+                ("nwd_run_clash_test", "nwd_run_clash_test to run a clash test again"),
                 ("nwd_import_model", "nwd_import_model to append or merge a model"),
                 ("nwd_open_file", "nwd_open_file to open another file"),
                 ("nwd_run_baked_tool", "nwd_run_baked_tool for a baked workflow")) is { } tools)
             yield return "Make the change with the dedicated tool: " + tools + ".";
         yield return t.Step("Before nwd_run_baked_tool, read what the tool does in nwd_list_baked_tools.", "nwd_run_baked_tool", "nwd_list_baked_tools");
         yield return t.Step("Use nwd_send_code only when no tool covers the change.", "nwd_send_code");
-        if (t.Either("nwd_get_document_info", "nwd_batch_get_properties", "nwd_list_viewpoints") is { } readBack)
+        if (t.Either("nwd_get_document_info", "nwd_batch_get_properties", "nwd_list_viewpoints", "nwd_get_clash_results") is { } readBack)
             yield return "Read the result back with " + readBack + " and compare it with the proposal.";
         yield return t.Step("Finish with nwd_report_task_result: the outcome, a one-line summary, and a body that lists what changed and what to check.",
             "nwd_report_task_result");
