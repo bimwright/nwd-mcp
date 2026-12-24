@@ -81,7 +81,7 @@ Both tools change transient UI selection state rather than the saved model, so t
 | Tool | Read-only | Purpose |
 |---|---:|---|
 | `nwd_list_clash_tests` | Yes | List Clash Detective tests, including those in folders: id, name, folder, type, status, tolerance (document units), `last_run`, `result_count` and counts per result status |
-| `nwd_get_clash_results` | Yes | List the results of one test (`testId`: id or name), groups flattened: status, distance and center (document units), `item1_id`/`item2_id`, assignee, description, comment count; `statuses` filter, `maxItems` 1-1000 (default 100) and `offset` paging |
+| `nwd_get_clash_results` | Yes | List the results of one test (`testId`: id or name), groups flattened: status, distance and center (document units), the two objects `item1`/`item2` (id, name, type, Revit `element_id`, layer or level, and the file or Revit link they are in), assignee, description, comment count; `statuses` filter, `maxItems` 1-1000 (default 100) and `offset` paging |
 
 ## 9. Clash Write Toolset (2 tools, default-on, 0 read-only)
 

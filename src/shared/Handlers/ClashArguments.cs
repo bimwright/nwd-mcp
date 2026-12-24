@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace Bimwright.Nwd.Shared.Handlers;
@@ -60,5 +61,25 @@ public static class ClashArguments
             if (CanonicalStatus(s) is null)
                 return "statuses must contain only: " + string.Join(", ", ResultStatuses) + ".";
         return null;
+    }
+}
+
+/// <summary>Reads what a clash result says about an item from Navisworks text. No Navisworks API, so it has unit tests.</summary>
+public static class ClashItemText
+{
+    /// <summary>The Revit element id in a property value ("Int32:41036587" or "41036587"), or null.</summary>
+    public static long? ElementId(string? value)
+    {
+        if (value is null) return null;
+        return long.TryParse(value.Substring(value.IndexOf(':') + 1).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+            ? id : null;
+    }
+
+    /// <summary>The file of a Revit link node, named "file.rvt : instance : location name".</summary>
+    public static string? LinkFile(string? linkName)
+    {
+        if (string.IsNullOrWhiteSpace(linkName)) return null;
+        var end = linkName!.IndexOf(" : ", StringComparison.Ordinal);
+        return end < 0 ? linkName : linkName.Substring(0, end);
     }
 }

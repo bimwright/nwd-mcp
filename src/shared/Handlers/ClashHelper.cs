@@ -114,6 +114,33 @@ internal static class ClashHelper
         data.TestsEditResultComments(result, comments);
     }
 
+    /// <summary>
+    /// The object a clash item belongs to (the pipe, not its solid): id, name, type, Revit element id, layer (the level in
+    /// a Revit model) and file. An element id is only unique in its own file, so an element of a Revit link names the link.
+    /// </summary>
+    public static JObject? Item(ModelItem? item, ModelItemIdMap ids)
+    {
+        if (item is null) return null;
+        var obj = item.FindFirstObjectAncestor() ?? item;
+        var link = obj.Ancestors.FirstOrDefault(a => a.ClassName == "LcRevitLink");
+        return new JObject
+        {
+            ["id"] = ids.IdOf(obj),
+            ["name"] = obj.DisplayName,
+            ["type"] = obj.ClassDisplayName,
+            ["element_id"] = ClashItemText.ElementId(Property(obj, "LcRevitData_Element", "LcRevitPropertyElementId")),
+            ["layer"] = Property(obj, "LcOaNode", "LcOaNodeLayer"),
+            ["file"] = ClashItemText.LinkFile(link?.DisplayName) ?? Property(obj, "LcOaNode", "LcOaNodeSourceFile")
+        };
+    }
+
+    // Internal names, so the answer is the same in every Navisworks language.
+    private static string? Property(ModelItem item, string category, string property)
+    {
+        var value = item.PropertyCategories.FindPropertyByName(category, property)?.Value;
+        return value is null ? null : value.IsDisplayString ? value.ToDisplayString() : value.ToString();
+    }
+
     public static JObject? Point(Point3D? p)
         => p is null ? null : new JObject { ["x"] = p.X, ["y"] = p.Y, ["z"] = p.Z };
 

@@ -75,6 +75,26 @@ public sealed class ClashToolTests
         => Assert.Equal($"comment is longer than {ClashArguments.MaxTextLength} characters.",
             ClashArguments.ValidateUpdate("T", new[] { "Clash1" }, null, null, new string('x', ClashArguments.MaxTextLength + 1)));
 
+    // The two forms Navisworks gives a property value in: "Int32:41036587" and plain text.
+    [Theory]
+    [InlineData("Int32:41036587", 41036587L)]
+    [InlineData("Int64:5000000001", 5000000001L)]
+    [InlineData(" 1801481 ", 1801481L)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    [InlineData("None:", null)]
+    [InlineData("4,103", null)]
+    public void ElementIdIsReadFromThePropertyText(string? text, long? expected)
+        => Assert.Equal(expected, ClashItemText.ElementId(text));
+
+    [Theory]
+    [InlineData("STR-Tower (1).rvt : 18 : location Shared site", "STR-Tower (1).rvt")]
+    [InlineData("STR-Tower.rvt", "STR-Tower.rvt")]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void LinkFileIsTheFirstPartOfTheLinkName(string? name, string? expected)
+        => Assert.Equal(expected, ClashItemText.LinkFile(name));
+
     // Navisworks matches old results by their description on the next run: an edited one comes back as a new clash
     // and the old one, with its approval, turns resolved. Checked in Navisworks 2025.
     [Fact]
