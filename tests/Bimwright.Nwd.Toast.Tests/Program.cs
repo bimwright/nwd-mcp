@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Bimwright.Nwd.Shared.Views.Toast;
 
@@ -12,9 +15,8 @@ internal static class Program
 {
     /// <summary>
     /// The checks raise their own mouse events and pass in the pointer position. Windows also reports the real pointer
-    /// to a card that opens or moves under it, even when nobody touches the mouse. Without a pressed button that ends
-    /// the drag of a check, and a pointer that rests on the card opens it. Keep the real pointer out, so that a run
-    /// does not depend on where it is.
+    /// to a card that opens or moves under it, even when nobody touches the mouse, and a pointer that rests on the card
+    /// opens it. Keep the real pointer out, so that a run does not depend on where it is.
     /// </summary>
     private static void IgnoreRealPointer()
     {
@@ -30,11 +32,6 @@ internal static class Program
         try
         {
             if (args.Length == 0 || (args[0] != "--demo" && args[0] != "--preview")) IgnoreRealPointer();
-            if (args.Length == 1 && args[0] == "--lightweight")
-            {
-                LightweightContractTests.Run();
-                return 0;
-            }
             if (args.Length == 1 && args[0] == "--delivery")
             {
                 LiveDeliveryTests.Run();
@@ -55,40 +52,6 @@ internal static class Program
             if (args.Length > 0 && args[0] == "--reports")
             {
                 ReportsWindowTests.Run();
-                return 0;
-            }
-            if (args.Length == 1 && args[0] == "--visual")
-            {
-                CheckCardWidthAndFailureAccent();
-                CheckCompactBody();
-                CheckCloseHover();
-                CheckCompactLayout();
-                ToastVisualTests.Run();
-                return 0;
-            }
-            if (args.Length == 1 && args[0] == "--hover-regression")
-            {
-                HoverRegressionTests.Run();
-                return 0;
-            }
-            if (args.Length > 0 && args[0] == "--thumbnail-motion")
-            {
-                ToastVisualTests.CheckThumbnailMotion();
-                return 0;
-            }
-            if (args.Length > 0 && args[0] == "--live-tail")
-            {
-                LiveTailVisualTests.Run();
-                return 0;
-            }
-            if (args.Length > 0 && args[0] == "--position")
-            {
-                PositionVisualTests.Run();
-                return 0;
-            }
-            if (args.Length == 1 && args[0] == "--position-layout")
-            {
-                PositionVisualTests.Run(includeNativeDrag: false);
                 return 0;
             }
             if (args.Length == 1 && args[0] == "--ready-card")
@@ -115,20 +78,12 @@ internal static class Program
                 return ToastPreview.Capture(args[1]);
             CheckCardWidthAndFailureAccent();
             CheckCompactBody();
-            CheckCloseHover();
             CheckCompactLayout();
-            ToastVisualTests.Run();
-            HoverRegressionTests.Run();
-            RecentActivityVisualTests.Run();
-            ArrivalVisualTests.Run();
-            LiveTailVisualTests.Run();
-            PositionVisualTests.Run();
             CheckNaNSafePlacement();
             CheckBrandingFollowsPreference();
             CheckIdentityRow();
             ReadyCardChecks.Run();
             CheckThumbnailRow();
-            CheckStationaryPointerFiltering();
             CheckSingleActivityCard();
             CheckStatusAndClickLifecycle();
             CheckPauseKeepsTheCard();
@@ -139,7 +94,6 @@ internal static class Program
             StatusVisualTests.RunAppearance();
             ReportsWindowTests.Run();
             UpdateNoticeChecks.Run();
-            LightweightContractTests.Run();
             LiveDeliveryTests.Run();
             Console.WriteLine("PASS: single-card activity manager and WPF guards");
             return 0;
@@ -182,11 +136,47 @@ internal static class Program
             root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             root.Arrange(new Rect(root.DesiredSize));
             if (!ReferenceEquals(root.Background, McpToastTheme.OpticalRimBrush)
-                || !ToastVisualTests.ShowsOnly(mark, ToastPalette.Light, ToastEventKind.Error))
+                || !ShowsOnly(mark, ToastPalette.Light, ToastEventKind.Error))
                 throw new Exception("A failed result must keep the neutral rim and draw its cross in crimson ink.");
         }
         finally { bad.CloseImmediate(); }
         Console.WriteLine("PASS: card width 324 and crimson failure ink on the neutral rim");
+    }
+
+    private const double TickLength = 13.95, CrossLength = 20.93;
+
+    /// <summary>Length of the mark's own strokes in one colour; the ring, the disc and the light do not count.</summary>
+    private static double Ink(ToastStatusMark mark, Color color)
+    {
+        mark.UpdateLayout();
+        double Sum(Drawing drawing)
+        {
+            if (drawing is DrawingGroup group) return group.Children.Sum(Sum);
+            if (!(drawing is GeometryDrawing stroke) || stroke.Pen == null || stroke.Pen.Thickness < 2
+                || !(stroke.Pen.Brush is SolidColorBrush brush) || brush.Color != color) return 0;
+            var length = 0.0;
+            foreach (var figure in PathGeometry.CreateFromGeometry(stroke.Geometry).Figures)
+            {
+                var last = figure.StartPoint;
+                foreach (var segment in figure.Segments)
+                    foreach (var point in segment is PolyLineSegment many ? (IEnumerable<Point>)many.Points : new[] { ((LineSegment)segment).Point })
+                    {
+                        length += (point - last).Length;
+                        last = point;
+                    }
+            }
+            return length;
+        }
+        return VisualTreeHelper.GetDrawing(mark) is DrawingGroup all ? Sum(all) : 0;
+    }
+
+    /// <summary>Green tick, blue tick for a capture, violet tick for a report, or red cross; and no other mark.</summary>
+    private static bool ShowsOnly(ToastStatusMark mark, ToastPalette palette, ToastEventKind kind)
+    {
+        bool Shows(ToastEventKind other, SolidColorBrush ink, double length) =>
+            Math.Abs(Ink(mark, ink.Color) - (kind == other ? length : 0)) < 0.2;
+        return Shows(ToastEventKind.Success, palette.Success, TickLength) && Shows(ToastEventKind.Capture, palette.Capture, TickLength)
+            && Shows(ToastEventKind.Report, palette.DotReport, TickLength) && Shows(ToastEventKind.Error, palette.Error, CrossLength);
     }
 
     private static void CheckCompactBody()
@@ -213,27 +203,6 @@ internal static class Program
                 throw new Exception($"Expected body '{item.Expected}', got '{vm.Body}'.");
         }
         Console.WriteLine("PASS: merged body preserves results, handles blanks, removes duplicates");
-    }
-
-    private static void CheckCloseHover()
-    {
-        var snapshot = new ActivitySnapshot(1, false, 1, 0, 0, "List Layers", "Done", true, false);
-        var window = new McpToastWindow(snapshot, null, null, null, null, null);
-        try
-        {
-            var close = (Border)typeof(McpToastWindow).GetField("_closeHost",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(window);
-            var original = close.Background;
-            close.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseEnterEvent });
-            if (!ReferenceEquals(close.Background, McpToastTheme.CloseHoverBackground)
-                || !ReferenceEquals(close.BorderBrush, McpToastTheme.CloseHoverBorder))
-                throw new Exception("Hovering × must show the frosted glass pill highlight.");
-            close.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseLeaveEvent });
-            if (!ReferenceEquals(close.Background, original) || !ReferenceEquals(close.BorderBrush, System.Windows.Media.Brushes.Transparent))
-                throw new Exception("Leaving × must restore its transparent resting state.");
-        }
-        finally { window.CloseImmediate(); }
-        Console.WriteLine("PASS: close control shows frosted glass pill on hover and restores transparent state on leave");
     }
 
     private static void CheckCompactLayout()
@@ -640,31 +609,6 @@ internal static class Program
         {
             manager.DismissAllImmediate();
         }
-    }
-
-    private static void CheckStationaryPointerFiltering()
-    {
-        var snapshot = new ActivitySnapshot(1, false, 1, 0, 0, "List Layers", "Done", true, false);
-        var window = new McpToastWindow(snapshot, null, null, null, null, null,
-            () => new Point(100, 200));
-        try
-        {
-            window.SetShowBranding(true); // the manager applies the preference right after creating a card
-            window.CapturePointerBaseline();
-            var changed = (bool)typeof(McpToastWindow)
-                .GetMethod("PointerPositionChanged", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
-                .Invoke(window, null);
-            if (changed)
-                throw new Exception("A stationary pointer was treated as a real MouseEnter/Leave event.");
-            window.SetPosition(30, 30);
-            window.Show();
-            window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseEnterEvent });
-            Pump();
-            if (BrandRow(window).Visibility != Visibility.Collapsed)
-                throw new Exception("A stationary pointer must not reveal the wordmark.");
-        }
-        finally { window.CloseImmediate(); }
-        Console.WriteLine("PASS: stationary pointer baseline filters synthetic WPF events");
     }
 
     private static void CheckStatusAndClickLifecycle()

@@ -36,6 +36,7 @@ internal static class LiveDeliveryTests
         PluginSettings.FilePathOverride = Path.Combine(directory, "settings.json"); // never the user's own settings
         try
         {
+            CheckCardWorksOnSuccessiveThreads();
             CheckDisplayChangeIsMarshalled();
             CheckCardFollowsOwnerAndWorkArea();
             CheckCardKeepsItsScrollBarBesideTheUpdateNotice(Path.Combine(directory, "update-check.json"));
@@ -52,6 +53,68 @@ internal static class LiveDeliveryTests
             PluginSettings.FilePathOverride = previousPath;
             try { Directory.Delete(directory, recursive: true); } catch { }
         }
+    }
+
+    /// <summary>LW-07: the card opens under the pointer, takes a result and closes on one UI thread after another.</summary>
+    private static void CheckCardWorksOnSuccessiveThreads()
+    {
+        for (var round = 1; round <= 2; round++)
+        {
+            Exception error = null;
+            var thread = new Thread(() =>
+            {
+                try { OpenAndCloseACard(); }
+                catch (Exception ex) { error = ex; }
+                finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            if (!thread.Join(20000)) throw new Exception("UI thread " + round + " did not finish");
+            if (error != null) throw new Exception("UI thread " + round + ": " + error.Message, error);
+        }
+        Console.WriteLine("PASS: LW-07 the card works on one UI thread after another");
+    }
+
+    private static void OpenAndCloseACard()
+    {
+        var cursor = new Point(-500, -500);
+        var activity = new ActivityAggregator(() => 60);
+        var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => true, cursorPosition: () => cursor);
+        void Add(string tool, bool success)
+        {
+            if (activity.RecordResult(tool, "Done", success, null, true)) manager.ScheduleRender();
+        }
+        void Hover(McpToastWindow window, bool over)
+        {
+            void Raise(RoutedEvent kind) =>
+                window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = kind });
+            cursor = over ? new Point(28, 14) : new Point(-500, -500);
+            Raise(over ? Mouse.MouseEnterEvent : Mouse.MouseLeaveEvent);
+            if (over)
+            {
+                // The first real movement, not the enter event alone, opens the card.
+                cursor = new Point(34, 16);
+                Raise(Mouse.MouseMoveEvent);
+            }
+            WaitUntil(() => window.HasExpandedRows == over, 2500, over ? "the card did not expand" : "the card did not collapse");
+            var height = -1.0;
+            var still = Stopwatch.StartNew();
+            WaitUntil(() =>
+            {
+                if (Math.Abs(height - window.ActualHeight) > 0.01) { height = window.ActualHeight; still.Restart(); }
+                return still.ElapsedMilliseconds > 260;
+            }, 4000, "the card height did not settle");
+        }
+        try
+        {
+            Add("Query", true);
+            var window = Field<McpToastWindow>(manager, "_window");
+            Hover(window, over: true);
+            Add("Next", false);
+            Wait(120);
+            Hover(window, over: false);
+        }
+        finally { manager.DismissAllImmediate(); manager.Dispose(); }
     }
 
     /// <summary>
