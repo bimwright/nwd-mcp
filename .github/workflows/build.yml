@@ -86,7 +86,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     # The real WPF toast, Status window and Reports window in the net48 harness (tests/Bimwright.Nwd.Toast.Tests);
-    # it compiles the shared sources directly, so no Navisworks install or API package is needed.
+    # it compiles the shared sources directly, so no Navisworks install or API package is needed. The card's motion
+    # is rvt-mcp's and is tested there.
     name: toast-wpf
     runs-on: windows-latest
     timeout-minutes: 10

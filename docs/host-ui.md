@@ -52,7 +52,7 @@ Clicking **History** in the Status window opens a searchable in-memory call hist
 
 - Retains the latest `1,000` completed calls, including calls executed while toasts are turned off.
 - Clears when the Navisworks add-in exits.
-- Automated WPF UI checks for toast placement, hover timeline, Pause/Resume, appearance, History, and the Reports window are documented in [docs/testing/toast-parity.md](testing/toast-parity.md).
+- Automated WPF UI checks for toast content and placement, Pause/Resume, appearance, History, and the Reports window are documented in [docs/testing/toast-parity.md](testing/toast-parity.md).
 
 ## Agent Task Reports
 
