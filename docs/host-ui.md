@@ -18,6 +18,7 @@ Navisworks Manage displays a single non-activating activity card for MCP command
 - **Opens where there is room:** The card opens downward. When the full card, with a capture, does not fit below it and there is more space above, it opens upward as a mirror image. The header stays under the pointer either way, and the direction is checked again after each drag or corner change.
 - **Branding and reduced motion:** The BIMwright wordmark stays off unless **Show branding** (**Toast Brand**) is enabled. Animations respect the Windows reduced-motion setting and are off in a Remote Desktop session.
 - **Bursts:** Results that arrive in quick succession update the card at most once every 60 ms; the last result always shows, and History records every call.
+- **Own thread:** The activity card runs on its own background STA thread with no Navisworks owner window, so it keeps drawing, responds to the pointer and closes on time even while Navisworks is busy loading or updating a model. Status, History, Reports and the update window stay on Navisworks' UI thread; clicking Settings or a report row while Navisworks is busy opens that window once Navisworks is free. When Navisworks is minimized, hidden or blocked by a dialog, the card hides within about 0.1 s.
 - **Privacy and memory scope:** Hover summaries live in memory only and are discarded when the card closes or resets. They do not enable call recording or retain raw requests, response JSON, or script source. `nwd_health_check` does not appear on the card.
 
 ## Pause for Today

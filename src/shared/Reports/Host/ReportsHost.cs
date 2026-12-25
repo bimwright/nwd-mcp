@@ -7,9 +7,8 @@ using System.Windows.Threading;
 namespace Bimwright.Nwd.Shared.Reports.Host
 {
     /// <summary>
-    /// Shows the Reports window on the UI thread nwd-mcp's History window uses: the toast's dispatcher, which is
-    /// Navisworks' own (ipt-mcp's History host runs a second STA; Navisworks owns Application.Current, and a window on
-    /// a second STA thread there is unstable, see <c>McpToastHost.EnsureStarted</c>). One window per key;
+    /// Shows the Reports window on Navisworks' own UI dispatcher (alongside the History and Status windows; only the
+    /// activity toast runs on its own STA thread). One window per key;
     /// <see cref="ShowOrFocus"/> and <see cref="Post"/> are safe from any thread.
     /// </summary>
     internal sealed class ReportsHost

@@ -8,6 +8,12 @@ using Bimwright.Nwd.Shared.Logging;
 
 namespace Bimwright.Nwd.Shared.Views.Toast
 {
+    /// <summary>
+    /// Runs the activity card on its own STA thread. Navisworks' UI thread stops for as long as it opens or updates a
+    /// model, and a card drawn there freezes with it and turns black. For the same reason the card has no owner window:
+    /// Windows joins the input queues of an owner and its window, also across threads.
+    /// The History window and <see cref="SessionLog"/> stay on Navisworks' host dispatcher (<see cref="SetHostDispatcher"/>).
+    /// </summary>
     public sealed class McpToastHost
     {
         private readonly object _lock = new object();
@@ -18,8 +24,8 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private volatile McpToastManager _manager;
         private volatile Dispatcher _hostDispatcher;
         private IntPtr _ownerHandle;
-        private bool _shutdownRequested;
-        private bool _usesDedicatedThread;
+        private bool _startFailed;
+        private volatile bool _shutdownRequested;
         private bool _showBranding;
         private volatile int _glassOpacity;
         private volatile string _toastTheme;
@@ -37,7 +43,6 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         private volatile Func<bool> _isPaused;
         private volatile Func<bool, bool> _setPaused;
         private Func<bool> _frameUsable = () => true;
-        private Application _toastApplication;
 
         public ActivityAggregator Aggregator { get; }
         public ActivityHistory History { get; } = new ActivityHistory();
@@ -54,7 +59,8 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         {
             if (action == null || _shutdownRequested)
                 return;
-            var dispatcher = _dispatcher ?? _hostDispatcher ?? Application.Current?.Dispatcher;
+            // History and SessionLog belong to Navisworks' UI thread, never the toast thread (BW-TOAST-005 §5.3).
+            var dispatcher = _hostDispatcher ?? Application.Current?.Dispatcher;
             if (dispatcher == null)
             {
                 action();
@@ -72,8 +78,10 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         public void ShowHistory()
         {
             Bimwright.Nwd.Shared.Update.UpdateNoticeCoordinator.TriggerFromUi();
-            Post(manager =>
+            MarshalToUi(() =>
             {
+                if (_shutdownRequested)
+                    return;
                 if (_history == null)
                 {
                     _history = new HistoryWindow(SessionLog, _historyIdentity);
@@ -95,7 +103,9 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         /// <summary>Hover wordmark. Default off; loaded from nwdmcp.config.json at startup.</summary>
         public bool ShowBranding => _showBranding;
 
-        public McpToastHost()
+        public McpToastHost() : this(null) { }
+
+        internal McpToastHost(Func<int> idleSeconds)
         {
             SessionLog = new McpSessionLog(MarshalToUi);
             _idleSeconds = PluginSettings.LoadToastIdleSeconds();
@@ -103,8 +113,11 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _glassOpacity = PluginSettings.LoadToastOpacity();
             _toastTheme = PluginSettings.LoadToastTheme();
             _positionOptions = PluginSettings.LoadToastPosition();
-            Aggregator = new ActivityAggregator(() => _idleSeconds);
+            Aggregator = new ActivityAggregator(idleSeconds ?? (() => _idleSeconds));
         }
+
+        internal Action Starting { get; set; }
+        internal Action<string> Log { get; set; } = message => System.Diagnostics.Trace.WriteLine("[nwd-mcp] " + message);
 
         public void SetShowBranding(bool show)
         {
@@ -237,6 +250,10 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _openSettings = handler;
         }
 
+        /// <summary>
+        /// Navisworks' UI dispatcher, used only for the History window and <see cref="SessionLog"/> — never for the
+        /// activity card, which runs on its own STA thread.
+        /// </summary>
         public void SetHostDispatcher(Dispatcher dispatcher)
         {
             if (dispatcher == null)
@@ -244,6 +261,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             _hostDispatcher = dispatcher;
         }
 
+        /// <summary>Navisworks' main window: the card follows its place and state, but is not owned by it; History keeps it as owner.</summary>
         public void SetOwnerHandle(IntPtr hwnd)
         {
             if (hwnd == IntPtr.Zero)
@@ -252,91 +270,80 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             PostToManager(manager => manager.SetOwnerHandle(hwnd));
         }
 
+        /// <summary>
+        /// Starts the toast thread before the first card. A thread that cannot start turns toasts off for the
+        /// session: another try could hold Navisworks' UI thread again, and drawing there is what freezes the card.
+        /// </summary>
         public void EnsureStarted()
         {
             lock (_lock)
             {
-                if (_dispatcher != null || _shutdownRequested)
+                if (_dispatcher != null || _startFailed || _shutdownRequested)
                     return;
 
-                // Navisworks (and most WPF hosts) already own Application.Current in this
-                // AppDomain. Creating Window on a second STA thread in that case is
-                // unstable — use the host dispatcher.
-                var hostDispatcher = _hostDispatcher ?? Application.Current?.Dispatcher;
-                if (hostDispatcher != null)
-                {
-                    _dispatcher = hostDispatcher;
-                    _manager = CreateManager(_dispatcher);
-                    if (_ownerHandle != IntPtr.Zero)
-                        _manager.SetOwnerHandle(_ownerHandle);
-                    _usesDedicatedThread = false;
-                    return;
-                }
-
-                var started = new ManualResetEventSlim(false);
-                Exception startupError = null;
-
-                _thread = new Thread(() =>
+                const int starting = 0, running = 1, abandoned = 2;
+                var state = starting;
+                Dispatcher dispatcher = null;
+                McpToastManager manager = null;
+                Exception error = null;
+                // Not disposed: a thread that starts too late still sets it.
+                var ready = new ManualResetEventSlim(false);
+                var thread = new Thread(() =>
                 {
                     try
                     {
-                        if (Application.Current == null)
+                        dispatcher = Dispatcher.CurrentDispatcher;
+                        // An error that leaves this thread would end Navisworks.
+                        dispatcher.UnhandledException += (_, e) =>
                         {
-                            _toastApplication = new Application
-                            {
-                                ShutdownMode = ShutdownMode.OnExplicitShutdown
-                            };
-                        }
-
-                        _dispatcher = Dispatcher.CurrentDispatcher;
-                        _manager = CreateManager(_dispatcher);
-                        if (_ownerHandle != IntPtr.Zero)
-                            _manager.SetOwnerHandle(_ownerHandle);
+                            LogMessage("McpToastHost toast thread error: " + e.Exception);
+                            e.Handled = true;
+                        };
+                        Starting?.Invoke();
+                        manager = CreateManager(dispatcher);
                     }
                     catch (Exception ex)
                     {
-                        startupError = ex;
-                    }
-                    finally
-                    {
-                        started.Set();
-                    }
-
-                    if (startupError != null)
-                    {
-                        _manager?.Dispose();
-                        _manager = null;
+                        error = ex;
+                        ready.Set();
                         return;
                     }
 
                     try
                     {
+                        if (Interlocked.CompareExchange(ref state, running, starting) != starting)
+                            return;
+                        ready.Set();
                         Dispatcher.Run();
                     }
-                    finally
-                    {
-                        _manager?.Dispose();
-                        if (_toastApplication != null)
-                        {
-                            try { _toastApplication.Shutdown(); }
-                            catch { }
-                            _toastApplication = null;
-                        }
-                    }
+                    finally { manager.Dispose(); }
                 })
                 {
                     IsBackground = true,
                     Name = "Bimwright.Nwd.Toast"
                 };
-                _thread.SetApartmentState(ApartmentState.STA);
-                _thread.Start();
-                started.Wait(TimeSpan.FromSeconds(5));
-                _usesDedicatedThread = startupError == null && _dispatcher != null;
+                thread.SetApartmentState(ApartmentState.STA);
+                thread.Start();
 
-                if (startupError != null)
-                    _dispatcher = null;
+                if (!ready.Wait(TimeSpan.FromSeconds(5)) && Interlocked.CompareExchange(ref state, abandoned, starting) == starting)
+                    error = new TimeoutException("the toast thread did not start in time");
+                if (error != null)
+                {
+                    _startFailed = true;
+                    LogMessage("McpToastHost: toasts are off for this session: " + error.Message);
+                    return;
+                }
 
+                _thread = thread;
+                _manager = manager;
+                _dispatcher = dispatcher;
             }
+        }
+
+        private void LogMessage(string message)
+        {
+            try { Log?.Invoke(message); }
+            catch { }
         }
 
         internal void Post(Action<McpToastManager> action)
@@ -399,11 +406,20 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             PostToManager(m => m.DismissAllImmediate());
         }
 
+        /// <summary>Closes History (on Navisworks' dispatcher), closes the card, and ends the toast thread within ~4 s.</summary>
         public void Shutdown()
         {
+            lock (_lock)
+            {
+                if (_shutdownRequested)
+                    return;
+                _shutdownRequested = true;
+            }
+
             try
             {
-                var historyDispatcher = _dispatcher ?? _hostDispatcher;
+                // History lives on Navisworks' UI dispatcher, never the toast thread (BW-TOAST-005 §5.3).
+                var historyDispatcher = _hostDispatcher ?? Application.Current?.Dispatcher;
                 if (historyDispatcher != null && !historyDispatcher.HasShutdownStarted)
                 {
                     if (historyDispatcher.CheckAccess())
@@ -414,42 +430,32 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 }
             }
             catch { }
-            // Close windows before flipping the shutdown flag so DismissAll can still run.
-            DismissAll(synchronous: true);
-
-            lock (_lock)
-            {
-                _shutdownRequested = true;
-            }
-
-            // No manager can be created past the flag. Release its process-wide display subscription even when the
-            // dispatcher is already shutting down; Dispose is safe from any thread and may run twice.
-            _manager?.Dispose();
-
-            if (!_usesDedicatedThread)
-                return;
 
             var dispatcher = _dispatcher;
-            if (dispatcher == null || dispatcher.HasShutdownStarted)
+            if (dispatcher == null)
                 return;
 
+            DismissAll(synchronous: true);
             try
             {
-                dispatcher.InvokeShutdown();
+                // InvokeShutdown would wait for the toast thread without a limit.
+                dispatcher.BeginInvokeShutdown(DispatcherPriority.Send);
+                var thread = _thread;
+                if (thread != null && thread.IsAlive && !thread.Join(TimeSpan.FromSeconds(2)))
+                    LogMessage("McpToastHost: the toast thread did not end in time");
             }
-            catch
+            catch (Exception ex)
             {
-                // Best-effort shutdown during Navisworks exit.
+                LogMessage("McpToastHost shutdown failed: " + ex.Message);
             }
 
-            var thread = _thread;
-            if (thread != null && thread.IsAlive)
-                thread.Join(TimeSpan.FromSeconds(2));
+            // Release its process-wide display subscription even if the thread did not reach finally; Dispose is idempotent.
+            _manager?.Dispose();
         }
 
         private McpToastManager CreateManager(Dispatcher dispatcher)
         {
-            return new McpToastManager(
+            var manager = new McpToastManager(
                 dispatcher,
                 Aggregator,
                 () => _frameUsable(),
@@ -462,7 +468,11 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 setPaused: paused => _setPaused?.Invoke(paused) ?? false,
                 glassOpacity: () => _glassOpacity,
                 darkTheme: ResolveDarkTheme,
-                onOpenSettings: () => _openSettings?.Invoke());
+                onOpenSettings: () => _openSettings?.Invoke(),
+                log: LogMessage);
+            if (_ownerHandle != IntPtr.Zero)
+                manager.SetOwnerHandle(_ownerHandle);
+            return manager;
         }
 
         private void PostToManager(Action<McpToastManager> action)
@@ -474,15 +484,15 @@ namespace Bimwright.Nwd.Shared.Views.Toast
 
             dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
-                // Navisworks' dispatcher outlives this host, so work queued before Shutdown still runs after it.
                 if (_shutdownRequested)
                     return;
                 try
                 {
                     action(manager);
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
+                    LogMessage("McpToastHost action failed: " + ex);
                 }
             }));
         }
