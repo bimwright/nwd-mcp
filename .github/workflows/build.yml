@@ -80,32 +80,7 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
       # Plug-in *shape* (net48, NAVIS20YY, API reference package, ...) is verified by the xUnit
-      # PluginProjectFileTests; the plug-ins themselves build in the plugin-builds job below.
-
-  plugin-builds:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    # Every Navisworks year compiles against its own Autodesk API reference assemblies from NuGet
-    # (Speckle.Navisworks.API, compile-time only), so no Navisworks install is needed here.
-    runs-on: windows-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        year: [ 22, 23, 24, 25, 26, 27 ]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '10.0.404'
-      - name: Build Navisworks 20${{ matrix.year }} plug-in
-        run: dotnet build src/plugin-navis${{ matrix.year }}/Bimwright.Nwd.Plugin.Navis${{ matrix.year }}.csproj -c Release
-      - name: No Autodesk binaries in the output
-        shell: pwsh
-        run: |
-          $leaked = Get-ChildItem "src/plugin-navis${{ matrix.year }}/bin/Release/net48" -File |
-            Where-Object { $_.Name -match '^(Autodesk\.Navisworks\.|AdWindows\.|navisworks\.)' }
-          if ($leaked) { $leaked.Name; throw "Autodesk binaries reached the plug-in output." }
+      # PluginProjectFileTests; the plug-ins themselves build in the client-setup job below.
 
   toast-wpf:
     needs: changes
@@ -128,13 +103,21 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     # install.ps1 / uninstall.ps1 in disposable APPDATA/LOCALAPPDATA folders,
     # under Windows PowerShell 5.1 and PowerShell 7.
-    name: installer-${{ matrix.shell }}
+    # Two suites side by side, each under both PowerShell editions. They share no state, and together they
+    # took twice as long as any other job.
+    name: installer-${{ matrix.suite }}-${{ matrix.shell }}
     runs-on: windows-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shell: [ powershell, pwsh ]
+        suite: [scripts, packaging]
+        shell: [powershell, pwsh]
+        include:
+          - suite: scripts # install.ps1 and the uninstallers
+            tests: install InstallerContract
+          - suite: packaging # what a release ships
+            tests: WindowsSetup
     steps:
       - uses: actions/checkout@v7
       - name: Test isolated install, upgrade and uninstall
@@ -143,21 +126,20 @@ jobs:
           New-Item -ItemType Directory -Path artifacts -Force | Out-Null
           # Windows PowerShell must not inherit PowerShell 7's module path (Get-FileHash would not load).
           if ('${{ matrix.shell }}' -eq 'powershell') { Remove-Item Env:PSModulePath -ErrorAction SilentlyContinue }
-          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/install.Tests.ps1 -ResultPath artifacts/installer-${{ matrix.shell }}.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/InstallerContract.Tests.ps1 -ResultPath artifacts/installer-contract-${{ matrix.shell }}.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # Inno Setup 6 is part of the windows-latest image.
-          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/WindowsSetup.Tests.ps1 -ResultPath artifacts/installer-windows-setup-${{ matrix.shell }}.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Inno Setup 6 (WindowsSetup) is part of the windows-latest image.
+          foreach ($test in -split '${{ matrix.tests }}') {
+            & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "./tests/installer/$test.Tests.ps1" -ResultPath "artifacts/installer-$test-${{ matrix.shell }}.json"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: installer-${{ matrix.shell }}
+          name: installer-${{ matrix.suite }}-${{ matrix.shell }}
           path: artifacts/installer-*.json
 
   # Builds the real package, so a packaging error shows before a release, and installs and removes the Windows Setup in a
-  # disposable profile. No Autodesk software is needed: the plug-ins compile against NuGet reference assemblies.
+  # disposable profile. No Autodesk software is needed: every year compiles against its own Autodesk API reference
+  # assemblies from NuGet (Speckle.Navisworks.API, compile-time only). This is the only job that builds the plug-ins.
   client-setup:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -172,6 +154,21 @@ jobs:
       - name: Build the Setup ZIP
         shell: pwsh
         run: ./scripts/package-client-setup.ps1 -Config Release
+      # package-client-setup.ps1 only warns about a year that does not build, and leaves it out of the ZIP.
+      - name: Every Navisworks year built, and no Autodesk binaries in the output
+        shell: pwsh
+        run: |
+          $packed = (Get-Content build/client-setup/stage/manifest.json -Raw | ConvertFrom-Json).packedYears -join ','
+          if ($packed -ne (2022..2027 -join ',')) { throw "The ZIP has only these Navisworks years: $packed" }
+          $scanned = 0
+          foreach ($year in 22..27) {
+            $files = @(Get-ChildItem "src/plugin-navis$year/bin/Release/net48" -File)
+            if ($files.Count -eq 0) { throw "Expected compiled output for Navisworks 20$year, found none." }
+            $scanned += $files.Count
+            $leaked = $files | Where-Object { $_.Name -match '^(Autodesk\.Navisworks\.|AdWindows\.|navisworks\.)' }
+            if ($leaked) { $leaked.FullName; throw "Autodesk binaries reached the plug-in output." }
+          }
+          Write-Host "Checked $scanned plug-in output files across 2022-2027: no Autodesk binaries."
       - name: Build and verify the Windows Setup from the same stage
         shell: pwsh
         run: |
@@ -188,7 +185,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, docs-contract, server-tests, plugin-builds, toast-wpf, installer, client-setup]
+    needs: [changes, docs-contract, server-tests, toast-wpf, installer, client-setup]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
