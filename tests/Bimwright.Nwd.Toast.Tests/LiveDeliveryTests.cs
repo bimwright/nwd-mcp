@@ -176,8 +176,11 @@ internal static class LiveDeliveryTests
             var allowed = elapsed / BurstIntervalMs + 2; // one per interval, plus the leading and the trailing repaint
             if (repaints > allowed)
                 throw new Exception($"{mode}: 50 results repainted {repaints} times in {elapsed} ms, expected at most {allowed}.");
-            if (Text("_miniSuccessText") != "46" || Text("_miniFailText") != "5")
-                throw new Exception($"{mode}: final counters are {Text("_miniSuccessText")}/{Text("_miniFailText")}, expected 46/5.");
+            var finalCounts = On(() => Tuple.Create(
+                Field<RollingToastNumber>(Window(), "_successCount").Value,
+                Field<RollingToastNumber>(Window(), "_failedCount").Value));
+            if (finalCounts.Item1 != 46 || finalCounts.Item2 != 5)
+                throw new Exception($"{mode}: final counters are {finalCounts.Item1}/{finalCounts.Item2}, expected 46/5.");
             if (notifier.History.Snapshot().Length != 51)
                 throw new Exception(mode + ": coalescing repaints must not drop calls from History.");
 
@@ -265,13 +268,13 @@ internal static class LiveDeliveryTests
             var shown = OnHost(host, m =>
             {
                 var window = Field<McpToastWindow>(m, "_window");
-                if (window == null) return Tuple.Create<string, string, string>(null, null, null);
+                if (window == null) return Tuple.Create<string, int, int>(null, -1, -1);
                 return Tuple.Create(
                     Field<TextBlock>(window, "_toolText").Text,
-                    Field<TextBlock>(window, "_miniSuccessText").Text,
-                    Field<TextBlock>(window, "_miniFailText").Text);
+                    Field<RollingToastNumber>(window, "_successCount").Value,
+                    Field<RollingToastNumber>(window, "_failedCount").Value);
             });
-            if (shown == null || shown.Item1 != "Parked Two" || shown.Item2 != "1" || shown.Item3 != "1")
+            if (shown == null || shown.Item1 != "Parked Two" || shown.Item2 != 1 || shown.Item3 != 1)
                 throw new Exception("The flush must show every parked result at once.");
 
             // While the user drags the card its window outlives a hidden frame, so here a flush could wait.
