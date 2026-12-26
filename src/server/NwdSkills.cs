@@ -70,7 +70,7 @@ internal static class NwdSkills
     private static readonly string[] DocumentWriteTools =
     {
         "nwd_open_file", "nwd_import_model", "nwd_save_viewpoint", "nwd_hide_items", "nwd_unhide_all",
-        "nwd_run_clash_test", "nwd_update_clash_results", "nwd_run_baked_tool", "nwd_send_code",
+        "nwd_create_clash_test", "nwd_run_clash_test", "nwd_update_clash_results", "nwd_run_baked_tool", "nwd_send_code",
     };
 
     internal static readonly IReadOnlyList<Definition> All = new[]
@@ -161,6 +161,7 @@ internal static class NwdSkills
                 ("nwd_unhide_all", "nwd_unhide_all to show everything"),
                 ("nwd_save_viewpoint", "nwd_save_viewpoint for viewpoints"),
                 ("nwd_update_clash_results", "nwd_update_clash_results for clash status, assignee and comments"),
+                ("nwd_create_clash_test", "nwd_create_clash_test to add a clash test between two sets or parts of the model"),
                 ("nwd_run_clash_test", "nwd_run_clash_test to run a clash test again"),
                 ("nwd_import_model", "nwd_import_model to append or merge a model"),
                 ("nwd_open_file", "nwd_open_file to open another file"),

@@ -1,6 +1,6 @@
-# Tool Reference (44 Tools)
+# Tool Reference (45 Tools)
 
-`nwd-mcp` exposes **44 tools** across **15 toolsets**. A default launch enables all 15 toolsets (44 tools). Passing `--read-only` (or `BIMWRIGHT_NWD_READ_ONLY=1`) filters tools by their `ReadOnly` annotation and registers **28 tools**. With `nwd_send_code` off (`--disable-send-code`), the code toolset is removed: 41 tools.
+`nwd-mcp` exposes **45 tools** across **15 toolsets**. A default launch enables all 15 toolsets (45 tools). Passing `--read-only` (or `BIMWRIGHT_NWD_READ_ONLY=1`) filters tools by their `ReadOnly` annotation and registers **28 tools**. With `nwd_send_code` off (`--disable-send-code`), the code toolset is removed: 42 tools.
 
 Every tool uses the `nwd_*` prefix. Lengths are reported in the model's display units.
 
@@ -83,14 +83,15 @@ Both tools change transient UI selection state rather than the saved model, so t
 | `nwd_list_clash_tests` | Yes | List Clash Detective tests, including those in folders: id, name, folder, type, status, tolerance (document units), `last_run`, `result_count` and counts per result status |
 | `nwd_get_clash_results` | Yes | List the results of one test (`testId`: id or name), groups flattened: status, distance and center (document units), the two objects `item1`/`item2` (id, name, type, Revit `element_id`, layer or level, and the file or Revit link they are in), assignee, description, comment count; `statuses` filter, `maxItems` 1-1000 (default 100) and `offset` paging |
 
-## 9. Clash Write Toolset (2 tools, default-on, 0 read-only)
+## 9. Clash Write Toolset (3 tools, default-on, 0 read-only)
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
+| `nwd_create_clash_test` | No | Add a test between `selectionA` and `selectionB`: saved sets (the test follows them) or model item ids, one kind per side. `type` hard, hardconservative, clearance or duplicate; `toleranceMm` in millimetres for any model units (default 1, required for clearance). Not run yet; refused when the name is taken or a side has no items |
 | `nwd_run_clash_test` | No | Run one existing clash test and return its status, `last_run`, `elapsed_ms` and result counts before and after; assignees, comments and active, reviewed or approved statuses are kept, a clash no longer found turns resolved (or is removed when the test's settings were changed); 300 s timeout (destructive) |
 | `nwd_update_clash_results` | No | Set status, `assignedTo` (empty clears) and/or add a comment on up to 500 results of one test; every id is checked first and nothing changes if one is unknown or ambiguous (destructive) |
 
-Result statuses are `new`, `active`, `reviewed`, `approved` and `resolved`. The description of a result is read-only here: Navisworks uses it to recognize the clash on the next run, and an edited one comes back as a new clash without its approval. Put notes in a comment. Both write tools change the open document only; save it to keep the change. On Navisworks 2026 and later, a status change and a new comment record the Windows user name. Creating or editing test definitions (selections A/B, tolerance, rules) is not covered yet; use `nwd_send_code` for that.
+Result statuses are `new`, `active`, `reviewed`, `approved` and `resolved`. The description of a result is read-only here: Navisworks uses it to recognize the clash on the next run, and an edited one comes back as a new clash without its approval. Put notes in a comment. These tools change the open document only; save it to keep the change. On Navisworks 2026 and later, a status change and a new comment record the Windows user name. Rules, and editing or deleting an existing test, are not covered; use Clash Detective or `nwd_send_code` for that.
 
 ## 10. View Toolset (2 tools, default-on, 2 read-only)
 

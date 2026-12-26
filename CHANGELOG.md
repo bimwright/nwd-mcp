@@ -5,9 +5,9 @@
 ### Clash Detective
 
 - New `clash` toolset: `nwd_list_clash_tests` lists the document's clash tests (type, status, tolerance, last run, result counts per status) and `nwd_get_clash_results` pages through one test's results (status filter, distance, center, assignee, description, and the two clashing objects with name, type, Revit element id, level and file).
-- New `clash_write` toolset: `nwd_run_clash_test` runs one existing test and reports the counts before and after; `nwd_update_clash_results` sets status, assignee and/or adds a comment on up to 500 results, checking every id before it changes anything. Both are destructive and hidden under `--read-only`.
+- New `clash_write` toolset: `nwd_create_clash_test` adds a hard, hard conservative, clearance or duplicate test between saved sets or parts of the model, with the tolerance in millimetres; `nwd_run_clash_test` runs one existing test and reports the counts before and after; `nwd_update_clash_results` sets status, assignee and/or adds a comment on up to 500 results, checking every id before it changes anything. All three are hidden under `--read-only`.
 - Navisworks 2026 and 2027 use `Assignee` objects and 2027 dropped `DocumentClashTests.Tests`; the plug-in reads tests through `TestsData.Value.TestsRoot` in every year and handles the assignee change per year.
-- Catalog counts: default / `--toolsets all` **44** tools, `--read-only` **28** tools, `--disable-send-code` **41** tools (were 40 / 26 / 37).
+- Catalog counts: default / `--toolsets all` **45** tools, `--read-only` **28** tools, `--disable-send-code` **42** tools (were 40 / 26 / 37).
 
 ### Other changes
 

@@ -102,8 +102,30 @@ public sealed class ClashToolTests
         => Assert.DoesNotContain(typeof(ClashWriteTools).GetMethod(nameof(ClashWriteTools.UpdateClashResults))!.GetParameters(),
             p => p.Name == "description");
 
+    private const string BadTolerance = "toleranceMm must be a number from 0 to 10000.";
+
+    [Theory]
+    [InlineData("Pipes x Beams", "path:/MEP/Pipes", "0:2", null, null, null)]
+    [InlineData("Pipes x Beams", "Pipes|Ducts", "0:2|0:3:1", "HardConservative", 0d, null)]
+    [InlineData("Gap", "Pipes", "Beams", "clearance", 50d, null)]
+    [InlineData(" ", "Pipes", "Beams", null, null, "name must not be blank.")]
+    [InlineData("T", "", "Beams", null, null, "selectionA must list at least one set or item id.")]
+    [InlineData("T", "Pipes", "Beams| ", null, null, "selectionB must not contain blank entries.")]
+    [InlineData("T", "Pipes|0:2", "Beams", null, null, "selectionA mixes saved sets and item ids; use one kind per side.")]
+    [InlineData("T", "Pipes", "Beams", "custom", null, "type must be one of: hard, hardconservative, clearance, duplicate.")]
+    [InlineData("T", "Pipes", "Beams", "hard", -1d, BadTolerance)]
+    [InlineData("T", "Pipes", "Beams", "hard", double.NaN, BadTolerance)]
+    [InlineData("T", "Pipes", "Beams", "hard", 10001d, BadTolerance)]
+    [InlineData("T", "Pipes", "Beams", "clearance", null, "A clearance test needs toleranceMm above 0: the gap to keep between the two sides.")]
+    [InlineData("T", "Pipes", "Beams", "clearance", 0d, "A clearance test needs toleranceMm above 0: the gap to keep between the two sides.")]
+    public void CreateChecksNameSelectionsTypeAndTolerance(string name, string a, string b, string? type, double? tolerance, string? expected)
+        => Assert.Equal(expected, ClashArguments.ValidateCreate(name, Entries(a), Entries(b), type, tolerance));
+
+    private static string[] Entries(string list) => list.Length == 0 ? Array.Empty<string>() : list.Split('|');
+
     private static readonly Dictionary<string, Func<FakePlugin, Task<string>>> Refused = new()
     {
+        ["create_clash_test clearance without gap"] = p => new ClashWriteTools(p.Client).CreateClashTest("T", new[] { "Pipes" }, new[] { "Beams" }, "clearance", ct: Ct),
         ["get_clash_results maxItems 0"] = p => new ClashTools(p.Client).GetClashResults("T", null, 0, 0, Ct),
         ["get_clash_results bad status"] = p => new ClashTools(p.Client).GetClashResults("T", new[] { "open" }, 10, 0, Ct),
         ["run_clash_test blank id"] = p => new ClashWriteTools(p.Client).RunClashTest(" ", Ct),

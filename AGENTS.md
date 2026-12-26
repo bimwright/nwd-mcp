@@ -26,7 +26,7 @@ This file is machine-readable install instructions for AI coding agents. A user 
 2. Close Navisworks before installing or uninstalling. It locks the add-in DLLs.
 3. Configure only the MCP clients the user chose. Before editing a client config by hand, show the user the exact diff; `install.ps1 -Client` writes `<file>.bak` first and restores it if the install fails.
 4. Do not allow `mcp__nwd-mcp__*`. That wildcard also approves `nwd_send_code` and every write tool.
-5. After wiring, restart the client, then verify `initialize`, `tools/list` and `nwd_health_check` on the same new connection. Do not rely on tool count alone. A default install lists 44 tools; `--read-only` lists 28 and removes `nwd_send_code`.
+5. After wiring, restart the client, then verify `initialize`, `tools/list` and `nwd_health_check` on the same new connection. Do not rely on tool count alone. A default install lists 45 tools; `--read-only` lists 28 and removes `nwd_send_code`.
 
 ## Session startup and version checks
 

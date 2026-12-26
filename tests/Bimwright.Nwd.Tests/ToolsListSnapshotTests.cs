@@ -44,12 +44,12 @@ public sealed class ToolsListSnapshotTests
 
     [Fact] public void Counts()
     {
-        Assert.Equal(44, ToolNamesFor(new NwdMcpConfig { Toolsets = new() { "all" }, EnableSendCode = true }).Length);
-        Assert.Equal(44, ToolNamesFor(new NwdMcpConfig()).Length);
+        Assert.Equal(45, ToolNamesFor(new NwdMcpConfig { Toolsets = new() { "all" }, EnableSendCode = true }).Length);
+        Assert.Equal(45, ToolNamesFor(new NwdMcpConfig()).Length);
         Assert.Equal(
             ToolNamesFor(new NwdMcpConfig { Toolsets = new() { "all" } }),
             ToolNamesFor(new NwdMcpConfig()));
-        Assert.Equal(41, ToolNamesFor(new NwdMcpConfig { EnableSendCode = false }).Length);
+        Assert.Equal(42, ToolNamesFor(new NwdMcpConfig { EnableSendCode = false }).Length);
         Assert.Equal(28, ToolNamesFor(new NwdMcpConfig { Toolsets = new() { "all" }, ReadOnly = true, EnableSendCode = true }).Length);
     }
 }

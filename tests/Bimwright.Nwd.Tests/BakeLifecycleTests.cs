@@ -119,7 +119,7 @@ public sealed class BakeLifecycleTests : IDisposable
         var registered = Program.ResolveToolMethodsForRegistration(fromJson)
             .Select(m => m.GetCustomAttribute<McpServerToolAttribute>()!.Name!)
             .ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(40, registered.Count);
+        Assert.Equal(41, registered.Count);
         Assert.Contains("nwd_list_baked_tools", registered);
         Assert.Contains("nwd_run_baked_tool", registered);
         Assert.DoesNotContain("nwd_list_bake_suggestions", registered);

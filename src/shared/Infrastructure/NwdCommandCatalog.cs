@@ -29,6 +29,7 @@ public static class NwdCommandCatalog
         new NwdCommandInfo("execute_search_set", true),   // read; select handled in wrapper/handler
         new NwdCommandInfo("list_clash_tests", true),
         new NwdCommandInfo("get_clash_results", true),
+        new NwdCommandInfo("create_clash_test", false),
         new NwdCommandInfo("run_clash_test", false),
         new NwdCommandInfo("update_clash_results", false),
         new NwdCommandInfo("list_viewpoints", true),

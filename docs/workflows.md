@@ -22,12 +22,12 @@ Large `.nwd`, `.nwf`, and `.nwc` federation models can hold tens of thousands of
 2. Navigate saved coordination cameras with `nwd_list_viewpoints`, `nwd_get_current_viewpoint`, and `nwd_goto_viewpoint`.
 3. Isolate or hide elements during review using `nwd_hide_items` (always confirm before `nwd_unhide_all`, which clears the prior hidden set).
 4. Save a new review camera with `nwd_save_viewpoint` after confirming writes on the active document.
-5. Read clash tests with `nwd_list_clash_tests` and `nwd_get_clash_results`; after the user agrees, run one again with `nwd_run_clash_test` or set status, assignee and comments with `nwd_update_clash_results`.
+5. Read clash tests with `nwd_list_clash_tests` and `nwd_get_clash_results`; after the user agrees, add one with `nwd_create_clash_test`, run one with `nwd_run_clash_test`, or set status, assignee and comments with `nwd_update_clash_results`.
 6. Summarize coordination findings once with `nwd_report_task_result` so the user receives a saved report and toast summary card.
 
 ## 4. Governed C# Scripting and ToolBaker Promotion
 
-When a task needs Navisworks API operations not covered by the 34 typed tools (for example custom property aggregation or creating a clash test):
+When a task needs Navisworks API operations not covered by the 34 typed tools (for example custom property aggregation):
 
 1. Run a short, synchronous snippet via `nwd_send_code`, passing variable names/IDs/thresholds in `data` and setting `result_contract="task_v1"` so the script returns `McpTaskResult.Pass(...)` or `McpTaskResult.Fail(...)`.
 2. Keep UI-thread scripts brief and avoid `await`; wrap document edits in `using (var t = doc.BeginTransaction("...")) { ...; t.Commit(); }`.

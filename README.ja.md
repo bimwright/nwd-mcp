@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/nwd-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/nwd-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#対応バージョン"><img src="https://img.shields.io/badge/Navisworks%20Manage-2022--2027-2D9B9B" alt="Navisworks Manage 2022-2027" /></a>
-  <a href="#ツール"><img src="https://img.shields.io/badge/MCP-44%20tools-6C47FF" alt="MCP 44 tools" /></a>
+  <a href="#ツール"><img src="https://img.shields.io/badge/MCP-45%20tools-6C47FF" alt="MCP 45 tools" /></a>
   <a href="https://github.com/bimwright/nwd-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/nwd-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,7 +32,7 @@
 | ホストアプリ | Autodesk Navisworks Manage 2022-2027（Windows。Freedom と Simulate は非対応） |
 | アーキテクチャ | .NET 10 MCP stdio サーバー + 年別 `net48` インプロセスプラグイン |
 | ローカル通信 | 全バージョン（2022-2027）共通のループバック TCP NDJSON（32 バイトトークン認証） |
-| ツール構成 | 15 ツールセット計 44 ツール（既定で全有効）、C# スクリプトと ToolBaker 対応 |
+| ツール構成 | 15 ツールセット計 45 ツール（既定で全有効）、C# スクリプトと ToolBaker 対応 |
 | 安全制御 | `--read-only`（読み取り専用 28 ツール）、PID/ドキュメント固定、`HOST_BUSY` 保護 |
 | MCP プロトコル | MCP stdio（ModelContextProtocol SDK 2.4.1、MCP 2026-07-28、同梱 MCP Skills、`nwd_find_items` と `nwd_import_model` のオプトイン MCP Tasks、権限アノテーション、応答サイズ上限） |
 | ライセンス | Apache-2.0 |
@@ -139,7 +139,7 @@ Autodesk Navisworks Manage 専用です（Freedom および Simulate は非対�
 | `selection_write` | 有効 | 2 | 2 | `nwd_clear_selection`, `nwd_select_items_by_search` |
 | `sets` | 有効 | 3 | 3 | `nwd_list_sets`, `nwd_get_selection_set_items`, `nwd_execute_search_set` |
 | `clash` | 有効 | 2 | 2 | `nwd_list_clash_tests`, `nwd_get_clash_results` |
-| `clash_write` | 有効 | 0 | 2 | `nwd_run_clash_test`, `nwd_update_clash_results` |
+| `clash_write` | 有効 | 0 | 3 | `nwd_create_clash_test`, `nwd_run_clash_test`, `nwd_update_clash_results` |
 | `view` | 有効 | 2 | 2 | `nwd_list_viewpoints`, `nwd_get_current_viewpoint` |
 | `view_write` | 有効 | 1 | 2 | `nwd_goto_viewpoint`, `nwd_save_viewpoint` |
 | `visibility` | 有効 | 0 | 2 | `nwd_hide_items`, `nwd_unhide_all` |
@@ -147,7 +147,7 @@ Autodesk Navisworks Manage 専用です（Freedom および Simulate は非対�
 | `toolbaker` | 有効 | 3 | 3 | `nwd_list_baked_tools`, `nwd_list_bake_suggestions`, `nwd_create_bake_issue_draft` |
 | `toolbaker_write` | 有効 | 0 | 3 | `nwd_run_baked_tool`, `nwd_accept_bake_suggestion`, `nwd_dismiss_bake_suggestion` |
 
-既定起動では全 15 ツールセット（**44 ツール**）が有効です。`--read-only` を指定すると `ReadOnly` アノテーションに基づきフィルタされ（**28 ツール**）、一時的なカメラ/選択操作を残しつつ書き込み系と `nwd_send_code` を除外します。
+既定起動では全 15 ツールセット（**45 ツール**）が有効です。`--read-only` を指定すると `ReadOnly` アノテーションに基づきフィルタされ（**28 ツール**）、一時的なカメラ/選択操作を残しつつ書き込み系と `nwd_send_code` を除外します。
 全ツール一覧：[docs/tools.md](docs/tools.md)。ベンチマーク：[docs/benchmarks/2026-11-16-navisworks-manage-2025.md](docs/benchmarks/2026-11-16-navisworks-manage-2025.md)。
 
 ## 安全性と権限
@@ -167,7 +167,7 @@ Autodesk Navisworks Manage 専用です（Freedom および Simulate は非対�
 | [AGENTS.md](AGENTS.md) | AI エージェント向けインストールおよび運用ガイド |
 | [docs/install.md](docs/install.md) | Setup ZIP、アップグレード、アンインストール、NuGet、Claude Desktop MCPB、ソースビルド |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Claude、Antigravity、Codex、Grok Build、Pi、OpenCode、Devin、Kilo、Hermes、OpenClaw 設定 |
-| [docs/tools.md](docs/tools.md) | 15 ツールセット全 44 MCP ツールの詳細リファレンス |
+| [docs/tools.md](docs/tools.md) | 15 ツールセット全 45 MCP ツールの詳細リファレンス |
 | [docs/configuration.md](docs/configuration.md) | CLI フラグ、環境変数、応答上限、スピル出力、呼び出しログ |
 | [docs/safety.md](docs/safety.md) | ターゲット固定、28 ツール許可リスト、権限、C# スクリプト、ヘルスチェック |
 | [docs/host-ui.md](docs/host-ui.md) | アクティビティトースト、当日ミュート、リボン操作、セッション履歴、レポート |
