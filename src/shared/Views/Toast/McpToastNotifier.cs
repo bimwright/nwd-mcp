@@ -169,6 +169,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         /// </summary>
         public void SetInstanceInfo(string info, string historyInfo) => _host.SetInstanceIdentity(info, historyInfo);
 
+        /// <summary>Navisworks' UI dispatcher, used only for the History window and session log (never for the card).</summary>
         public void SetHostDispatcher(System.Windows.Threading.Dispatcher dispatcher) =>
             _host.SetHostDispatcher(dispatcher);
 

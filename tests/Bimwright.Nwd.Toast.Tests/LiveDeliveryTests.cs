@@ -21,7 +21,7 @@ using Bimwright.Nwd.Shared.Views.Update;
 using Microsoft.Win32;
 
 /// <summary>
-/// The lightweight card inside this add-in: live results through the real notifier and host on both kinds of toast
+/// The lightweight card inside this add-in: live results through the real notifier and host on the toast's own STA
 /// thread, the display-change subscription, and the scroll bar of an expanded card beside the update window.
 /// </summary>
 internal static class LiveDeliveryTests
@@ -44,15 +44,29 @@ internal static class LiveDeliveryTests
             CheckDirectPathsDrawAtOnce();
             CheckCardNamesTheAppAndHistoryTheGateway();
             CheckFailedBurstPaintIsContained();
-            CheckLiveResults(dedicatedThread: false);
-            // Last: the fallback thread creates the process's only WPF Application.
-            CheckLiveResults(dedicatedThread: true);
+            CheckLiveResults();
         }
         finally
         {
             PluginSettings.FilePathOverride = previousPath;
             try { Directory.Delete(directory, recursive: true); } catch { }
         }
+    }
+
+    internal static void DrainHost(McpToastHost host)
+    {
+        var dispatcher = Field<Dispatcher>(host, "_dispatcher");
+        if (dispatcher != null && !dispatcher.HasShutdownStarted)
+            dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+    }
+
+    internal static T OnHost<T>(McpToastHost host, Func<McpToastManager, T> read)
+    {
+        var dispatcher = Field<Dispatcher>(host, "_dispatcher");
+        var manager = Field<McpToastManager>(host, "_manager");
+        if (dispatcher == null || manager == null || dispatcher.HasShutdownStarted)
+            return default(T);
+        return dispatcher.Invoke(() => read(manager), DispatcherPriority.ContextIdle);
     }
 
     /// <summary>LW-07: the card opens under the pointer, takes a result and closes on one UI thread after another.</summary>
@@ -121,19 +135,11 @@ internal static class LiveDeliveryTests
     /// LW-08: 50 results that each reach the toast thread on their own are coalesced and end in the right state; a
     /// status card does not wait for the burst interval; closing never hangs or brings a card back.
     /// </summary>
-    private static void CheckLiveResults(bool dedicatedThread)
+    private static void CheckLiveResults()
     {
-        var mode = dedicatedThread ? "dedicated toast thread" : "Navisworks dispatcher";
+        const string mode = "dedicated toast thread";
         var host = new McpToastHost();
-        if (dedicatedThread)
-        {
-            if (Application.Current != null)
-                throw new Exception("The fallback thread needs a process without a WPF Application.");
-        }
-        else
-        {
-            host.SetHostDispatcher(Dispatcher.CurrentDispatcher);
-        }
+        host.SetHostDispatcher(Dispatcher.CurrentDispatcher);
         var notifier = new McpToastNotifier(host, () => true);
         McpToastManager manager;
         try
@@ -141,8 +147,8 @@ internal static class LiveDeliveryTests
             Complete(notifier, "first_tool", true);
             var dispatcher = Field<Dispatcher>(host, "_dispatcher");
             manager = Field<McpToastManager>(host, "_manager");
-            if (dispatcher.CheckAccess() == dedicatedThread)
-                throw new Exception(mode + ": the host chose the other thread.");
+            if (dispatcher.CheckAccess())
+                throw new Exception(mode + ": the host must run the card on its own thread, not Navisworks' dispatcher.");
             T On<T>(Func<T> read) => dispatcher.Invoke(read, DispatcherPriority.Send);
             void Drain() => dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
             McpToastWindow Window() => Field<McpToastWindow>(manager, "_window");
@@ -170,8 +176,11 @@ internal static class LiveDeliveryTests
             var allowed = elapsed / BurstIntervalMs + 2; // one per interval, plus the leading and the trailing repaint
             if (repaints > allowed)
                 throw new Exception($"{mode}: 50 results repainted {repaints} times in {elapsed} ms, expected at most {allowed}.");
-            if (Text("_miniSuccessText") != "46" || Text("_miniFailText") != "5")
-                throw new Exception($"{mode}: final counters are {Text("_miniSuccessText")}/{Text("_miniFailText")}, expected 46/5.");
+            var finalCounts = On(() => Tuple.Create(
+                Field<RollingToastNumber>(Window(), "_successCount").Value,
+                Field<RollingToastNumber>(Window(), "_failedCount").Value));
+            if (finalCounts.Item1 != 46 || finalCounts.Item2 != 5)
+                throw new Exception($"{mode}: final counters are {finalCounts.Item1}/{finalCounts.Item2}, expected 46/5.");
             if (notifier.History.Snapshot().Length != 51)
                 throw new Exception(mode + ": coalescing repaints must not drop calls from History.");
 
@@ -250,36 +259,48 @@ internal static class LiveDeliveryTests
             Complete(notifier, "parked_one", true);
             Complete(notifier, "parked_two", false);
             notifier.FlushPendingIfUsable();
-            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-            var started = Field<McpToastManager>(host, "_manager");
-            if (started != null && Field<McpToastWindow>(started, "_window") != null)
+            DrainHost(host);
+            if (OnHost(host, m => Field<McpToastWindow>(m, "_window") != null))
                 throw new Exception("A hidden Navisworks frame must keep the card parked.");
 
             owner.Show();
             notifier.FlushPendingIfUsable();
-            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-            var window = Field<McpToastWindow>(Field<McpToastManager>(host, "_manager"), "_window");
-            if (window == null || Field<TextBlock>(window, "_toolText").Text != "Parked Two"
-                || Field<TextBlock>(window, "_miniSuccessText").Text != "1" || Field<TextBlock>(window, "_miniFailText").Text != "1")
+            var shown = OnHost(host, m =>
+            {
+                var window = Field<McpToastWindow>(m, "_window");
+                if (window == null) return Tuple.Create<string, int, int>(null, -1, -1);
+                return Tuple.Create(
+                    Field<TextBlock>(window, "_toolText").Text,
+                    Field<RollingToastNumber>(window, "_successCount").Value,
+                    Field<RollingToastNumber>(window, "_failedCount").Value);
+            });
+            if (shown == null || shown.Item1 != "Parked Two" || shown.Item2 != 1 || shown.Item3 != 1)
                 throw new Exception("The flush must show every parked result at once.");
 
             // While the user drags the card its window outlives a hidden frame, so here a flush could wait.
-            var manager = Field<McpToastManager>(host, "_manager");
-            StretchBurstInterval(manager);
-            window.IsHitTestVisible = false; // the real cursor must not end the pretended drag
-            Set(window, "_dragPending", true);
+            OnHost(host, m =>
+            {
+                StretchBurstInterval(m);
+                var window = Field<McpToastWindow>(m, "_window");
+                window.IsHitTestVisible = false; // the real cursor must not end the pretended drag
+                Set(window, "_dragPending", true);
+                return true;
+            });
             owner.Hide();
-            Set(manager, "_lastRenderTimestamp", 0L);
+            OnHost(host, m => { Set(m, "_lastRenderTimestamp", 0L); return true; });
             Complete(notifier, "parked_three", true);
-            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-            if (Field<TextBlock>(window, "_toolText").Text != "Parked Two")
+            if (OnHost(host, m => Field<TextBlock>(Field<McpToastWindow>(m, "_window"), "_toolText").Text) != "Parked Two")
                 throw new Exception("A hidden Navisworks frame must keep a new result off the dragged card.");
             owner.Show();
-            JustPainted(manager);
+            OnHost(host, m => { JustPainted(m); return true; });
             notifier.FlushPendingIfUsable();
-            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-            var flushed = Field<TextBlock>(window, "_toolText").Text;
-            Set(window, "_dragPending", false);
+            var flushed = OnHost(host, m =>
+            {
+                var window = Field<McpToastWindow>(m, "_window");
+                var text = Field<TextBlock>(window, "_toolText").Text;
+                Set(window, "_dragPending", false);
+                return text;
+            });
             if (flushed != "Parked Three")
                 throw new Exception("The flush waited for the burst interval; the card shows '" + flushed + "'.");
         }
@@ -300,42 +321,41 @@ internal static class LiveDeliveryTests
         var host = new McpToastHost();
         host.SetHostDispatcher(Dispatcher.CurrentDispatcher);
         var notifier = new McpToastNotifier(host, () => true);
-        void Drain() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
         try
         {
             Complete(notifier, "first_tool", true);
-            Drain();
-            var manager = Field<McpToastManager>(host, "_manager");
-            StretchBurstInterval(manager);
-            McpToastWindow Window() => Field<McpToastWindow>(manager, "_window");
-            string Text(string field) => Window() == null ? "(closed)" : Field<TextBlock>(Window(), field).Text;
-            void AtOnce(string path, Action trigger, Func<bool> drawn)
+            OnHost(host, m => { StretchBurstInterval(m); return true; });
+            string Text(string field) => OnHost(host, m =>
             {
-                JustPainted(manager);
+                var window = Field<McpToastWindow>(m, "_window");
+                return window == null ? "(closed)" : Field<TextBlock>(window, field).Text;
+            });
+            void AtOnce(string path, Action trigger, Func<McpToastManager, bool> drawn)
+            {
+                OnHost(host, m => { JustPainted(m); return true; });
                 trigger();
-                Drain();
-                if (!drawn())
+                if (!OnHost(host, drawn))
                     throw new Exception(path + " waited for the burst interval; the card shows '" + Text("_toolText") + "'.");
             }
 
-            JustPainted(manager);
+            OnHost(host, m => { JustPainted(m); return true; });
             Complete(notifier, "second_tool", true);
-            Drain();
             if (Text("_toolText") != "First Tool")
                 throw new Exception("A live result right after a paint must wait, or this check proves nothing.");
-            manager.Render();
+            OnHost(host, m => { m.Render(); return true; });
 
-            AtOnce("Pause for today", () => notifier.PauseForToday(), () => Window() == null);
+            AtOnce("Pause for today", () => notifier.PauseForToday(), m => Field<McpToastWindow>(m, "_window") == null);
             notifier.ResumeFromPause();
             Complete(notifier, "third_tool", true);
-            Drain();
-            manager.Render();
+            OnHost(host, m => { m.Render(); return true; });
             if (Text("_toolText") != "Third Tool") throw new Exception("The result after a pause did not show.");
             AtOnce("Turning toasts on", () => notifier.OnToastEnabledChanged(true),
-                () => Text("_toolText") == "Toast notifications enabled");
-            AtOnce("A new status", () => notifier.OnPreferenceSaveFailed(), () => Text("_toolText") == "Show branding");
+                m => Field<TextBlock>(Field<McpToastWindow>(m, "_window"), "_toolText").Text == "Toast notifications enabled");
+            AtOnce("A new status", () => notifier.OnPreferenceSaveFailed(),
+                m => Field<TextBlock>(Field<McpToastWindow>(m, "_window"), "_toolText").Text == "Show branding");
             AtOnce("An opacity preview", () => notifier.SetGlassOpacity(72, showPreview: true),
-                () => Text("_toolText") == "Glass opacity" && Text("_bodyText") == "72%");
+                m => Field<TextBlock>(Field<McpToastWindow>(m, "_window"), "_toolText").Text == "Glass opacity"
+                    && Field<TextBlock>(Field<McpToastWindow>(m, "_window"), "_bodyText").Text == "72%");
         }
         finally { notifier.Shutdown(); }
         Console.WriteLine("PASS: LW-08 pause, on/off, status and preview draw at once, right after a paint");
@@ -347,25 +367,22 @@ internal static class LiveDeliveryTests
         var host = new McpToastHost();
         host.SetHostDispatcher(Dispatcher.CurrentDispatcher);
         var notifier = new McpToastNotifier(host, () => true);
-        void Drain() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
         try
         {
             notifier.SetAgent("claude-code");
             Complete(notifier, "first_tool", true);
-            Drain();
-            var manager = Field<McpToastManager>(host, "_manager");
-            string Title() => Program.PlainText(Field<TextBlock>(Field<McpToastWindow>(manager, "_window"), "_titleText"));
+            string Title() => OnHost(host, m => Program.PlainText(Field<TextBlock>(Field<McpToastWindow>(m, "_window"), "_titleText")));
             if (Title() != "Navisworks \u00B7 Claude")
                 throw new Exception("Before the year is known the card must still name the app: " + Title());
 
             notifier.SetInstanceInfo("Navisworks 2027", "nwd-mcp 2027");
             Complete(notifier, "second_tool", true);
-            manager.Render();
+            OnHost(host, m => { m.Render(); return true; });
             if (Title() != "Navisworks 2027 \u00B7 Claude")
                 throw new Exception("The card must name the app, its year and the agent: " + Title());
 
             notifier.ShowHistory();
-            Drain();
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
             var history = Field<Window>(host, "_history");
             if (history == null || !history.IsVisible || !history.Title.StartsWith("nwd-mcp 2027 "))
                 throw new Exception("The History window must keep the gateway name: " + history?.Title);

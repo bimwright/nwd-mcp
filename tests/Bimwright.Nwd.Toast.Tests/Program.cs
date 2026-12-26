@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -9,6 +10,8 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Bimwright.Nwd.Shared.Infrastructure;
+using Bimwright.Nwd.Shared.Localization;
 using Bimwright.Nwd.Shared.Views.Toast;
 
 internal static class Program
@@ -35,6 +38,11 @@ internal static class Program
             if (args.Length == 1 && args[0] == "--delivery")
             {
                 LiveDeliveryTests.Run();
+                return 0;
+            }
+            if (args.Length == 1 && args[0] == "--own-thread")
+            {
+                ToastOwnThreadTests.Run();
                 return 0;
             }
             if (args.Length > 0 && args[0] == "--settings")
@@ -79,6 +87,7 @@ internal static class Program
             CheckCardWidthAndFailureAccent();
             CheckCompactBody();
             CheckCompactLayout();
+            CheckCountsShowOnlyInTheOpenCard();
             CheckNaNSafePlacement();
             CheckBrandingFollowsPreference();
             CheckIdentityRow();
@@ -96,6 +105,8 @@ internal static class Program
             UpdateNoticeChecks.Run();
             LiveDeliveryTests.Run();
             Console.WriteLine("PASS: single-card activity manager and WPF guards");
+            // Last: needs a process without a WPF Application, and then creates one.
+            ToastOwnThreadTests.Run();
             return 0;
         }
         catch (Exception ex)
@@ -106,8 +117,8 @@ internal static class Program
     }
 
     /// <summary>
-    /// Q11-Toast: the glass card is 324 DIP wide inside its transparent shadow margin, and a failed result keeps the
-    /// neutral optical rim and draws its cross in crimson ink.
+    /// BW-TOAST-006 (CP-01): the glass card is 300 DIP wide inside its transparent shadow margin, and a failed result
+    /// keeps the neutral optical rim and draws its cross in crimson ink.
     /// </summary>
     private static void CheckCardWidthAndFailureAccent()
     {
@@ -118,8 +129,8 @@ internal static class Program
             var card = (Border)typeof(McpToastWindow)
                 .GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic)
                 .GetValue(window);
-            if (Math.Abs(card.Width - 324) > 0.1)
-                throw new Exception($"Card width must be 324 DIP, got {card.Width}.");
+            if (Math.Abs(card.Width - 300) > 0.1)
+                throw new Exception($"Card width must be 300 DIP, got {card.Width}.");
         }
         finally { window.CloseImmediate(); }
 
@@ -140,7 +151,7 @@ internal static class Program
                 throw new Exception("A failed result must keep the neutral rim and draw its cross in crimson ink.");
         }
         finally { bad.CloseImmediate(); }
-        Console.WriteLine("PASS: card width 324 and crimson failure ink on the neutral rim");
+        Console.WriteLine("PASS: card width 300 and crimson failure ink on the neutral rim");
     }
 
     private const double TickLength = 13.95, CrossLength = 20.93;
@@ -228,26 +239,17 @@ internal static class Program
                 var toolBlock = (TextBlock)typeof(McpToastWindow).GetField("_toolText", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 var identityRow = (Border)typeof(McpToastWindow).GetField("_identityRow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 var dockExpandRow = (Border)typeof(McpToastWindow).GetField("_dockExpandRow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
-                var miniPill = (Border)typeof(McpToastWindow).GetField("_miniPill", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 var miniStatusPill = (Border)typeof(McpToastWindow).GetField("_miniStatusPill", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 var counterRow = (Viewbox)typeof(McpToastWindow).GetField("_counterRow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 if (PlainText(titleBlock) != "Navisworks" || (string)titleBlock.ToolTip != "Navisworks · PID " + processId)
                     throw new Exception("The resting card must name the app, with the owning process PID in the tooltip: " + PlainText(titleBlock));
                 if (toolBlock.Text != "List Layers")
                     throw new Exception("The primary line must name the latest tool.");
-                if (identityRow.Height != 16 || dockExpandRow.Height != 0 || miniPill.Visibility != Visibility.Visible || miniStatusPill.Visibility != Visibility.Collapsed)
-                    throw new Exception("The resting card must show the app line, the tool line and the mini count badge only.");
-                if (miniPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
-                    || miniStatusPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
-                    || miniPill.CornerRadius.TopLeft > miniPill.Height / 2.0 + 0.01)
-                    throw new Exception("Mini count pills must use radius <= height/2 (flat-edged stadium pill, never CornerRadius 999 oval).");
-                var miniFailGroup = (StackPanel)typeof(McpToastWindow).GetField("_miniFailGroup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
-                var miniCaptureGroup = (StackPanel)typeof(McpToastWindow).GetField("_miniCaptureGroup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
-                if (miniFailGroup.Visibility != Visibility.Visible || miniCaptureGroup.Visibility != Visibility.Visible)
-                    throw new Exception("Compact mini count pill must show all three green/red/blue status dots together.");
-                var miniReportGroup = (StackPanel)typeof(McpToastWindow).GetField("_miniReportGroup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
-                if (miniReportGroup.Visibility != Visibility.Collapsed)
-                    throw new Exception("The violet report count must stay out of the resting pill until the card holds a report.");
+                if (identityRow.Height != 16 || dockExpandRow.Height != 0 || miniStatusPill.Visibility != Visibility.Collapsed)
+                    throw new Exception("The resting card must show the app line and the tool line only.");
+                if (miniStatusPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
+                    || miniStatusPill.CornerRadius.TopLeft > miniStatusPill.Height / 2.0 + 0.01)
+                    throw new Exception("The status label must use radius <= height/2 (flat-edged stadium pill, never CornerRadius 999 oval).");
                 if (counterRow.Visibility != Visibility.Visible || counterRow.ToolTip != null)
                     throw new Exception("Activity counter dock must stay laid out for hover expansion without tooltips.");
                 var thumbnail = (Border)grid.Children[3];
@@ -288,6 +290,133 @@ internal static class Program
         if (Math.Abs(first - second) > 0.1)
             throw new Exception($"Activity card height changed ({first} -> {second}).");
         Console.WriteLine("PASS: r16 optical glass layout, identity/tool hierarchy, unified 4-column counter dock, right-aligned brand and stable height");
+    }
+
+    /// <summary>
+    /// BW-TOAST-006 (CP-01..CP-07): the resting card is 300 DIP wide and shows only the app line, the full tool name
+    /// and the close button; the open card shows all four named counts without dots at >= 10 DIP, keeps no tooltip over
+    /// the tool name (CP-07), and shows exact counts after a burst.
+    /// </summary>
+    private static void CheckCountsShowOnlyInTheOpenCard()
+    {
+        const string identity = "Navisworks 2027 \u00B7 Antigravity", closeGlyph = "\uE711";
+        const double fullSize = 11.5;
+        var longestTool = NwdCommandCatalog.All
+            .Select(c => ToolNameFormatter.Format(c.Name))
+            .OrderByDescending(name => name.Length)
+            .First();
+
+        var cursor = new Point(10, 10);
+        var window = new McpToastWindow(
+            new ActivitySnapshot(1, false, 128, 12, 24, longestTool, "Done", true, true, reports: 13),
+            null, null, null, null, null, () => cursor, () => false, instanceIdentity: identity);
+        try
+        {
+            window.CapturePointerBaseline();
+            window.SetPosition(50, 50);
+            window.Show();
+            window.PlayEnterAnimation();
+            Pump();
+            window.UpdateLayout();
+
+            var root = (Border)Field(window, "_root");
+            if (Math.Abs(root.ActualWidth - 300) > 0.1)
+                throw new Exception($"CP-01: card width must be 300 DIP, got {root.ActualWidth:0.#}.");
+            var shown = VisibleTexts(window);
+            if (!shown.SequenceEqual(new[] { closeGlyph, identity, longestTool }.OrderBy(t => t, StringComparer.Ordinal)))
+                throw new Exception($"CP-02: resting card must show app line, tool and close button only: {string.Join(" | ", shown)}.");
+            AssertNotCut((TextBlock)Field(window, "_titleText"), "resting");
+            foreach (var name in NwdCommandCatalog.All.Select(c => ToolNameFormatter.Format(c.Name)))
+            {
+                var toolText = (TextBlock)Field(window, "_toolText");
+                AssertTextFits(toolText, name, "resting");
+            }
+
+            typeof(McpToastWindow).GetMethod("BeginDetailsReveal", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(window, null);
+            Pump();
+            window.UpdateLayout();
+            shown = VisibleTexts(window);
+            foreach (var word in new[] { "success", "failed", "capture", "report" }.Select(k => L.T("toast.activity." + k)))
+                if (!shown.Contains(word))
+                    throw new Exception($"CP-04: open card must name counter '{word}': {string.Join(" | ", shown)}.");
+            foreach (var pair in new[] { ("_successCount", 128), ("_failedCount", 12), ("_captureCount", 24), ("_reportCount", 13) })
+            {
+                var number = (RollingToastNumber)Field(window, pair.Item1);
+                if (!number.IsVisible || number.Value != pair.Item2)
+                    throw new Exception($"CP-04: open card must show {pair.Item2} in {pair.Item1}.");
+            }
+            if (((TextBlock)Field(window, "_toolText")).ToolTip != null)
+                throw new Exception("CP-07: activity card tool name must have no tooltip over the open counters.");
+            var dock = (Border)Field(window, "_counterDock");
+            var size = fullSize * dock.TransformToAncestor(window).TransformBounds(new Rect(0, 0, 100, 10)).Width / 100;
+            if (size < 10)
+                throw new Exception($"CP-04: counters shrank to {size:0.0} DIP; must stay >= 10.");
+            if (TreeChildren<Border>(dock).Any(b => b.Width == 6 && b.Height == 6))
+                throw new Exception("CP-04: open counters must have no 6x6 dots.");
+        }
+        finally { window.CloseImmediate(); }
+
+        // CP-07: status cards keep their tooltip.
+        var status = new McpToastWindow(new ActivitySnapshot(1, true, 0, 0, 0, "nwd-mcp is ready", "Navisworks 2027", true, false),
+            null, null, null, null, null, motionEnabled: () => false);
+        try
+        {
+            if (((TextBlock)Field(status, "_toolText")).ToolTip == null)
+                throw new Exception("CP-07: status card must keep its tooltip.");
+        }
+        finally { status.CloseImmediate(); }
+
+        // CP-05: a burst while resting shows exact final counts when expanded.
+        var activity = new ActivityAggregator(() => 60);
+        var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => false, instanceIdentity: () => identity);
+        try
+        {
+            activity.RecordResult("Query", "ok", true, null, true);
+            manager.ScheduleRender();
+            for (var i = 1; i <= 50; i++)
+                if (activity.RecordResult("Burst tool " + i, "ok", i % 10 != 0, null, true)) manager.ScheduleRender();
+            var card = (McpToastWindow)typeof(McpToastManager).GetField("_window", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(manager);
+            var clock = Stopwatch.StartNew();
+            while (((TextBlock)Field(card, "_toolText")).Text != "Burst tool 50" && clock.ElapsedMilliseconds < 1500)
+                Pump();
+            if (((TextBlock)Field(card, "_toolText")).Text != "Burst tool 50")
+                throw new Exception("CP-05: burst did not settle on final tool.");
+            typeof(McpToastWindow).GetMethod("BeginDetailsReveal", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(card, null);
+            card.UpdateLayout();
+            foreach (var pair in new[] { ("_successCount", 46), ("_failedCount", 5) })
+            {
+                var number = (RollingToastNumber)Field(card, pair.Item1);
+                if (!number.IsVisible || number.RollPosition != pair.Item2)
+                    throw new Exception($"CP-05: after burst open card must show {pair.Item2} in {pair.Item1}, got {number.RollPosition}.");
+            }
+        }
+        finally { manager.DismissAllImmediate(); manager.Dispose(); }
+
+        Console.WriteLine($"PASS: BW-TOAST-006 300 DIP card shows app line and all {NwdCommandCatalog.All.Count} tool names in full; open card names 4 counts without dots or tooltip overlap");
+
+        object Field(object owner, string name) => owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(owner);
+        IEnumerable<T> TreeChildren<T>(DependencyObject rootNode) where T : DependencyObject
+        {
+            var count = VisualTreeHelper.GetChildrenCount(rootNode);
+            for (var i = 0; i < count; i++)
+            {
+                var child = VisualTreeHelper.GetChild(rootNode, i);
+                if (child is T typed) yield return typed;
+                foreach (var nested in TreeChildren<T>(child)) yield return nested;
+            }
+        }
+        List<string> VisibleTexts(McpToastWindow w) => TreeChildren<TextBlock>(w)
+            .Where(t => t.IsVisible && t.ActualWidth > 0)
+            .Select(PlainText).Where(t => !string.IsNullOrWhiteSpace(t)).OrderBy(t => t, StringComparer.Ordinal).ToList();
+        void AssertNotCut(TextBlock line, string state) => AssertTextFits(line, PlainText(line), state);
+        void AssertTextFits(TextBlock line, string text, string state)
+        {
+            var full = new TextBlock { FontFamily = line.FontFamily, FontSize = line.FontSize, FontWeight = line.FontWeight, Text = text };
+            full.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var room = ((FrameworkElement)line.Parent).ActualWidth - line.Margin.Left - line.Margin.Right;
+            if (full.DesiredSize.Width > room + 0.5)
+                throw new Exception($"CP-03: {state} card cuts '{text}': needs {full.DesiredSize.Width:0.#}, has {room:0.#}.");
+        }
     }
 
     private static void CheckNaNSafePlacement()

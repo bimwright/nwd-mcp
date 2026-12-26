@@ -175,17 +175,11 @@ internal static class ReadyCardChecks
         internal McpToastNotifier Notifier { get; }
         internal bool Enabled { get; set; } = true;
         internal bool DayIsTaken => File.Exists(_statePath);
-        internal string Title => Window == null ? null : Field<TextBlock>(Window, "_toolText").Text;
-        internal string Body => Window == null ? null : Field<TextBlock>(Window, "_bodyText").Text;
+        internal string Title => LiveDeliveryTests.OnHost(_host, m =>
+            Field<McpToastWindow>(m, "_window") is McpToastWindow w ? Field<TextBlock>(w, "_toolText").Text : null);
+        internal string Body => LiveDeliveryTests.OnHost(_host, m =>
+            Field<McpToastWindow>(m, "_window") is McpToastWindow w ? Field<TextBlock>(w, "_bodyText").Text : null);
         internal TimeSpan CloseAfter => Field<TimeSpan>(_host.Aggregator, "_idleTime");
-        private McpToastWindow Window
-        {
-            get
-            {
-                var manager = Field<McpToastManager>(_host, "_manager");
-                return manager == null ? null : Field<McpToastWindow>(manager, "_window");
-            }
-        }
 
         /// <summary>What Navisworks' Idle event does.</summary>
         internal void Idle(bool mcpRunning = true, int times = 1)
@@ -194,11 +188,15 @@ internal static class ReadyCardChecks
             {
                 Notifier.FlushPendingIfUsable();
                 Notifier.ShowReadyOncePerDay(App, mcpRunning);
-                Drain();
+                LiveDeliveryTests.DrainHost(_host);
             }
         }
 
-        internal void Complete(string tool) => Notifier.OnCompleted(tool, "{\"ok\":true,\"data\":{}}", true, null, null);
+        internal void Complete(string tool)
+        {
+            Notifier.OnCompleted(tool, "{\"ok\":true,\"data\":{}}", true, null, null);
+            LiveDeliveryTests.DrainHost(_host);
+        }
         public void Dispose() => Notifier.Shutdown();
     }
 
