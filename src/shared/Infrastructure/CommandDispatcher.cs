@@ -60,6 +60,8 @@ public sealed class CommandDispatcher
         {
             var result = cmd.Execute(ctx, env.Params ?? new JObject());
             Normalize(env, ctx, result, started);
+            if (!result.Ok && result.Error != null && !string.IsNullOrEmpty(result.Error.Message))
+                result.Error.Message = ErrorSanitizer.Sanitize(result.Error.Message);
             if (before is { } prior)
             {
                 var after = ctx.ReadDocument!();

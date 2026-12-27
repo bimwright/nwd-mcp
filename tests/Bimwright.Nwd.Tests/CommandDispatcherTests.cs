@@ -45,6 +45,29 @@ public sealed class CommandDispatcherTests
         Assert.DoesNotContain(@"C:\secret", r.Error!.Message);   // path stripped
     }
 
+    // BW-REDACT-001 FC-RED-01 / FC-RED-02: handler-returned errors are sanitized on wire.
+    [Fact]
+    public void HandlerReturnedErrorMessageIsSanitized()
+    {
+        var d = Make(new FakeCmd
+        {
+            Name = "get_document_info",
+            IsReadOnly = true,
+            Body = () => NwdCommandResult.Fail(Guid.Empty, "READ_FAILED",
+                @"Cannot inspect C:\Users\alice\Client Acme\site.nwd or Tower East.nwc",
+                new NwdResponseMeta())
+        });
+
+        var r = d.Dispatch(new NwdCommandContext(), new NwdCommandEnvelope { Command = "get_document_info" });
+
+        Assert.False(r.Ok);
+        Assert.NotNull(r.Error);
+        Assert.DoesNotContain("Client Acme", r.Error!.Message);
+        Assert.DoesNotContain("Tower East", r.Error.Message);
+        Assert.Contains("<path>", r.Error.Message);
+        Assert.Contains("<model_file>", r.Error.Message);
+    }
+
     [Fact]
     public void SendCodeBlockedUnlessEnabled()
     {
