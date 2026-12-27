@@ -319,6 +319,62 @@ public sealed class ErrorSanitizerAndSpillHardeningTests : IDisposable
         Assert.Equal(Path.Combine(root, "Bimwright", "nwd-mcp", "spill"), ResponseSpillWriter.DefaultDirectory);
     }
 
+    // BW-REDACT-001 FC-RED-01 / FC-RED-02: wire errors mask forward-slash/single-quoted paths and standalone/quoted model filenames.
+    [Theory]
+    [InlineData("Cannot append Tower East.nwc to current scene.", "Tower East", "<model_file>")]
+    [InlineData("Model 'Site Coordination.nwd' is locked.", "Site Coordination", "<model_file>")]
+    [InlineData("Failed to read D:/Projects/Client Acme/Campus.nwf from disk.", "Client Acme", "<path>")]
+    [InlineData(@"Access to '\\fileserver\Shared Folder\Client Acme\Tower.nwd' is denied.", "Shared Folder", "<path>")]
+    public void ErrorSanitizer_masks_model_filenames_and_spaced_paths(string raw, string forbidden, string expectedMarker)
+    {
+        var sanitized = ErrorSanitizer.Sanitize(raw);
+
+        Assert.DoesNotContain(forbidden, sanitized, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(expectedMarker, sanitized);
+    }
+
+    [Fact]
+    public void ErrorSanitizer_keeps_text_after_single_quoted_path()
+    {
+        var sanitized = ErrorSanitizer.Sanitize(@"'C:\Jobs\O'Brien\Tower.nwd' is in use.");
+        Assert.Equal("'<path>' is in use.", sanitized);
+    }
+
+    // BW-REDACT-001 FC-RED-03 / FC-RED-04: bare Navisworks extensions survive both wire and ToolBaker redaction.
+    [Theory]
+    [InlineData("Open a model file (.nwd, .nwf, .nwc).")]
+    [InlineData("Expected a .nwd, '.nwf', or `.nwc` file, or *.nwd.")]
+    [InlineData(@"{""error"":""Expected a .nwd""}")]
+    public void Redaction_preserves_bare_navisworks_extensions(string message)
+    {
+        Assert.Equal(message, ErrorSanitizer.Sanitize(message));
+        Assert.Equal(message, BakeRedactor.RedactIssueText(message));
+    }
+
+    [Fact]
+    public void ErrorSanitizer_keeps_bare_extension_next_to_real_model_filename()
+    {
+        var sanitized = ErrorSanitizer.Sanitize("No .nwd file named Tower East.nwd; give an .nwc path, not Level 1.nwc.");
+
+        Assert.DoesNotContain("Tower East", sanitized);
+        Assert.DoesNotContain("Level 1", sanitized);
+        Assert.StartsWith("No .nwd ", sanitized);
+        Assert.Contains("; give an .nwc path", sanitized);
+        Assert.Contains("<model_file>", sanitized);
+    }
+
+    // BW-REDACT-001 FC-RED-05: linear-time redaction on long near-miss input.
+    [Fact]
+    public void RedactIssueText_large_near_miss_completes_quickly()
+    {
+        var input = string.Join(" ", Enumerable.Repeat("Model", 25000)) + ".nwx";
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var redacted = BakeRedactor.RedactIssueText(input);
+        sw.Stop();
+        Assert.Equal(input, redacted);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"Redaction took {sw.Elapsed.TotalMilliseconds:N0} ms.");
+    }
+
     public void Dispose()
     {
         try { if (Directory.Exists(_dir)) Directory.Delete(_dir, true); } catch { }
