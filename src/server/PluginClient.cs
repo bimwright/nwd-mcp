@@ -52,6 +52,9 @@ public sealed class PluginClient
     /// <summary>Saved agent reports (FC-RPT-04).</summary>
     internal Reports.ReportStore ReportStore { get; }
 
+    /// <summary>True when GitHub release checks are disabled by config, env, or CLI.</summary>
+    internal bool DisableUpdateCheck => _config.DisableUpdateCheck;
+
     private const int MaxCatalogAttempts = 3;
     private readonly object _catalogGate = new();
     private readonly HashSet<string> _pushedCatalogKeys = new(StringComparer.Ordinal);

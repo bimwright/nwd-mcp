@@ -13,6 +13,7 @@ public static class PluginSettings
 {
     public const string EnvEnableToast = "BIMWRIGHT_NWD_ENABLE_TOAST";
     public const string EnvRecordCalls = "BIMWRIGHT_NWD_RECORD_CALLS";
+    public const string EnvDisableUpdateCheck = "BIMWRIGHT_DISABLE_UPDATE_CHECK";
     public const bool DefaultEnableToast = true;
     public const bool DefaultRecordCalls = false;
     public const int DefaultToastIdleSeconds = 20;
@@ -103,6 +104,42 @@ public static class PluginSettings
         if (env.HasValue)
             return env.Value;
         return ReadRecordCalls(FilePath) ?? DefaultRecordCalls;
+    }
+
+    /// <summary>
+    /// True when GitHub release checks are disabled via <see cref="EnvDisableUpdateCheck"/>
+    /// or <c>disableUpdateCheck</c> in <c>nwdmcp.config.json</c> (env overrides JSON; corrupt
+    /// JSON or non-boolean value fails closed to disabled).
+    /// </summary>
+    public static bool LoadDisableUpdateCheck(Func<string, string?>? envLookup = null)
+    {
+        var lookup = envLookup ?? Environment.GetEnvironmentVariable;
+        var env = ParseBool(lookup(EnvDisableUpdateCheck));
+        if (env.HasValue)
+            return env.Value;
+        return ReadDisableUpdateCheck(FilePath) ?? false;
+    }
+
+    internal static bool? ReadDisableUpdateCheck(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return null;
+        try
+        {
+            var root = JToken.Parse(File.ReadAllText(path)) as JObject;
+            if (root == null)
+                return true;
+            var value = root["disableUpdateCheck"];
+            if (value == null || value.Type == JTokenType.Null)
+                return null;
+            if (value.Type == JTokenType.Boolean)
+                return value.Value<bool>();
+            return true;
+        }
+        catch
+        {
+            return true;
+        }
     }
 
     public static bool SaveEnableToast(bool enabled)

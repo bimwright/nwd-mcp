@@ -246,4 +246,21 @@ public sealed class HealthToolsTests : IDisposable
         Assert.Equal(versionAlignment, (string?)data["mcp"]?["version_alignment"]);
         Assert.Equal(revisionAlignment, (string?)data["mcp"]?["revision_alignment"]);
     }
+
+    [Fact]
+    public async Task Disabled_update_check_skips_http_even_when_check_updates_is_true()
+    {
+        var client = new PluginClient(new NwdMcpConfig { DescriptorDirectory = _root, DisableUpdateCheck = true });
+        var tools = new QueryTools(client, new ReleaseUpdateCheck(_httpClient));
+
+        var data = JObject.Parse(await tools.HealthCheck(check_updates: true));
+        Assert.Equal(0, _http.Calls);
+        Assert.Equal("not_checked", (string?)data["update"]?["status"]);
+        Assert.Equal("disabled_by_config", (string?)data["update"]?["reason"]);
+        Assert.Null(data["update"]!.Value<bool?>("update_available"));
+        Assert.Equal("disabled_by_config", (string?)data["update"]?["components"]?["server"]?["comparison_reason"]);
+        Assert.Equal("disabled_by_config", (string?)data["update"]?["components"]?["plugin"]?["comparison_reason"]);
+        Assert.Equal("disabled", (string?)data["update_guidance"]?["mode"]);
+        Assert.False(data["update_guidance"]!.Value<bool>("requires_user_authorization"));
+    }
 }
