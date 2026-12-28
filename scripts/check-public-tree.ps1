@@ -9,7 +9,7 @@ $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 # product documentation; notes, plans and raw evidence stay outside the repo.
 $publicDocs = @(
     'README.md', 'README.vi.md', 'README.ja.md', 'README.zh-CN.md',
-    'CHANGELOG.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'SECURITY.md',
+    'CHANGELOG.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'PRIVACY.md', 'SECURITY.md',
     'ARCHITECTURE.md', 'AGENTS.md',
     'docs/install.md', 'docs/mcp-client-wiring.md', 'docs/tools.md', 'docs/toolbaker.md',
     'docs/configuration.md', 'docs/safety.md', 'docs/host-ui.md', 'docs/workflows.md',

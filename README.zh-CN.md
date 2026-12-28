@@ -170,6 +170,7 @@ Autodesk.Navisworks.Api (2022-2027)
 | [docs/tools.md](docs/tools.md) | 15 个工具组全部 45 个 MCP 工具完整参考 |
 | [docs/configuration.md](docs/configuration.md) | CLI 参数、环境变量、响应预算、落盘文件与调用日志 |
 | [docs/safety.md](docs/safety.md) | 目标绑定、28 个只读工具白名单、权限策略、C# 脚本与健康检查 |
+| [PRIVACY.md](PRIVACY.md) | 无遥测说明、关闭 GitHub 更新检查、本地数据清单与 AI 客户端边界 |
 | [docs/host-ui.md](docs/host-ui.md) | 活动 Toast、今日静音、功能区控件、会话历史与 Agent 报告 |
 | [docs/workflows.md](docs/workflows.md) | 推荐 BIM 协调工作流与手动冒烟测试清单 |
 | [docs/toolbaker.md](docs/toolbaker.md) | ToolBaker 编译器安全策略与调度授权 |

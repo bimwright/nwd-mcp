@@ -19,6 +19,7 @@ Configuration precedence for every gateway setting is:
 | ToolBaker (plug-in) | (host env only) | `BIMWRIGHT_NWD_PLUGIN_ENABLE_TOOLBAKER` | (none) | `true` (unset = on) |
 | Adaptive bake (server) | `--enable-adaptive-bake` / `--disable-adaptive-bake` | `BIMWRIGHT_NWD_ENABLE_ADAPTIVE_BAKE` | `enableAdaptiveBake` | `true` |
 | Adaptive bake (plug-in) | (host env only) | `BIMWRIGHT_NWD_PLUGIN_ENABLE_ADAPTIVE_BAKE` | (none) | `true` (unset = on) |
+| Disable GitHub update checks (server and plug-in) | `--disable-update-check` / `--enable-update-check` | `BIMWRIGHT_DISABLE_UPDATE_CHECK` | `disableUpdateCheck` | `false` |
 | Toolset filter | `--toolsets <csv>` | `BIMWRIGHT_NWD_TOOLSETS` | `toolsets` | all 15 toolsets |
 | Initial target | `--target <selector>` | `BIMWRIGHT_NWD_TARGET` | `target` | auto |
 | Command timeout (ms) | `--timeout-ms <n>` | `BIMWRIGHT_NWD_TIMEOUT_MS` | `timeoutMs` | `30000` (must be >= `1`) |
@@ -73,7 +74,7 @@ Call logging is **off by default**.
 - `--disable-call-log` prevents creation or appending of both logs for this gateway.
 - Each request carries the gateway's call-log choice to the matching plug-in, overriding the host's ribbon/Status **Record** toggle, saved `recordCalls`, and `BIMWRIGHT_NWD_RECORD_CALLS` without changing those settings or other gateways. The host toggle stays as fallback only for legacy gateways that omit the choice.
 - `send_code` log entries record `code_length` and `code_sha256` instead of script source code. The same holds for the source of modules sent with a script (`resolved_modules`), `nwd_save_code_module` source and `nwd_save_skill` content; `nwd_list_code_modules` results are logged without module source.
-- Errors and results are logged with Windows and UNC paths replaced by `<path>`, and with bearer tokens, `sk-` keys, the values of JSON `password`/`token`/`secret`/`api_key`/`authorization` fields and connection-string `Password=`/`Pwd=` values replaced by `***`. The gateway log records the tool's result text (its JSON), not the MCP envelope around it. A result over 4,000 characters (an error over 2,000) is cut and ends with `…[truncated, N chars]`.
+- Errors and results are logged with Windows, UNC, and Unix paths replaced by `<path>`, and with bearer tokens, `sk-` / `AKIA` / GitHub keys, full multiline/escaped/truncated PEM private key blocks, the values of JSON/escaped-JSON `password`/`token`/`secret`/`api_key`/`authorization` fields, unquoted `password=`/`password:` pairs, and connection-string `Password=`/`Pwd=` values replaced by `***`. The gateway log records the tool's result text (its JSON), not the MCP envelope around it. A result over 4,000 characters (an error over 2,000) is cut and ends with `…[truncated, N chars]`. See [PRIVACY.md](../PRIVACY.md) for the full local data inventory and update-check opt-out details.
 
 Rotation and retention:
 

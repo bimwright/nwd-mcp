@@ -47,7 +47,7 @@ Security updates are provided for the latest stable release series only. Develop
 - Discovery and call-log locks use per-session `Local\` mutex names instead of machine-wide `Global\` names, so another Windows session cannot hold or block them.
 
 ### Secret masking
-- `ErrorSanitizer` and `TextRedactor` strip Windows, UNC, spaced, and Unix absolute paths and redact API keys, Bearer tokens, passwords, and authentication tokens from errors and logs while preserving exception type names and filenames.
+- `SecretMasker`, `ErrorSanitizer`, and `TextRedactor` strip Windows, UNC, spaced, and Unix absolute paths and redact API keys (`sk-*`, `AKIA*`/`ASIA*`, `gh[pousr]_*`/`github_pat_*`), Bearer tokens, full multiline/JSON-escaped/truncated PEM private key blocks, passwords (JSON, escaped JSON, and unquoted key-value/connection strings), and authentication tokens from errors and logs while preserving exception type names and bare extensions. See [PRIVACY.md](PRIVACY.md) for local storage and outbound update-check controls.
 
 ### Network binding
 - TCP listener binds strictly to `127.0.0.1` on an OS-assigned ephemeral port (no LAN bind option).
