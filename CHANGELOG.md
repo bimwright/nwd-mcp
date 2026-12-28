@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v2.6.2 - 2026-12-28
+
+Clash Detective toolsets (45 tools total), .NET 10 LTS and ModelContextProtocol 2.5.0, a lighter dedicated-thread 300 DIP activity toast, selective Navisworks year installs, privacy documentation, unified update-check opt-out, and hardened secret/path redaction.
+
 ### Clash Detective
 
 - New `clash` toolset: `nwd_list_clash_tests` lists the document's clash tests (type, status, tolerance, last run, result counts per status) and `nwd_get_clash_results` pages through one test's results (status filter, distance, center, assignee, description, and the two clashing objects with name, type, Revit element id, level and file).
@@ -9,10 +13,16 @@
 - Navisworks 2026 and 2027 use `Assignee` objects and 2027 dropped `DocumentClashTests.Tests`; the plug-in reads tests through `TestsData.Value.TestsRoot` in every year and handles the assignee change per year.
 - Catalog counts: default / `--toolsets all` **45** tools, `--read-only` **28** tools, `--disable-send-code` **42** tools (were 40 / 26 / 37).
 
+### Privacy, security, and update checks
+
+- Add `PRIVACY.md` documenting local-only storage, outbound GitHub update-check requests, and AI client data boundaries, linked from all READMEs, `SECURITY.md`, `docs/safety.md`, `docs/configuration.md`, and the Windows Setup wizard.
+- Unify GitHub update-check opt-out across the MCP server and the Navisworks plug-in via `--disable-update-check` / `--enable-update-check`, `BIMWRIGHT_DISABLE_UPDATE_CHECK`, and `"disableUpdateCheck": true` in `%LOCALAPPDATA%\Bimwright\nwd-mcp\nwdmcp.config.json` (precedence CLI > environment > JSON; when disabled, `nwd_health_check(check_updates=true)` makes no network request and reports `update.reason = "disabled_by_config"` and `update_guidance.mode = "disabled"`), and raise the plug-in interactive History/Status update-check cooldown from 30 minutes to 4 hours.
+- Harden secret and path redaction in `SecretMasker` and `TextRedactor` to redact full multiline, escaped, and truncated PEM private key blocks, unquoted `password=`/`password:` pairs, and paths in logs.
+- Align error and draft redaction across the bimwright family: `ErrorSanitizer` and `CommandDispatcher` now redact forward-slash Windows paths, single-quoted paths and standalone/quoted `.nwd`/`.nwf`/`.nwc` file names (`<model_file>`) on wire errors, and both `ErrorSanitizer` and `BakeRedactor` preserve bare file-type extensions (`.nwd, .nwf, .nwc`, `(.nwd)`, `'.nwf'`, `` `.nwc` ``, `*.nwd`, and JSON strings ending in a bare extension) while using non-greedy segment-based path redaction.
+
 ### Other changes
 
-- Align error and draft redaction across the bimwright family: `ErrorSanitizer` and `CommandDispatcher` now redact forward-slash Windows paths, single-quoted paths and standalone/quoted `.nwd`/`.nwf`/`.nwc` file names (`<model_file>`) on wire errors, and both `ErrorSanitizer` and `BakeRedactor` preserve bare file-type extensions (`.nwd, .nwf, .nwc`, `(.nwd)`, `'.nwf'`, `` `.nwc` ``, `*.nwd`, and JSON strings ending in a bare extension) while using non-greedy segment-based path redaction.
-- Make the resting activity toast simpler and 300 DIP wide (was 324 DIP), as in `dwg-mcp` #71 and `rvt-mcp` #189. The resting card shows only the app/agent line, the full tool name and the close button (all 44 Navisworks tool names fit without truncation). Counts appear only in the expanded card, with their words and no dots, and the activity card's tool name no longer shows a tooltip over the open counters.
+- Make the resting activity toast simpler and 300 DIP wide (was 324 DIP), as in `dwg-mcp` #71 and `rvt-mcp` #189. The resting card shows only the app/agent line, the full tool name and the close button (all 45 Navisworks tool names fit without truncation). Counts appear only in the expanded card, with their words and no dots, and the activity card's tool name no longer shows a tooltip over the open counters.
 - Keep the activity toast working while Navisworks is busy loading or updating a model (as in `rvt-mcp` #187 and `dwg-mcp` #70). The card now runs on its own STA thread with no owner window, subscribes to display changes off the toast thread (`.NET Framework 4.8`), and no longer creates the process's WPF `Application`. Status, History, Reports and the update window stay on Navisworks' UI thread.
 - `install.ps1 -Years` and the Windows Setup now change only the Navisworks versions you choose, as in rvt-mcp. Until now every version that already had nwd-mcp was updated as well. A version you leave out keeps its plug-in and is reported as `unchanged`, with the warning `MANAGED_YEAR_KEPT` when it does not match the new server. Without `-Years`, all of them are updated as before.
 - Move the server to .NET 10 LTS. The Setup ZIP and the Windows Setup include the runtime, so nothing changes for them; the framework-dependent NuGet tool `Bimwright.Nwd.Server` now needs .NET 10. The plug-ins stay on .NET Framework 4.8.
