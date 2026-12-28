@@ -59,16 +59,44 @@ public sealed class UpdateCheckTests : IDisposable
         Assert.Equal("v2.6.0", first.LatestVersion);
         Assert.DoesNotContain("New clash filter", File.ReadAllText(StatePath)); // release notes are not kept
 
-        // 20 minutes later: within both 24h and 30m cooldowns -> no extra fetch, cached release preserved
-        var second = await UpdateChecker.CheckAsync("2.5.2", StatePath, Fetch, t0.AddMinutes(20), UpdateChecker.InteractiveCheckInterval);
+        // 3 hours later: within both 24h and 4h cooldowns -> no extra fetch, cached release preserved
+        Assert.Equal(TimeSpan.FromHours(4), UpdateChecker.InteractiveCheckInterval);
+        var second = await UpdateChecker.CheckAsync("2.5.2", StatePath, Fetch, t0.AddHours(3), UpdateChecker.InteractiveCheckInterval);
         Assert.Equal(1, calls);
         Assert.Equal("v2.6.0", second?.LatestVersion);
         Assert.Equal("https://github.com/bimwright/nwd-mcp/releases/tag/v2.6.0", second?.ReleaseUrl);
 
-        // 35 minutes later with interactive 30m interval -> fetches again
-        var third = await UpdateChecker.CheckAsync("2.5.2", StatePath, Fetch, t0.AddMinutes(35), UpdateChecker.InteractiveCheckInterval);
+        // 4 hours + 5 minutes later with interactive 4h interval -> fetches again
+        var third = await UpdateChecker.CheckAsync("2.5.2", StatePath, Fetch, t0.AddHours(4).AddMinutes(5), UpdateChecker.InteractiveCheckInterval);
         Assert.Equal(2, calls);
         Assert.Equal("v2.6.0", third?.LatestVersion);
+    }
+
+    [Fact]
+    public void PluginSettings_LoadDisableUpdateCheck_honors_env_over_json_and_fails_closed_on_corrupt_json()
+    {
+        var prevPath = Bimwright.Nwd.Shared.Config.PluginSettings.FilePathOverride;
+        var configPath = Path.Combine(_dir, "nwdmcp.config.json");
+        Directory.CreateDirectory(_dir);
+        try
+        {
+            Bimwright.Nwd.Shared.Config.PluginSettings.FilePathOverride = configPath;
+            Assert.False(Bimwright.Nwd.Shared.Config.PluginSettings.LoadDisableUpdateCheck(_ => null));
+            Assert.True(Bimwright.Nwd.Shared.Config.PluginSettings.LoadDisableUpdateCheck(
+                name => name == UpdateChecker.DisableEnvVar ? "yes" : null));
+
+            File.WriteAllText(configPath, "{\"disableUpdateCheck\": true}");
+            Assert.True(Bimwright.Nwd.Shared.Config.PluginSettings.LoadDisableUpdateCheck(_ => null));
+            Assert.False(Bimwright.Nwd.Shared.Config.PluginSettings.LoadDisableUpdateCheck(
+                name => name == UpdateChecker.DisableEnvVar ? "0" : null));
+
+            File.WriteAllText(configPath, "{not-valid-json");
+            Assert.True(Bimwright.Nwd.Shared.Config.PluginSettings.LoadDisableUpdateCheck(_ => null));
+        }
+        finally
+        {
+            Bimwright.Nwd.Shared.Config.PluginSettings.FilePathOverride = prevPath;
+        }
     }
 
     [Fact]

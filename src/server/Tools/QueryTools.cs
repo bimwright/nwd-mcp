@@ -124,9 +124,11 @@ public sealed class QueryTools
         var gateway = _client.GatewayIdentity;
         var plugin = connected ? data["setup_plugin"] as JObject : null;
         HealthRuntimeInfo.Enrich(data, gateway, connected);
-        data["update"] = check_updates
-            ? await _updates.CheckAsync(gateway, plugin, ct)
-            : ReleaseUpdateCheck.NotChecked(gateway, plugin);
+        data["update"] = _client.DisableUpdateCheck
+            ? ReleaseUpdateCheck.Disabled(gateway, plugin)
+            : check_updates
+                ? await _updates.CheckAsync(gateway, plugin, ct)
+                : ReleaseUpdateCheck.NotChecked(gateway, plugin);
         data["update_guidance"] = HealthRuntimeInfo.UpdateGuidance((JObject)data["update"]!);
         // FC-TGT-07: reported only when detected, so a normal health response is unchanged.
         if (_client.SandboxJson() is { } sandbox) data["sandbox"] = sandbox;

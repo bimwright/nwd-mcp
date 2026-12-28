@@ -13,6 +13,22 @@ namespace Bimwright.Nwd.Shared.Security;
 public static class TextRedactor
 {
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan PemRegexTimeout = TimeSpan.FromSeconds(1);
+
+    private static readonly Regex PemBlock = new(
+        @"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:[A-Z0-9]+ )?PRIVATE KEY(?: BLOCK)?-----",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant,
+        PemRegexTimeout);
+
+    private static readonly Regex TruncatedPemBlock = new(
+        @"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY(?: BLOCK)?-----(?:(?:\\r\\n|\\n|\r?\n)(?:(?:Proc-Type|DEK-Info):[^\r\n\\""']+|[A-Za-z0-9+/=]{4,}(?=$|\r|\n|\\r|\\n|""|')))*",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant,
+        PemRegexTimeout);
+
+    private static readonly Regex UnixPath = new(
+        @"/(?:home|Users|tmp|var|etc|opt|mnt)/[^\s""'<>|\\]+",
+        RegexOptions.Compiled,
+        RegexTimeout);
 
     private const string PathFileName =
         @"(?:(?:[^\s\\/""'<>|?*:;,()\[\]{}.`]+ +){1,8}[^\s\\/""'<>|?*:;,()\[\]{}`]*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_])|[^\s\\/""'<>|?*:;,()\[\]{}`]+)";
@@ -50,18 +66,36 @@ public static class TextRedactor
     // Each pattern with its replacement. A JSON secret keeps its key, so the text stays valid JSON.
     private static readonly (Regex Pattern, string Replacement)[] SecretPatterns =
     {
-        (new(@"sk-[A-Za-z0-9_\-]{10,}", RegexOptions.Compiled), "***"),
-        (new(@"(?i)bearer\s+[A-Za-z0-9_\-\.=+/]+", RegexOptions.Compiled), "***"),
-        (new(@"(?i)""(authorization|api[_\-]?key|password|auth[_\-]?token|token|secret)""\s*:\s*""[^""]+""", RegexOptions.Compiled), "\"$1\":\"***\""),
-        (new(@"(?i)\b(password|pwd)\s*=\s*[^;""\s]+", RegexOptions.Compiled), "$1=***"),
+        (new(@"sk-[A-Za-z0-9_\-]{10,}", RegexOptions.Compiled, RegexTimeout), "***"),
+        (new(@"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", RegexOptions.Compiled | RegexOptions.CultureInvariant, RegexTimeout), "***"),
+        (new(@"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", RegexOptions.Compiled | RegexOptions.CultureInvariant, RegexTimeout), "***"),
+        (new(@"(?i)bearer\s+[A-Za-z0-9_\-\.=+/]+", RegexOptions.Compiled, RegexTimeout), "***"),
+        (new(@"(?i)""(authorization|api[_\-]?key|password|auth[_\-]?token|access[_\-]?token|refresh[_\-]?token|client[_\-]?secret|token|secret)""\s*:\s*""(?:\\.|[^""\\\r\n])+""", RegexOptions.Compiled, RegexTimeout), "\"$1\":\"***\""),
+        (new(@"(?i)\\""(authorization|api[_\-]?key|password|auth[_\-]?token|access[_\-]?token|refresh[_\-]?token|client[_\-]?secret|token|secret)\\""\s*:\s*\\""(?:\\[^""\r\n]|[^""\\\r\n])+\\""", RegexOptions.Compiled, RegexTimeout), "\\\"$1\\\":\\\"***\\\""),
+        (new(@"(\b(?:auth[_\-]?token|access[_\-]?token|refresh[_\-]?token|client[_\-]?secret|api[_\-]?key|password)\b(?::(?!:)[ \t]*|=(?!=)))[^\s,&;'""()\[\]{}<>\\]+", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout), "$1***"),
+        (new(@"(?i)\b(pwd)\s*=\s*[^;""\s]+", RegexOptions.Compiled, RegexTimeout), "$1=***"),
     };
 
     public static string? Redact(string? text)
     {
         if (text == null) return null;
-        var redacted = RedactPaths(text);
-        foreach (var (pattern, replacement) in SecretPatterns) redacted = pattern.Replace(redacted, replacement);
-        return redacted;
+        try
+        {
+            var redacted = text;
+            if (redacted.IndexOf("-----BEGIN ", StringComparison.Ordinal) >= 0)
+            {
+                redacted = PemBlock.Replace(redacted, "***");
+                if (redacted.IndexOf("-----BEGIN ", StringComparison.Ordinal) >= 0)
+                    redacted = TruncatedPemBlock.Replace(redacted, "***");
+            }
+            redacted = RedactPaths(redacted);
+            foreach (var (pattern, replacement) in SecretPatterns) redacted = pattern.Replace(redacted, replacement);
+            return redacted;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return "[REDACTED: message timed out during redaction]";
+        }
     }
 
     internal static string RedactPaths(string text)
@@ -72,6 +106,7 @@ public static class TextRedactor
         {
             redacted = pattern.Replace(redacted, ReplacePathPreservingTrailingPunctuation);
         }
+        redacted = UnixPath.Replace(redacted, "<path>");
         return redacted;
     }
 

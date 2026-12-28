@@ -54,7 +54,7 @@ public sealed class UpdateInfo
 
 /// <summary>
 /// Background check against GitHub's latest release, at most one request per 24 h on startup
-/// (or 30 min on explicit History/Status UI open); every failure is silent.
+/// (or 4 h on explicit History/Status UI open); every failure is silent.
 /// Only stable vX.Y.Z tags count, so a prerelease or draft never prompts.
 /// </summary>
 public static class UpdateChecker
@@ -63,13 +63,21 @@ public static class UpdateChecker
     public const string ReleasesLatestUrl = "https://github.com/bimwright/nwd-mcp/releases/latest";
     public const string DisableEnvVar = "BIMWRIGHT_DISABLE_UPDATE_CHECK";
     public static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
-    public static readonly TimeSpan InteractiveCheckInterval = TimeSpan.FromMinutes(30);
+    public static readonly TimeSpan InteractiveCheckInterval = TimeSpan.FromHours(4);
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
 
     public static bool IsDisabled(Func<string, string?> env)
     {
-        var v = env(DisableEnvVar);
-        return v == "1" || string.Equals(v, "true", StringComparison.OrdinalIgnoreCase);
+        return Bimwright.Nwd.Shared.Config.PluginSettings.ParseBool(env(DisableEnvVar)) == true;
+    }
+
+    /// <summary>
+    /// True when update checks are disabled via <see cref="DisableEnvVar"/> or
+    /// <c>disableUpdateCheck</c> in <c>nwdmcp.config.json</c> (env overrides JSON).
+    /// </summary>
+    public static bool IsDisabled()
+    {
+        return Bimwright.Nwd.Shared.Config.PluginSettings.LoadDisableUpdateCheck();
     }
 
     /// <summary>Stable X.Y.Z (optional leading v); prereleases and build suffixes other than +meta are rejected.</summary>

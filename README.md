@@ -170,6 +170,7 @@ Complete tool catalog: [docs/tools.md](docs/tools.md). Benchmark: [docs/benchmar
 | [docs/tools.md](docs/tools.md) | Full reference for all 45 MCP tools across 15 toolsets |
 | [docs/configuration.md](docs/configuration.md) | CLI flags, environment variables, response budgets, spill files, call logging |
 | [docs/safety.md](docs/safety.md) | Target pinning, 28-tool read-only allowlist, permissions, C# scripting, health checks |
+| [PRIVACY.md](PRIVACY.md) | Zero-telemetry architecture, GitHub update-check opt-out, local data inventory, AI client boundary |
 | [docs/host-ui.md](docs/host-ui.md) | Activity toast, Pause for today, ribbon controls, session history, agent reports |
 | [docs/workflows.md](docs/workflows.md) | Recommended coordination workflows and manual smoke checklist |
 | [docs/toolbaker.md](docs/toolbaker.md) | ToolBaker compiler safety policy and dispatch authorization |

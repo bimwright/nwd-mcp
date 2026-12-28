@@ -13,7 +13,7 @@ namespace Bimwright.Nwd.Shared.Update;
 
 /// <summary>
 /// Coordinates the non-blocking GitHub latest-release check and shows UpdateNoticeWindow at most once per
-/// Navisworks session. Startup uses a 24h cooldown; opening History or Status uses a 30m cooldown.
+/// Navisworks session. Startup uses a 24h cooldown; opening History or Status uses a 4h cooldown.
 /// </summary>
 internal static class UpdateNoticeCoordinator
 {
@@ -31,7 +31,7 @@ internal static class UpdateNoticeCoordinator
         TriggerCheck(UpdateChecker.CheckInterval);
     }
 
-    /// <summary>Re-checks with a 30-minute cooldown when the user opens History or Status.</summary>
+    /// <summary>Re-checks with a 4-hour cooldown when the user opens History or Status.</summary>
     public static void TriggerFromUi()
     {
         TriggerCheck(UpdateChecker.InteractiveCheckInterval);
@@ -55,7 +55,7 @@ internal static class UpdateNoticeCoordinator
         var statePath = _statePath;
         var currentVersion = _currentVersion;
         if (string.IsNullOrEmpty(statePath) || string.IsNullOrEmpty(currentVersion)) return;
-        if (UpdateChecker.IsDisabled(Environment.GetEnvironmentVariable)) return;
+        if (UpdateChecker.IsDisabled()) return;
         if (Volatile.Read(ref _shown) != 0) return;
         if (Interlocked.CompareExchange(ref _inFlight, 1, 0) != 0) return;
 

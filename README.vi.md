@@ -170,6 +170,7 @@ Danh mục công cụ đầy đủ: [docs/tools.md](docs/tools.md). Benchmark: [
 | [docs/tools.md](docs/tools.md) | Tài liệu chi tiết cả 45 công cụ MCP trên 15 toolset |
 | [docs/configuration.md](docs/configuration.md) | Cờ CLI, biến môi trường, ngân sách phản hồi, tệp spill, ghi log lệnh |
 | [docs/safety.md](docs/safety.md) | Ghim phiên, danh sách 28 công cụ chỉ đọc, phân quyền, C# scripting, health check |
+| [PRIVACY.md](PRIVACY.md) | Không telemetry, cách tắt kiểm tra cập nhật GitHub, dữ liệu lưu cục bộ, ranh giới AI client |
 | [docs/host-ui.md](docs/host-ui.md) | Thẻ toast hoạt động, Pause for today, tab ribbon, lịch sử phiên, báo cáo agent |
 | [docs/workflows.md](docs/workflows.md) | Quy trình phối hợp khuyến nghị và danh mục kiểm tra smoke thủ công |
 | [docs/toolbaker.md](docs/toolbaker.md) | Chính sách biên dịch an toàn và phân quyền thực thi ToolBaker |

@@ -15,6 +15,7 @@ public sealed class NwdMcpConfig
     public bool EnableCallLog { get; set; }
     public bool EnableToolBaker { get; set; } = true;
     public bool EnableAdaptiveBake { get; set; } = true;
+    public bool DisableUpdateCheck { get; set; }
     public int TimeoutMs { get; set; } = 30000;
     public int MaxResponseBytes { get; set; } = 10 * 1024 * 1024;
 
@@ -49,6 +50,9 @@ public sealed class NwdMcpConfig
     public static NwdMcpConfig Load(string[] args)
     {
         var config = new NwdMcpConfig();
+        // Shared opt-out in %LOCALAPPDATA%\Bimwright\nwd-mcp\nwdmcp.config.json (lowest; overridden by --config, env, CLI).
+        var sharedOptOut = ReadSharedDisableUpdateCheck(Path.Combine(config.DescriptorDirectory, "nwdmcp.config.json"));
+        if (sharedOptOut.HasValue) config.DisableUpdateCheck = sharedOptOut.Value;
         ApplyJson(config, args);   // lowest precedence
         ApplyEnv(config);          // middle
         ApplyCli(config, args);    // highest
@@ -56,6 +60,28 @@ public sealed class NwdMcpConfig
         if (config.TimeoutMs < 1)
             throw new ArgumentException($"timeoutMs must be a positive number of milliseconds (got {config.TimeoutMs}).");
         return config;
+    }
+
+    private static bool? ReadSharedDisableUpdateCheck(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return null;
+        try
+        {
+            var root = JToken.Parse(File.ReadAllText(path)) as JObject;
+            if (root == null)
+                return true;
+            var value = root["disableUpdateCheck"];
+            if (value == null || value.Type == JTokenType.Null)
+                return null;
+            if (value.Type == JTokenType.Boolean)
+                return value.Value<bool>();
+            return true;
+        }
+        catch
+        {
+            return true;
+        }
     }
 
     /// <summary>Thresholds must be integers >= 1024 ordered warn &lt;= strong &lt;= budget &lt;= max.</summary>
@@ -89,6 +115,7 @@ public sealed class NwdMcpConfig
         if (o["enableCallLog"] is { } cl) c.EnableCallLog = JsonBool("enableCallLog", cl);
         if (o["enableToolBaker"] is { } tb) c.EnableToolBaker = JsonBool("enableToolBaker", tb);
         if (o["enableAdaptiveBake"] is { } ab) c.EnableAdaptiveBake = JsonBool("enableAdaptiveBake", ab);
+        if (o["disableUpdateCheck"] is { } du) c.DisableUpdateCheck = JsonBool("disableUpdateCheck", du);
         if (o["timeoutMs"] is { } tm) c.TimeoutMs = JsonInt("timeoutMs", tm);
         if (o["maxResponseBytes"] is { } mb) c.MaxResponseBytes = JsonInt("maxResponseBytes", mb);
         if (o["enableResponseGuard"] is { } rg) c.EnableResponseGuard = JsonBool("enableResponseGuard", rg);
@@ -104,7 +131,7 @@ public sealed class NwdMcpConfig
 
     private static readonly string[] JsonKeys =
     {
-        "readOnly", "enableSendCode", "enableCallLog", "enableToolBaker", "enableAdaptiveBake", "timeoutMs",
+        "readOnly", "enableSendCode", "enableCallLog", "enableToolBaker", "enableAdaptiveBake", "disableUpdateCheck", "timeoutMs",
         "maxResponseBytes", "enableResponseGuard", "responseWarnBytes", "responseStrongWarnBytes", "responseBudgetBytes",
         "spillRetentionHours", "target", "toolsets",
     };
@@ -149,6 +176,7 @@ public sealed class NwdMcpConfig
         if (Bool("BIMWRIGHT_NWD_ENABLE_CALL_LOG") is { } cl) c.EnableCallLog = cl;
         if (Bool("BIMWRIGHT_NWD_ENABLE_TOOLBAKER") is { } tb) c.EnableToolBaker = tb;
         if (Bool("BIMWRIGHT_NWD_ENABLE_ADAPTIVE_BAKE") is { } ab) c.EnableAdaptiveBake = ab;
+        if (Bool("BIMWRIGHT_DISABLE_UPDATE_CHECK") is { } du) c.DisableUpdateCheck = du;
         if (Int("BIMWRIGHT_NWD_TIMEOUT_MS") is { } tm) c.TimeoutMs = tm;
         if (Int("BIMWRIGHT_NWD_MAX_RESPONSE_BYTES") is { } mb) c.MaxResponseBytes = mb;
         if (Bool("BIMWRIGHT_NWD_ENABLE_RESPONSE_GUARD") is { } rg) c.EnableResponseGuard = rg;
@@ -178,6 +206,8 @@ public sealed class NwdMcpConfig
                 case "--disable-toolbaker":     c.EnableToolBaker = false; break;
                 case "--enable-adaptive-bake":  c.EnableAdaptiveBake = true; break;
                 case "--disable-adaptive-bake": c.EnableAdaptiveBake = false; break;
+                case "--disable-update-check":  c.DisableUpdateCheck = true; break;
+                case "--enable-update-check":   c.DisableUpdateCheck = false; break;
                 case "--config":               RequireValue(args, ref i); break;   // applied first, in ApplyJson
                 case "--toolsets":             c.Toolsets = KnownToolsetList("--toolsets", SplitCsv(RequireValue(args, ref i))); break;
                 case "--target":               c.TargetId = RequireValue(args, ref i); break;
@@ -206,6 +236,7 @@ public sealed class NwdMcpConfig
         ("--config", "<path>"), ("--read-only", "[true|false]"), ("--toolsets", "<csv>"), ("--target", "<selector>"),
         ("--enable-send-code", null), ("--disable-send-code", null), ("--enable-call-log", null), ("--disable-call-log", null),
         ("--disable-toolbaker", null), ("--enable-adaptive-bake", null), ("--disable-adaptive-bake", null),
+        ("--disable-update-check", null), ("--enable-update-check", null),
         ("--timeout-ms", "<n>"), ("--max-response-bytes", "<n>"), ("--enable-response-guard", null), ("--disable-response-guard", null),
         ("--response-warn-bytes", "<n>"), ("--response-strong-warn-bytes", "<n>"), ("--response-budget-bytes", "<n>"),
         ("--spill-retention-hours", "<n>"), ("--help", null),

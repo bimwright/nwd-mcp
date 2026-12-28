@@ -94,6 +94,41 @@ public sealed class NwdMcpConfigTests
     }
 
     [Fact]
+    public void DisableUpdateCheckFollowsSharedConfigThenJsonThenEnvThenCliPrecedence()
+    {
+        var localAppData = Path.Combine(Path.GetTempPath(), "nwd-update-optout-" + Guid.NewGuid().ToString("N"));
+        var sharedDir = Path.Combine(localAppData, "Bimwright", "nwd-mcp");
+        Directory.CreateDirectory(sharedDir);
+        var sharedPath = Path.Combine(sharedDir, "nwdmcp.config.json");
+        var explicitConfig = TempJson("""{ "disableUpdateCheck": false }""");
+        using var scope = new EnvScope()
+            .Set("LOCALAPPDATA", localAppData)
+            .Set("BIMWRIGHT_DISABLE_UPDATE_CHECK", null);
+        try
+        {
+            Assert.False(NwdMcpConfig.Load(Array.Empty<string>()).DisableUpdateCheck);
+
+            File.WriteAllText(sharedPath, """{ "disableUpdateCheck": true }""");
+            Assert.True(NwdMcpConfig.Load(Array.Empty<string>()).DisableUpdateCheck);
+            Assert.False(NwdMcpConfig.Load(new[] { "--config", explicitConfig }).DisableUpdateCheck);
+
+            scope.Set("BIMWRIGHT_DISABLE_UPDATE_CHECK", "1");
+            Assert.True(NwdMcpConfig.Load(new[] { "--config", explicitConfig }).DisableUpdateCheck);
+            Assert.False(NwdMcpConfig.Load(new[] { "--config", explicitConfig, "--enable-update-check" }).DisableUpdateCheck);
+
+            scope.Set("BIMWRIGHT_DISABLE_UPDATE_CHECK", "0");
+            Assert.False(NwdMcpConfig.Load(Array.Empty<string>()).DisableUpdateCheck);
+            Assert.True(NwdMcpConfig.Load(new[] { "--disable-update-check" }).DisableUpdateCheck);
+            Assert.False(NwdMcpConfig.Load(new[] { "--disable-update-check", "--enable-update-check" }).DisableUpdateCheck);
+        }
+        finally
+        {
+            if (File.Exists(explicitConfig)) File.Delete(explicitConfig);
+            if (Directory.Exists(localAppData)) Directory.Delete(localAppData, true);
+        }
+    }
+
+    [Fact]
     public void DataPathsRespectDisposableLocalAppData()
     {
         var root = Path.Combine(Path.GetTempPath(), "nwd-data-" + Guid.NewGuid().ToString("N"));

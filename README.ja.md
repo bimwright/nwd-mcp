@@ -170,6 +170,7 @@ Autodesk Navisworks Manage 専用です（Freedom および Simulate は非対�
 | [docs/tools.md](docs/tools.md) | 15 ツールセット全 45 MCP ツールの詳細リファレンス |
 | [docs/configuration.md](docs/configuration.md) | CLI フラグ、環境変数、応答上限、スピル出力、呼び出しログ |
 | [docs/safety.md](docs/safety.md) | ターゲット固定、28 ツール許可リスト、権限、C# スクリプト、ヘルスチェック |
+| [PRIVACY.md](PRIVACY.md) | テレメトリなし、GitHub 更新確認の無効化、ローカル保存データ一覧、AI クライアント境界 |
 | [docs/host-ui.md](docs/host-ui.md) | アクティビティトースト、当日ミュート、リボン操作、セッション履歴、レポート |
 | [docs/workflows.md](docs/workflows.md) | 推奨 BIM コーディネーション手順と手動スモークテスト |
 | [docs/toolbaker.md](docs/toolbaker.md) | ToolBaker コンパイラ安全ポリシーと実行認可 |
