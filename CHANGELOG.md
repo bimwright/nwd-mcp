@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fix large spilled responses still sending a preview of up to about 100 KB on the wire. The preview was cut to 48 KB of UTF-8 text, which could more than double once quotes and non-ASCII characters were JSON-escaped; it is now capped at 16 KB of UTF-8 and 24 KB once escaped across text, JSON, NDJSON, and SQLite spills. The spill file still holds the full response.
+- Fix startup call-log maintenance (`BoundedLogFile.Maintain`) skipping `nwd-mcp-calls.jsonl` when `mcp-calls.jsonl` hits a lock timeout or locked archive, and check directory existence before acquiring log-group mutexes.
 
 ## v2.6.2 - 2026-12-28
 
