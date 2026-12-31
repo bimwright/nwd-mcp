@@ -54,7 +54,7 @@ public sealed class NwdPluginApplication : NWP.EventWatcherPlugin
         NwdCallLog.Maintain();
         try
         {
-            NwdActivityToast.Attach(server, year, descriptorDir);
+            NwdActivityToast.Attach(server, options, descriptorDir);
             server.Start(NwdCommandRegistry.Build(options));
             _server = server;
         }

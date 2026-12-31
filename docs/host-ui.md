@@ -31,25 +31,32 @@ Navisworks Manage displays a single non-activating activity card for MCP command
 
 ## Bimwright Ribbon Tab and Status Window
 
-The **Bimwright** ribbon tab in Navisworks Manage provides four controls:
+The **Bimwright** ribbon tab in Navisworks Manage provides three controls:
 
 - **Toasts:** Toggle the activity toast on or off.
 - **Toast Brand:** Toggle the BIMwright wordmark on the card.
-- **Record:** Host fallback toggle for legacy gateways that do not send a per-request call-log flag (current gateways override this per request via `--enable-call-log` / `--disable-call-log`).
-- **Status:** Opens the Status window for connection state, History, Reports, and toast settings.
+- **Status:** Opens the Status window.
+
+The Status window has three tabs and does not block Navisworks. It follows changes made on the ribbon or the card while it is open. Every choice applies and is saved at once; a choice that cannot be saved says so on its row. Escape closes the window.
+
+- **General:** whether the add-in listens, the time of the last MCP call, target id and port, buttons for **Call history** and **Reports**, the `send_code` and read-only switches in effect, and the config file path. The gateway opens a connection for each call and closes it, so the window shows the last call rather than a permanent "connected" state.
+- **Toast:** notifications, Pause for today, branding, appearance, glass opacity, position and duration. The gear on the card opens this tab.
+- **About:** version, license and links.
+
+Call log files are turned on by the MCP client with `--enable-call-log`, not in Navisworks; see [configuration.md](configuration.md#call-logging-and-retention).
 
 ### Toast Position and Dragging
 
-Inside **Status**, configure horizontal (`Left` / `Right`) and vertical (`Top` / `Bottom`) placement independently (default: top-left).
+On the **Toast** tab of **Status**, configure horizontal (`Left` / `Right`) and vertical (`Top` / `Bottom`) placement independently (default: top-left).
 
 - Changes apply and save immediately; changing the corner clears any saved drag offset.
 - **Allow dragging the card** is on by default. Turning it off snaps back to the corner without deleting the saved offset; turning it on restores it. **Reset position** clears the offset. A drop is kept even when the mouse capture is lost after the drag started.
 - The card can be dragged to any monitor, including mixed DPI and monitors left of or above the main one. Positions are stored relative to the Navisworks window in DIP and clamped to the monitors' work areas; a card left on a monitor that was unplugged comes back inside the nearest work area. The place of the card decides whether it opens downward or upward, not the corner.
-- Settings persist to `%LOCALAPPDATA%\Bimwright\nwd-mcp\nwdmcp.config.json`. Environment variables `BIMWRIGHT_NWD_ENABLE_TOAST` and `BIMWRIGHT_NWD_RECORD_CALLS` override those switches at next launch.
+- Settings persist to `%LOCALAPPDATA%\Bimwright\nwd-mcp\nwdmcp.config.json`. The environment variable `BIMWRIGHT_NWD_ENABLE_TOAST` overrides the notifications switch at next launch.
 
 ## In-Memory Session History
 
-Clicking **History** in the Status window opens a searchable in-memory call history with an outcome filter.
+**Call history** in the Status window opens a searchable in-memory call history with an outcome filter.
 
 - Retains the latest `1,000` completed calls, including calls executed while toasts are turned off.
 - Clears when the Navisworks add-in exits.

@@ -311,13 +311,19 @@ public sealed class PluginSettingsToastTests : IDisposable
         Assert.True(PluginSettings.LoadToastEnabled());
         Environment.SetEnvironmentVariable(PluginSettings.EnvEnableToast, "off");
         Assert.False(PluginSettings.LoadToastEnabled());
+        Assert.True(PluginSettings.ToastSetByEnvironment);
+        Environment.SetEnvironmentVariable(PluginSettings.EnvEnableToast, "maybe");
+        Assert.False(PluginSettings.ToastSetByEnvironment);   // not a switch value: the file decides
+        Assert.False(PluginSettings.LoadToastEnabled());
     }
 
+    // There is no switch for it: a file from an older version keeps its choice for gateways that do not send their own.
     [Fact]
-    public void Record_save_round_trips_and_keeps_other_keys()
+    public void Record_is_read_from_the_file_and_kept_when_another_key_is_saved()
     {
-        File.WriteAllText(PluginSettings.FilePathOverride!, "{ \"enableToast\": true }");
-        Assert.True(PluginSettings.SaveRecordCalls(true));
+        File.WriteAllText(PluginSettings.FilePathOverride!, "{ \"recordCalls\": true }");
+        Assert.True(PluginSettings.LoadRecordCalls());
+        Assert.True(PluginSettings.SaveEnableToast(true));
         var saved = JObject.Parse(File.ReadAllText(PluginSettings.FilePathOverride!));
         Assert.True(saved["enableToast"]!.Value<bool>());
         Assert.True(saved["recordCalls"]!.Value<bool>());

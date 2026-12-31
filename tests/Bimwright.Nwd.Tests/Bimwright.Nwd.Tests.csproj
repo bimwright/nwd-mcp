@@ -84,6 +84,7 @@
     <Compile Include="..\..\src\shared\Logging\McpSessionLog.cs" Link="Logging\McpSessionLog.cs" />
     <Compile Include="..\..\src\shared\Security\McpResponsePrivacy.cs" Link="Security\McpResponsePrivacy.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\ToolActivityClassifier.cs" Link="ToolActivityClassifier.cs" />
+    <Compile Include="..\..\src\shared\Presentation\Status\StatusPresentation.cs" Link="Presentation\Status\StatusPresentation.cs" />
     <Compile Include="..\..\src\shared\Presentation\History\StatusViewModel.cs" Link="Presentation\History\StatusViewModel.cs" />
     <Compile Include="..\..\src\shared\Presentation\History\ActivityHistoryGrouping.cs" Link="Presentation\History\ActivityHistoryGrouping.cs" />
     <Compile Include="..\..\src\shared\Presentation\History\ActivityRunSummary.cs" Link="Presentation\History\ActivityRunSummary.cs" />

@@ -11,7 +11,9 @@
     <Compile Include="../../src/shared/Views/Toast/McpToastHost.cs" Link="McpToastHost.cs" />
     <Compile Include="../../src/shared/Views/Toast/McpToastNotifier.cs" Link="McpToastNotifier.cs" />
     <Compile Include="../../src/shared/Config/PluginSettings.cs" Link="PluginSettings.cs" />
-    <Compile Include="../../src/shared/Plugin/NwdToastStatusWindow.cs" Link="NwdToastStatusWindow.cs" />
+    <Compile Include="../../src/shared/Presentation/Status/StatusPresentation.cs" Link="Presentation/Status/StatusPresentation.cs" />
+    <Compile Include="../../src/shared/Views/StatusStyles.cs" Link="Views/StatusStyles.cs" />
+    <Compile Include="../../src/shared/Views/StatusWindow.cs" Link="Views/StatusWindow.cs" />
 
     <Compile Include="../../src/shared/Views/Toast/ActivityHistory.cs" Link="ActivityHistory.cs" />
 

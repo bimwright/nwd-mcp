@@ -1,9 +1,10 @@
 using System;
 using System.Globalization;
+using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Bimwright.Nwd.Shared.Config;
-using Bimwright.Nwd.Shared.Logging;
+using Bimwright.Nwd.Shared.Presentation.Status;
 using Bimwright.Nwd.Shared.Reports;
 using Bimwright.Nwd.Shared.Reports.Host;
 using Bimwright.Nwd.Shared.Reports.Presentation;
@@ -23,7 +24,8 @@ internal static class NwdActivityToast
 {
     private static TcpTransportServer? _server;
     private static McpToastNotifier? _notifier;
-    private static NwdToastStatusWindow? _status;
+    private static StatusWindow? _status;
+    private static PluginOptions? _options;
     private static ClientPresence.State _presence;
     private static int _year;
     private static bool _enabled = true;
@@ -81,12 +83,6 @@ internal static class NwdActivityToast
     /// <summary>Glass opacity of the toast (50-100 %, step 2; default 80).</summary>
     public static int GlassOpacity => _notifier?.GlassOpacity ?? PluginSettings.LoadToastOpacity();
 
-    /// <summary>Status window slider: previews on the card while it moves (the window saves on release).</summary>
-    public static void SetGlassOpacity(int percent)
-    {
-        _notifier?.SetGlassOpacity(percent, showPreview: true);
-    }
-
     /// <summary>"light" (default) or "dark", for the toast and the Reports window (Q11-Toast).</summary>
     public static string ToastTheme => _notifier?.ToastTheme ?? PluginSettings.LoadToastTheme();
 
@@ -100,30 +96,29 @@ internal static class NwdActivityToast
 
     public static bool ShowBranding => _notifier?.ShowBranding ?? PluginSettings.LoadShowBranding();
 
-    public static bool RecordCalls => NwdCallLog.Enabled;
     public static ToastPositionOptions PositionOptions => _notifier?.PositionOptions ?? PluginSettings.LoadToastPosition();
 
     public static bool ApplyPosition(ToastPositionOptions options)
     {
         // Apply first: that cancels a pending drag-release save, which must not overwrite this choice.
         _notifier?.SetPositionOptions(options);
-        var saved = PluginSettings.SaveToastPosition(options);
-        ReportPositionSaved(saved);
-        return saved;
+        return PluginSettings.SaveToastPosition(options);
     }
 
+    /// <summary>Toast thread: the user dropped the card.</summary>
     private static void ReportPositionSaved(bool saved)
     {
         var status = _status;
         if (status != null && !status.Dispatcher.HasShutdownStarted)
-            status.Dispatcher.BeginInvoke(new Action(() => status.SyncPosition(saved)));
+            status.Dispatcher.BeginInvoke(new Action(() => status.OnCardMoved(saved)));
     }
 
     /// <param name="dataDirectory">The gateway's data folder; the server saves reports in its <c>reports</c> folder.</param>
-    public static void Attach(TcpTransportServer server, int year, string dataDirectory)
+    public static void Attach(TcpTransportServer server, PluginOptions options, string dataDirectory)
     {
         _server = server;
-        _year = year;
+        _options = options;
+        _year = options.NavisworksYear;
         _enabled = PluginSettings.LoadToastEnabled();
         _presence = default;
         _reportsDirectory = ReportFiles.DirectoryFor(dataDirectory);
@@ -133,7 +128,7 @@ internal static class NwdActivityToast
         _notifier.SetInstanceInfo(CardIdentity, HistoryIdentity);
         _notifier.SetReportOpenHandler(reportId => ShowReportsWindow(reportId));
         // The footer gear opens Status on Navisworks' thread; the card stays open.
-        _notifier.SetSettingsOpenHandler(() => OnUiThread(ShowStatusWindow));
+        _notifier.SetSettingsOpenHandler(() => OnUiThread(() => ShowStatusWindow(toastTab: true)));
         try
         {
             var dispatcher = System.Windows.Application.Current?.Dispatcher
@@ -201,7 +196,8 @@ internal static class NwdActivityToast
         ApplyEnabled(!_enabled);
     }
 
-    public static void ApplyEnabled(bool enabled)
+    /// <summary>Returns whether the choice was saved; it applies to this session either way.</summary>
+    public static bool ApplyEnabled(bool enabled)
     {
         var persisted = PluginSettings.SaveEnableToast(enabled);
         // Turning toasts on means showing them now, so an active pause ends too.
@@ -209,6 +205,7 @@ internal static class NwdActivityToast
             persisted = false;
         _enabled = enabled;
         _notifier?.OnToastEnabledChanged(enabled, persisted);
+        return persisted;
     }
 
     public static void ToggleBranding()
@@ -218,44 +215,35 @@ internal static class NwdActivityToast
         ApplyBranding(!ShowBranding);
     }
 
-    public static void ApplyBranding(bool show)
+    /// <summary>Returns whether the choice was saved; it applies to this session either way.</summary>
+    public static bool ApplyBranding(bool show)
     {
         if (!_enabled)
-            return;
+            return false;
         var persisted = PluginSettings.SaveShowBranding(show);
         _notifier?.SetShowBranding(show);
         if (!persisted)
             _notifier?.OnPreferenceSaveFailed();
+        return persisted;
     }
 
-    public static void ToggleRecord()
-    {
-        ApplyRecord(!RecordCalls);
-    }
-
-    public static void ApplyRecord(bool record)
-    {
-        var persisted = PluginSettings.SaveRecordCalls(record);
-        NwdCallLog.SetEnabled(record);
-        if (!persisted)
-            _notifier?.OnPreferenceSaveFailed();
-    }
-
-    public static void SetIdleSeconds(int seconds)
-    {
-        _notifier?.SetIdleSeconds(seconds);
-    }
-
-    public static void ShowStatusWindow()
+    /// <summary>UI thread: the ribbon's Status button, or the gear of the toast card (which opens the Toast tab).</summary>
+    public static void ShowStatusWindow(bool toastTab = false)
     {
         UpdateNoticeCoordinator.TriggerFromUi();
         if (_status != null)
         {
+            if (_status.WindowState == WindowState.Minimized)
+                _status.WindowState = WindowState.Normal;
+            if (toastTab)
+                _status.ShowToastTab();
             _status.Activate();
             return;
         }
 
-        _status = new NwdToastStatusWindow();
+        _status = new StatusWindow(new StatusRuntime());
+        if (toastTab)
+            _status.ShowToastTab();
         _status.Closed += (_, _) => _status = null;
         try
         {
@@ -266,6 +254,51 @@ internal static class NwdActivityToast
         {
         }
         _status.Show();
+    }
+
+    /// <summary>What the Status window reads and changes. UI thread.</summary>
+    private sealed class StatusRuntime : IStatusRuntime
+    {
+        public StatusSnapshot Read() => new(
+            _server?.TargetId ?? "",
+            _server != null && _server.Port > 0,
+            _server?.LastCommandUtc?.ToLocalTime(),
+            _server?.Port ?? 0,
+            _options?.EnableSendCode == true,
+            _options?.ReadOnly == true,
+            PluginSettings.FilePath,
+            Enabled,
+            PluginSettings.ToastSetByEnvironment,
+            Paused,
+            ShowBranding,
+            ToastTheme,
+            GlassOpacity,
+            PositionOptions,
+            _notifier?.IdleSeconds ?? PluginSettings.LoadToastIdleSeconds());
+
+        public void ShowHistory() => ShowHistoryWindow();
+        public void ShowReports() => ShowReportsWindow();
+        public bool SetToastsOn(bool on) => ApplyEnabled(on);
+        public bool SetPaused(bool paused) => NwdActivityToast.SetPaused(paused);
+        public bool SetBranding(bool show) => ApplyBranding(show);
+
+        public bool SetTheme(string theme)
+        {
+            SetToastTheme(theme);
+            return PluginSettings.SaveToastTheme(theme);
+        }
+
+        public void PreviewOpacity(int percent) => _notifier?.SetGlassOpacity(percent, showPreview: true);
+        public bool SaveOpacity(int percent) => PluginSettings.SaveToastOpacity(percent);
+        public bool SetPosition(ToastPositionOptions position) => ApplyPosition(position);
+
+        public bool SetIdleSeconds(int seconds)
+        {
+            if (!PluginSettings.SaveToastIdleSeconds(seconds))
+                return false;
+            _notifier?.SetIdleSeconds(seconds);
+            return true;
+        }
     }
 
     private static string CardIdentity => BrandAssets.HostName + " " + _year;
