@@ -136,7 +136,8 @@ internal sealed class StatusWindow : Window
     /// <summary>The card was dragged while the window is open: show its place and whether it was saved.</summary>
     public void OnCardMoved(bool saved)
     {
-        ShowError(_drag, saved ? null : SaveFailed);
+        if (saved) ClearPositionErrors();
+        else ShowError(_drag, SaveFailed);
         Refresh();
     }
 
@@ -176,7 +177,7 @@ internal sealed class StatusWindow : Window
             _paused.IsEnabled = _branding.IsEnabled = _state.ToastsOn;
             _theme.SelectedIndex = PreferenceValues.ResolveToastDark(_state.Theme) ? 1 : 0;
             if (!_opacityMoved) _opacity.Value = _state.Opacity;
-            _opacityValue.Text = (int)_opacity.Value + "%";
+            _opacityValue.Text = GlassOpacity() + "%";
             _horizontal.SelectedIndex = _state.Position.Right ? 1 : 0;
             _vertical.SelectedIndex = _state.Position.Bottom ? 1 : 0;
             _drag.IsChecked = _state.Position.DragEnabled;
@@ -195,20 +196,20 @@ internal sealed class StatusWindow : Window
         OnSwitch(_toastsOn, SaveFailed, _runtime.SetToastsOn);
         OnSwitch(_paused, NotSaved, _runtime.SetPaused);
         OnSwitch(_branding, SaveFailed, _runtime.SetBranding);
-        OnSwitch(_drag, SaveFailed, on => _runtime.SetPosition(Position().WithDrag(on)));
+        OnSwitch(_drag, SaveFailed, on => SavePosition(Position().WithDrag(on)));
         OnChoice(_theme, SaveFailed, () => _runtime.SetTheme(
             _theme.SelectedIndex == 1 ? PreferenceValues.ToastThemeDark : PreferenceValues.ToastThemeLight));
         OnChoice(_horizontal, SaveFailed, SaveCorner);
         OnChoice(_vertical, SaveFailed, SaveCorner);
         OnChoice(_idle, NotSaved, () => _runtime.SetIdleSeconds((int)_idle.SelectedItem));
-        _resetPosition.Click += (_, _) => Apply(_resetPosition, SaveFailed, () => _runtime.SetPosition(Position().WithOffset(null, null)));
+        _resetPosition.Click += (_, _) => Apply(_resetPosition, SaveFailed, () => SavePosition(Position().WithOffset(null, null)));
 
         _opacity.ValueChanged += (_, _) =>
         {
             if (_reading) return;
             _opacityMoved = true;
-            _opacityValue.Text = (int)_opacity.Value + "%";
-            try { _runtime.PreviewOpacity((int)_opacity.Value); } catch { }
+            _opacityValue.Text = GlassOpacity() + "%";
+            try { _runtime.PreviewOpacity(GlassOpacity()); } catch { }
         };
         _opacity.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) => CommitOpacity()));
         _opacity.PreviewMouseLeftButtonUp += (_, _) => CommitOpacity();
@@ -220,13 +221,29 @@ internal sealed class StatusWindow : Window
     private ToastPositionOptions Position() => _runtime.Read().Position;
 
     private bool SaveCorner() =>
-        _runtime.SetPosition(Position().WithCorner(_horizontal.SelectedIndex == 1, _vertical.SelectedIndex == 1));
+        SavePosition(Position().WithCorner(_horizontal.SelectedIndex == 1, _vertical.SelectedIndex == 1));
+
+    /// <summary>The position is saved as a whole, so one success also settles an earlier failure on another row.</summary>
+    private bool SavePosition(ToastPositionOptions position)
+    {
+        if (!_runtime.SetPosition(position)) return false;
+        ClearPositionErrors();
+        return true;
+    }
+
+    private void ClearPositionErrors()
+    {
+        foreach (var control in new FrameworkElement[] { _horizontal, _vertical, _drag, _resetPosition }) ShowError(control, null);
+    }
+
+    /// <summary>On the 2 % step also when the value does not come from the mouse or the keyboard.</summary>
+    private int GlassOpacity() => PreferenceValues.ToastOpacityPercent((int)Math.Round(_opacity.Value));
 
     private void CommitOpacity()
     {
         if (!_opacityMoved) return;
         _opacityMoved = false;
-        Apply(_opacity, SaveFailed, () => _runtime.SaveOpacity((int)_opacity.Value));
+        Apply(_opacity, SaveFailed, () => _runtime.SaveOpacity(GlassOpacity()));
     }
 
     private void OnSwitch(CheckBox control, string failed, Func<bool, bool> save)

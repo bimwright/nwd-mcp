@@ -45,12 +45,12 @@ internal static class StatusVisualTests
             File.WriteAllText(path, Corrupt);
             idle.SelectedItem = 30;
             Equal("This could not be saved. The previous setting is still in use.", Error(window, "_idle"), "Failed duration save");
-            Check(runtime.State.IdleSeconds == 20 && (int)idle.SelectedItem == 20, "A failed save must keep the active duration and show it.");
+            Check(runtime.IdleSeconds == 20 && (int)idle.SelectedItem == 20, "A failed save must keep the active duration and show it.");
             Equal(Corrupt, File.ReadAllText(path), "File after a failed save");
 
             File.WriteAllText(path, "{\"unrelated\":42}");
             idle.SelectedItem = 30;
-            Check(runtime.State.IdleSeconds == 30 && PluginSettings.LoadToastIdleSeconds() == 30, "The duration must be saved and applied at once.");
+            Check(runtime.IdleSeconds == 30 && PluginSettings.LoadToastIdleSeconds() == 30, "The duration must be saved and applied at once.");
             Equal("", Error(window, "_idle"), "Error after a successful save");
             Equal(42, JObject.Parse(File.ReadAllText(path)).Value<int>("unrelated"), "Another preference");
         });
@@ -132,6 +132,7 @@ internal static class StatusVisualTests
                 "Releasing the opacity thumb must save the value and keep the other preferences.");
 
             opacity.Value = 75;                                              // between steps: the 2 % step wins
+            Check(runtime.Previews.Last() == 76 && Text(window, "_opacityValue") == "76%", "The preview and the label must be on the 2 % step.");
             opacity.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                 { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent });
             Check(PluginSettings.LoadToastOpacity() == 76, "A click on the opacity track must save the value, on the 2 % step, on release.");
@@ -144,6 +145,10 @@ internal static class StatusVisualTests
             theme.SelectedIndex = 1;
             Equal("", Error(window, "_theme"), "Error after a later successful save");
 
+            opacity.Value = 82;
+            opacity.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window), 0, Key.Right)
+                { RoutedEvent = UIElement.KeyUpEvent });
+            Equal(82, PluginSettings.LoadToastOpacity(), "Opacity saved by releasing an arrow key");
             opacity.Value = 84;
             window.Close();
             Equal(84, PluginSettings.LoadToastOpacity(), "Opacity saved by closing the window");
@@ -159,8 +164,9 @@ internal static class StatusVisualTests
             runtime.State = runtime.State with
             {
                 ListenerRunning = false, Port = 0, ToastsOn = false, ToastsSetByEnvironment = true, ShowBranding = true, Theme = "dark",
-                Opacity = 60, IdleSeconds = 60, Position = new ToastPositionOptions(true, true, false, 3, 4),
+                Opacity = 60, Position = new ToastPositionOptions(true, true, false, 3, 4),
             };
+            runtime.ApplyIdleSeconds(60);
             Check(PumpUntil(() => Field<CheckBox>(window, "_toastsOn").IsChecked == false), "An open window must follow the ribbon.");
             Equal("Listener stopped", Text(window, "_stateText"), "State");
             Check(Field<CheckBox>(window, "_branding").IsChecked == true && Field<ComboBox>(window, "_theme").SelectedIndex == 1
@@ -187,12 +193,12 @@ internal static class StatusVisualTests
 
             // The card is dragged while the window is open: the next choice starts from that place.
             runtime.State = runtime.State with { Position = runtime.State.Position.WithOffset(7, 9) };
+            Field<CheckBox>(window, "_drag").IsChecked = false;
+            Check(PluginSettings.LoadToastPosition() is { DragEnabled: false, OffsetX: 7, OffsetY: 9 }, "Turning dragging off must keep the place.");
             window.OnCardMoved(saved: false);
             Check(reset.IsEnabled && Error(window, "_drag").StartsWith("Preference could not be saved"), "A drop that was not saved must say so.");
             window.OnCardMoved(saved: true);
             Equal("", Error(window, "_drag"), "Error after a saved drop");
-            Field<CheckBox>(window, "_drag").IsChecked = false;
-            Check(PluginSettings.LoadToastPosition() is { DragEnabled: false, OffsetX: 7, OffsetY: 9 }, "Turning dragging off must keep the place.");
             Click(window, "_resetPosition");
             Check(!PluginSettings.LoadToastPosition().HasOffset && !reset.IsEnabled, "Reset must clear the dragged place.");
 
@@ -204,7 +210,7 @@ internal static class StatusVisualTests
             var scrolled = 0;
             window.AddHandler(UIElement.MouseWheelEvent, new MouseWheelEventHandler((_, _) => scrolled++), handledEventsToo: true);
             idle.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent });
-            Check(scrolled > 0 && runtime.State.IdleSeconds == 20, "The wheel over a closed drop-down must scroll the page, not change the setting.");
+            Check(scrolled > 0 && runtime.IdleSeconds == 20, "The wheel over a closed drop-down must scroll the page, not change the setting.");
 
             var closed = false;
             window.Closed += (_, _) => closed = true;
@@ -216,8 +222,57 @@ internal static class StatusVisualTests
             Check(!idle.IsDropDownOpen && !closed, "Escape must close the open drop-down first.");
             Escape();
             Check(closed, "Escape must then close the window, without a question.");
+            Check(!Field<DispatcherTimer>(window, "_refresh").IsEnabled, "A closed window must stop its timer.");
+            var pauseHandlers = (Delegate)typeof(ToastSnooze).GetField("Changed", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+            Check(pauseHandlers?.GetInvocationList().Any(handler => handler.Target == window) != true, "A closed window must not listen for a pause.");
         });
         Console.WriteLine("PASS: Status position, wheel, gear and Escape");
+    }
+
+    /// <summary>A setting that applies but cannot be saved says so on its own row; saving works again clears it.</summary>
+    internal static void RunErrors()
+    {
+        const string failed = "Preference could not be saved; this session is still using the new state.";
+        WithWindow("{}", (path, runtime, window) =>
+        {
+            var rows = new[] { "_toastsOn", "_paused", "_branding", "_theme", "_opacity", "_horizontal", "_vertical", "_drag", "_resetPosition", "_idle" };
+            string Failing() => string.Join(",", rows.Where(row => Error(window, row) != ""));
+            void Fails(string row, Action choose)
+            {
+                File.WriteAllText(path, Corrupt);
+                choose();
+                Equal(row, Failing(), "Rows with an error");
+                Equal(failed, Error(window, row), row);
+                Equal(Corrupt, File.ReadAllText(path), "File after a failed save");
+                File.WriteAllText(path, "{}");
+            }
+
+            var branding = Field<CheckBox>(window, "_branding");
+            Fails("_branding", () => branding.IsChecked = true);
+            Check(runtime.State.ShowBranding && branding.IsChecked == true, "Branding applies to this session.");
+            branding.IsChecked = false;
+            var opacity = Field<Slider>(window, "_opacity");
+            void Release(int percent)
+            {
+                opacity.Value = percent;
+                opacity.RaiseEvent(new DragCompletedEventArgs(0, 0, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            }
+            Fails("_opacity", () => Release(60));
+            Release(62);
+
+            // The four position rows save one value: a later success on any of them settles the error.
+            Fails("_horizontal", () => Field<ComboBox>(window, "_horizontal").SelectedIndex = 1);
+            Field<ComboBox>(window, "_vertical").SelectedIndex = 1;
+            Check(Failing() == "" && PluginSettings.LoadToastPosition() is { Right: true, Bottom: true }, "Both corners are saved now, so no error may stay.");
+            Fails("_drag", () => Field<CheckBox>(window, "_drag").IsChecked = false);
+            window.OnCardMoved(saved: true);
+            Equal("", Failing(), "Rows with an error after a saved drop");
+            runtime.State = runtime.State with { Position = runtime.State.Position.WithOffset(7, 9) };
+            Fails("_resetPosition", () => Click(window, "_resetPosition"));
+            Field<CheckBox>(window, "_drag").IsChecked = true;
+            Equal("", Failing(), "Rows with an error at the end");
+        });
+        Console.WriteLine("PASS: Status shows a failed save on its own row until the value is saved");
     }
 
     private static void WithWindow(string settings, Action<string, TestStatusRuntime, StatusWindow> body)
@@ -250,13 +305,20 @@ internal static class StatusVisualTests
     /// <summary>Saves like the plug-in does; an unreadable settings file makes a save fail.</summary>
     private sealed class TestStatusRuntime : IStatusRuntime
     {
+        private readonly McpToastHost _host = new McpToastHost();
+        private readonly McpToastNotifier _notifier;
+
+        public TestStatusRuntime() => _notifier = new McpToastNotifier(_host, () => true);
+
         public readonly List<string> Calls = new List<string>();
         public readonly List<int> Previews = new List<int>();
 
         public StatusSnapshot State = new StatusSnapshot("navis-2025-4242", true, null, 50123, true, false, PluginSettings.FilePath, true, false,
             false, false, PluginSettings.LoadToastTheme(), PluginSettings.LoadToastOpacity(), PluginSettings.LoadToastPosition(), 20);
 
-        public StatusSnapshot Read() => State with { Paused = ToastSnooze.IsActive() };
+        public StatusSnapshot Read() => State with { Paused = ToastSnooze.IsActive(), IdleSeconds = _notifier.IdleSeconds };
+        public int IdleSeconds => _notifier.IdleSeconds;
+        public void ApplyIdleSeconds(int seconds) => _host.SetIdleSeconds(seconds);
         public void ShowHistory() => Calls.Add(nameof(ShowHistory));
         public void ShowReports() => Calls.Add(nameof(ShowReports));
 
@@ -312,9 +374,7 @@ internal static class StatusVisualTests
         public bool SetIdleSeconds(int seconds)
         {
             Calls.Add(nameof(SetIdleSeconds));
-            if (!PluginSettings.SaveToastIdleSeconds(seconds)) return false;
-            State = State with { IdleSeconds = seconds };
-            return true;
+            return _notifier.SetIdleSeconds(seconds);
         }
     }
 

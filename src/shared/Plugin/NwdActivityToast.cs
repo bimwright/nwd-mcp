@@ -218,8 +218,6 @@ internal static class NwdActivityToast
     /// <summary>Returns whether the choice was saved; it applies to this session either way.</summary>
     public static bool ApplyBranding(bool show)
     {
-        if (!_enabled)
-            return false;
         var persisted = PluginSettings.SaveShowBranding(show);
         _notifier?.SetShowBranding(show);
         if (!persisted)
@@ -261,10 +259,10 @@ internal static class NwdActivityToast
     {
         public StatusSnapshot Read() => new(
             _server?.TargetId ?? "",
-            _server != null && _server.Port > 0,
+            _server?.IsListening == true,
             _server?.LastCommandUtc?.ToLocalTime(),
             _server?.Port ?? 0,
-            _options?.EnableSendCode == true,
+            _options is { EnableSendCode: true, ReadOnly: false },   // the read-only lock refuses send_code too
             _options?.ReadOnly == true,
             PluginSettings.FilePath,
             Enabled,
@@ -292,13 +290,7 @@ internal static class NwdActivityToast
         public bool SaveOpacity(int percent) => PluginSettings.SaveToastOpacity(percent);
         public bool SetPosition(ToastPositionOptions position) => ApplyPosition(position);
 
-        public bool SetIdleSeconds(int seconds)
-        {
-            if (!PluginSettings.SaveToastIdleSeconds(seconds))
-                return false;
-            _notifier?.SetIdleSeconds(seconds);
-            return true;
-        }
+        public bool SetIdleSeconds(int seconds) => _notifier?.SetIdleSeconds(seconds) == true;
     }
 
     private static string CardIdentity => BrandAssets.HostName + " " + _year;

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using Bimwright.Nwd.Server;
 using Bimwright.Nwd.Shared.Infrastructure;
@@ -46,6 +47,24 @@ public sealed class TcpTransportLifecycleTests : IDisposable
         using var peer = new TcpClient();
         Assert.ThrowsAny<SocketException>(() => peer.Connect("127.0.0.1", failed.Port));
         Assert.Throws<ObjectDisposedException>(() => failed.Start(Handlers()));
+    }
+
+    // The Status window shows this as Ready or Listener stopped.
+    [Fact]
+    public void IsListening_follows_the_accept_loop_and_not_the_port()
+    {
+        using var stopped = Server();
+        Assert.False(stopped.IsListening);
+        stopped.Start(Handlers());
+        Assert.True(stopped.IsListening);
+        stopped.Dispose();
+        Assert.False(stopped.IsListening);
+
+        using var failed = Server();
+        failed.Start(Handlers());
+        ((TcpListener)typeof(TcpTransportServer).GetField("_listener", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(failed)!).Stop();
+        Assert.True(SpinWait.SpinUntil(() => !failed.IsListening, 5000));
+        Assert.True(failed.Port > 0);
     }
 
     [Fact]

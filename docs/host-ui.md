@@ -39,7 +39,7 @@ The **Bimwright** ribbon tab in Navisworks Manage provides three controls:
 
 The Status window has three tabs and does not block Navisworks. It follows changes made on the ribbon or the card while it is open. Every choice applies and is saved at once; a choice that cannot be saved says so on its row. Escape closes the window.
 
-- **General:** whether the add-in listens, the time of the last MCP call, target id and port, buttons for **Call history** and **Reports**, the `send_code` and read-only switches in effect, and the config file path. The gateway opens a connection for each call and closes it, so the window shows the last call rather than a permanent "connected" state.
+- **General:** whether the add-in listens, the time of the last MCP call, target id and port, buttons for **Call history** and **Reports**, whether this Navisworks allows `send_code` and is locked read-only (a gateway can restrict its own calls further), and the config file path. The gateway opens a connection for each call and closes it, so the window shows the last call rather than a permanent "connected" state.
 - **Toast:** notifications, Pause for today, branding, appearance, glass opacity, position and duration. The gear on the card opens this tab.
 - **About:** version, license and links.
 

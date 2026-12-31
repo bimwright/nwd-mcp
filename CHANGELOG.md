@@ -4,13 +4,13 @@
 
 ### Changed
 
-- **Status** is now a window with **General**, **Toast** and **About** tabs, laid out like `rvt-mcp`'s Settings. New in it: whether the add-in listens, the time of the last MCP call, the target id and port, the `send_code` and read-only switches in effect, the config file path, and the version with links to the license, GitHub and bug reports. **Toast duration** is saved at once, like every other choice, so there is no **Apply** button and no question when the window or Navisworks closes. The gear on the activity card opens the **Toast** tab.
-- Removed the **Record** button on the ribbon and **Record tool calls** in Status. Since v1.1.0 they had no effect: every gateway sends its own call-log choice with each call. Use `--enable-call-log` in the MCP client, as before.
+- **Status** is now a window with **General**, **Toast** and **About** tabs, laid out like `rvt-mcp`'s Settings. New in it: whether the add-in listens, the time of the last MCP call, the target id and port, whether this Navisworks allows `send_code` and is locked read-only, the config file path, and the version with links to the license, GitHub and bug reports. **Toast duration** (was **Idle duration**) is saved at once, like every other choice, so there is no **Apply** button and no question when the window or Navisworks closes. The gear on the activity card opens the **Toast** tab.
+- Removed the **Record** button on the ribbon and **Record tool calls** in Status. Since v1.1.0 they had no effect: every gateway sends its own call-log choice with each call. Use `--enable-call-log` in the MCP client, as before. A saved `recordCalls: true` stays in the config file and still applies to calls from a gateway older than v1.1.0; set it to `false` there to turn it off.
 
 ### Fixed
 
 - An open Status window follows changes made with the ribbon buttons.
-- A theme, branding or notification choice that cannot be saved says so on its row in Status.
+- Turning notifications or branding on or off in Status says so on its row when the choice cannot be saved.
 - Fix large spilled responses still sending a preview of up to about 100 KB on the wire. The preview was cut to 48 KB of UTF-8 text, which could more than double once quotes and non-ASCII characters were JSON-escaped; it is now capped at 16 KB of UTF-8 and 24 KB once escaped across text, JSON, NDJSON, and SQLite spills. The spill file still holds the full response.
 - Fix startup call-log maintenance (`BoundedLogFile.Maintain`) skipping `nwd-mcp-calls.jsonl` when `mcp-calls.jsonl` hits a lock timeout or locked archive, and check directory existence before acquiring log-group mutexes.
 

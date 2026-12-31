@@ -91,7 +91,7 @@ public static class L
         ["status.readOnly.help"] = "Refuses send_code and every command that changes the document. Selecting items and going to a viewpoint still work. Off by default. BIMWRIGHT_NWD_PLUGIN_READ_ONLY=1 turns it on the next time Navisworks starts.",
         ["status.envOverride"] = "{name} is set: it wins over this choice the next time Navisworks starts.",
         ["status.privacy"] = "Privacy",
-        ["status.privacy.toasts"] = "They show command names and short results on this screen only. Nothing is sent anywhere.",
+        ["status.privacy.toasts"] = "They show command names and short results on this screen only.",
         ["status.callLog"] = "Call log files",
         ["status.callLog.help"] = "Off by default. An MCP client turns them on with --enable-call-log; the redacted records stay on this computer.",
         ["status.configFile"] = "Config file",

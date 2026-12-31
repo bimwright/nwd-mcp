@@ -162,7 +162,14 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         }
 
         public int IdleSeconds => _host.IdleSeconds;
-        public void SetIdleSeconds(int seconds) => _host.SetIdleSeconds(seconds);
+
+        /// <summary>Saves the duration and applies it from the next result. Not saved: false, and the previous one stays.</summary>
+        public bool SetIdleSeconds(int seconds)
+        {
+            if (!PluginSettings.SaveToastIdleSeconds(seconds)) return false;
+            _host.SetIdleSeconds(seconds);
+            return true;
+        }
 
         /// <summary>
         /// Card title, for example "Navisworks 2024" (applies to the next card), and the gateway name in the title of

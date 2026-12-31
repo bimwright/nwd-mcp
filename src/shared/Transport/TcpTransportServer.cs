@@ -63,6 +63,8 @@ public sealed class TcpTransportServer : IDisposable
     }
 
     public int Port { get; private set; }
+    /// <summary>A gateway can connect: the accept loop runs. It ends when the server stops or the listener fails.</summary>
+    public bool IsListening => _acceptThread?.IsAlive == true;
     public string AuthToken => _authToken;
     public string TargetId => _targetId;
     public int ActiveClientCount => Volatile.Read(ref _activeClients);
