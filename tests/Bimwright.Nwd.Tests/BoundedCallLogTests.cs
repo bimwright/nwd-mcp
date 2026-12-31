@@ -165,6 +165,87 @@ public sealed class BoundedCallLogTests : IDisposable
             Assert.StartsWith("Bimwright.Nwd.File.", name, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Maintain_locked_mcp_calls_archive_does_not_skip_nwd_mcp_calls_pruning()
+    {
+        var now = DateTime.UtcNow;
+        var nwdActive = Path.Combine(_dir, "nwd-mcp-calls.jsonl");
+        BoundedLogFile.Append(Active, new string('x', 90), 128, 256, now);
+        BoundedLogFile.Append(Active, new string('y', 90), 128, 256, now);
+        var mcpArchive = BoundedLogFile.Files(_dir, "mcp-calls").Single(f => f != Active);
+        File.SetLastWriteTimeUtc(mcpArchive, now.AddDays(-31));
+
+        BoundedLogFile.Append(nwdActive, new string('a', 90), 128, 256, now);
+        BoundedLogFile.Append(nwdActive, new string('b', 90), 128, 256, now);
+        var nwdArchive = BoundedLogFile.Files(_dir, "nwd-mcp-calls").Single(f => f != nwdActive);
+        File.SetLastWriteTimeUtc(nwdArchive, now.AddDays(-31));
+
+        using (var held = new FileStream(mcpArchive, FileMode.Open, FileAccess.Read, FileShare.Read))
+            BoundedLogFile.Maintain(_dir);
+
+        Assert.True(File.Exists(mcpArchive));
+        Assert.False(File.Exists(nwdArchive));
+    }
+
+    [Fact]
+    public void Maintain_held_mcp_calls_mutex_does_not_skip_nwd_mcp_calls_pruning()
+    {
+        var now = DateTime.UtcNow;
+        var nwdActive = Path.Combine(_dir, "nwd-mcp-calls.jsonl");
+        BoundedLogFile.Append(nwdActive, new string('a', 90), 128, 256, now);
+        BoundedLogFile.Append(nwdActive, new string('b', 90), 128, 256, now);
+        var nwdArchive = BoundedLogFile.Files(_dir, "nwd-mcp-calls").Single(f => f != nwdActive);
+        File.SetLastWriteTimeUtc(nwdArchive, now.AddDays(-31));
+
+        using var acquired = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var heldMutex = false;
+        var holder = new Thread(() =>
+        {
+            using var mutex = new Mutex(false, BoundedLogFile.LockMutexName(Active));
+            var owns = false;
+            try
+            {
+                try { owns = mutex.WaitOne(TimeSpan.FromSeconds(5)); }
+                catch (AbandonedMutexException) { owns = true; }
+                heldMutex = owns;
+                acquired.Set();
+                release.Wait(TimeSpan.FromSeconds(10));
+            }
+            finally
+            {
+                if (owns) mutex.ReleaseMutex();
+            }
+        })
+        { IsBackground = true };
+
+        holder.Start();
+        try
+        {
+            Assert.True(acquired.Wait(TimeSpan.FromSeconds(5)));
+            Assert.True(heldMutex);
+            BoundedLogFile.Maintain(_dir);
+        }
+        finally
+        {
+            release.Set();
+            holder.Join(TimeSpan.FromSeconds(5));
+        }
+
+        Assert.False(File.Exists(nwdArchive));
+    }
+
+    [Fact]
+    public void Maintain_on_nonexistent_directory_succeeds_without_creating_anything()
+    {
+        var missing = Path.Combine(_dir, "does-not-exist", "nested");
+
+        BoundedLogFile.Maintain(missing);
+
+        Assert.False(Directory.Exists(missing));
+        Assert.False(Directory.Exists(Path.Combine(_dir, "does-not-exist")));
+    }
+
     public void Dispose()
     {
         NwdCallLog.DirectoryOverride = null;

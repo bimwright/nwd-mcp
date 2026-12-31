@@ -1,3 +1,4 @@
+using System.Text;
 using Bimwright.Nwd.Server;
 using Newtonsoft.Json.Linq;
 
@@ -98,6 +99,111 @@ public sealed class ResponseSpillWriterTests : IDisposable
         Assert.True(File.Exists(spill.Path));
         Assert.False(File.Exists(expired));
         Assert.Equal(61, Directory.GetFiles(_directory).Length);
+    }
+
+    [Theory]
+    [InlineData(ResponseSpillFormat.Text, true)]
+    [InlineData(ResponseSpillFormat.Text, false)]
+    [InlineData(ResponseSpillFormat.Json, true)]
+    [InlineData(ResponseSpillFormat.Json, false)]
+    [InlineData(ResponseSpillFormat.Ndjson, true)]
+    [InlineData(ResponseSpillFormat.Ndjson, false)]
+    [InlineData(ResponseSpillFormat.Sqlite, true)]
+    [InlineData(ResponseSpillFormat.Sqlite, false)]
+    public void PreviewStaysSmallOnWireAfterEscapingAcrossFormats(ResponseSpillFormat format, bool nonAsciiWithQuotes)
+    {
+        var line = nonAsciiWithQuotes
+            ? "{\"name\":\"\u05D7\u05D3\u05E8 \u05E9\u05D9\u05E0\u05D4\",\"id\":123456,\"note\":\"a \\\"quoted\\\" word\"}\n"
+            : "{\"name\":\"Room\",\"id\":1}\n";
+
+        object payload = format == ResponseSpillFormat.Text
+            ? string.Concat(Enumerable.Repeat(line, 5000))
+            : new JArray(Enumerable.Range(0, 30).Select(i => new JObject
+            {
+                ["id"] = i,
+                ["name"] = nonAsciiWithQuotes ? "\u05D7\u05D3\u05E8 \u05E9\u05D9\u05E0\u05D4" : "Room",
+                ["note"] = string.Concat(Enumerable.Repeat(line, 50))
+            }));
+
+        var spill = new ResponseSpillWriter(_directory).Write("nwd_get_model_tree", payload, format);
+
+        Assert.True(spill.PreviewTruncated);
+        Assert.True(spill.Envelope.Value<bool>("preview_truncated"));
+        Assert.True(Encoding.UTF8.GetByteCount(spill.Preview) <= ResponseSpillWriter.PreviewMaxBytes);
+        Assert.True(ResponseSpillWriter.WireBytes(spill.Preview) <= ResponseSpillWriter.PreviewMaxWireBytes);
+        Assert.True(spill.Preview.Length > 1000);
+        Assert.DoesNotContain("\uFFFD", spill.Preview);
+    }
+
+    [Fact]
+    public void PreviewTruncatesWhenRawUtf8FitsButEscapedWireExceedsLimit()
+    {
+        // 5,000 Hebrew letters = 10,000 UTF-8 bytes (< 16 KiB) but 30,002 escaped wire bytes (> 24 KiB).
+        var payload = new string('\u05D0', 5000);
+        Assert.True(Encoding.UTF8.GetByteCount(payload) < ResponseSpillWriter.PreviewMaxBytes);
+        Assert.True(ResponseSpillWriter.WireBytes(payload) > ResponseSpillWriter.PreviewMaxWireBytes);
+
+        var spill = new ResponseSpillWriter(_directory).Write("nwd_get_model_tree", payload, ResponseSpillFormat.Text);
+
+        Assert.True(spill.PreviewTruncated);
+        Assert.True(spill.Envelope.Value<bool>("preview_truncated"));
+        Assert.True(Encoding.UTF8.GetByteCount(spill.Preview) <= ResponseSpillWriter.PreviewMaxBytes);
+        Assert.True(ResponseSpillWriter.WireBytes(spill.Preview) <= ResponseSpillWriter.PreviewMaxWireBytes);
+        Assert.True(spill.Preview.Length > 1000);
+        Assert.DoesNotContain("\uFFFD", spill.Preview);
+        Assert.Equal(payload, File.ReadAllText(spill.Path, Encoding.UTF8));
+    }
+
+    [Theory]
+    [InlineData("small ascii preview")]
+    [InlineData("\u05D7\u05D3\u05E8 \"quoted\" \U0001F525")]
+    public void SmallInputIsNotTruncated(string payload)
+    {
+        var spill = new ResponseSpillWriter(_directory).Write("nwd_get_model_tree", payload, ResponseSpillFormat.Text);
+
+        Assert.False(spill.PreviewTruncated);
+        Assert.False(spill.Envelope.Value<bool>("preview_truncated"));
+        Assert.Equal(payload, spill.Preview);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("a")]
+    [InlineData("ab")]
+    [InlineData("abc")]
+    public void FourByteEmojiTruncationProducesNoReplacementCharacter(string prefix)
+    {
+        var payload = prefix + string.Concat(Enumerable.Repeat("\U0001F525", 5000));
+
+        var preview = ResponseSpillWriter.TakePreview(payload, out var truncated);
+
+        Assert.True(truncated);
+        Assert.True(Encoding.UTF8.GetByteCount(preview) <= ResponseSpillWriter.PreviewMaxBytes);
+        Assert.True(ResponseSpillWriter.WireBytes(preview) <= ResponseSpillWriter.PreviewMaxWireBytes);
+        Assert.DoesNotContain("\uFFFD", preview);
+        for (var i = 0; i < preview.Length; i++)
+        {
+            if (char.IsHighSurrogate(preview[i]))
+            {
+                Assert.True(i + 1 < preview.Length && char.IsLowSurrogate(preview[i + 1]));
+                i++;
+            }
+            else
+            {
+                Assert.False(char.IsLowSurrogate(preview[i]));
+            }
+        }
+    }
+
+    [Fact]
+    public void TakePreviewAndWireBytesHandleNullSafely()
+    {
+        var preview = ResponseSpillWriter.TakePreview(null, out var truncated);
+
+        Assert.Equal(string.Empty, preview);
+        Assert.False(truncated);
+        Assert.Equal(ResponseSpillWriter.WireBytes(string.Empty), ResponseSpillWriter.WireBytes(null));
+        Assert.Equal(2, ResponseSpillWriter.WireBytes(null));
     }
 
     public void Dispose()

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Security;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -69,20 +70,28 @@ public static class BoundedLogFile
 
     public static void Maintain(string directory)
     {
+        if (!Directory.Exists(directory)) return;
         foreach (var name in new[] { "mcp-calls.jsonl", "nwd-mcp-calls.jsonl" })
         {
             var path = Path.GetFullPath(Path.Combine(directory, name));
-            WithLock(path, () =>
+            try
             {
-                RefuseLink(path);
-                if (!Directory.Exists(directory)) return true;
-                var now = DateTime.UtcNow;
-                if (File.Exists(path) && (new FileInfo(path).Length > FileBytes
-                    || File.GetLastWriteTimeUtc(path) < now.AddDays(-RetentionDays)))
-                    Rotate(path, now);
-                if (!LogRetentionPolicy.KeepAll) Prune(directory, Group(path), path, GroupBytes, now);
-                return true;
-            }, 250);
+                WithLock(path, () =>
+                {
+                    RefuseLink(path);
+                    if (!Directory.Exists(directory)) return true;
+                    var now = DateTime.UtcNow;
+                    if (File.Exists(path) && (new FileInfo(path).Length > FileBytes
+                        || File.GetLastWriteTimeUtc(path) < now.AddDays(-RetentionDays)))
+                        Rotate(path, now);
+                    if (!LogRetentionPolicy.KeepAll) Prune(directory, Group(path), path, GroupBytes, now);
+                    return true;
+                }, 250);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (TimeoutException) { }
+            catch (SecurityException) { }
         }
     }
 
