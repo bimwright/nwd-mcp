@@ -28,7 +28,7 @@ public static class PluginSettings
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Bimwright", "nwd-mcp", "nwdmcp.config.json");
 
-    private static string FilePath
+    internal static string FilePath
     {
         get
         {
@@ -47,6 +47,8 @@ public static class PluginSettings
 
         return ReadEnableToast(FilePath) ?? DefaultEnableToast;
     }
+
+    public static bool ToastSetByEnvironment => ParseBool(Environment.GetEnvironmentVariable(EnvEnableToast)).HasValue;
 
     public static int NormalizeToastIdleSeconds(int seconds)
     {
@@ -98,6 +100,7 @@ public static class PluginSettings
         return TryUpdate(root => root["toastTheme"] = normalized);
     }
 
+    /// <summary>Used only for a call from a gateway too old to send its own call-log choice; there is no switch for it.</summary>
     public static bool LoadRecordCalls()
     {
         var env = ParseBool(Environment.GetEnvironmentVariable(EnvRecordCalls));
@@ -157,11 +160,6 @@ public static class PluginSettings
     public static bool SaveShowBranding(bool show)
     {
         return TryUpdate(root => root["showBranding"] = show);
-    }
-
-    public static bool SaveRecordCalls(bool record)
-    {
-        return TryUpdate(root => root["recordCalls"] = record);
     }
 
     public static ToastPositionOptions LoadToastPosition()

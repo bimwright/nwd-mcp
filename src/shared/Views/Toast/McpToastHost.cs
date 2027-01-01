@@ -192,6 +192,8 @@ namespace Bimwright.Nwd.Shared.Views.Toast
             handlers(saved);
         }
 
+        public int IdleSeconds => _idleSeconds;
+
         public void SetIdleSeconds(int seconds)
         {
             _idleSeconds = PluginSettings.NormalizeToastIdleSeconds(seconds);

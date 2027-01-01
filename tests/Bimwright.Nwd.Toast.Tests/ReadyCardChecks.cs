@@ -76,7 +76,7 @@ internal static class ReadyCardChecks
         {
             using (var first = new Session(directory))
             {
-                first.Notifier.SetIdleSeconds(60); // the ready card has its own time
+                first.Host.SetIdleSeconds(60); // the ready card has its own time
                 first.Notifier.SetOwnerHandle(new WindowInteropHelper(owner).EnsureHandle()); // created but not visible
                 first.Idle();
                 Expect(first.Title == null && !first.DayIsTaken, "a hidden Navisworks window must keep the card waiting");
@@ -172,6 +172,7 @@ internal static class ReadyCardChecks
                 new DailyReadyNotice(_statePath, () => new DateTime(2026, 12, 24, 8, 30, 0)));
         }
 
+        internal McpToastHost Host => _host;
         internal McpToastNotifier Notifier { get; }
         internal bool Enabled { get; set; } = true;
         internal bool DayIsTaken => File.Exists(_statePath);

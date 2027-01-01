@@ -38,10 +38,10 @@ public sealed class ConfigFailClosedTests : IDisposable
     [Fact]
     public void PluginSettings_preserves_all_nine_ui_keys_across_updates()
     {
+        File.WriteAllText(PluginSettings.FilePathOverride!, "{ \"recordCalls\": true }");
         Assert.True(PluginSettings.SaveEnableToast(false));
         Assert.True(PluginSettings.SaveToastIdleSeconds(30));
         Assert.True(PluginSettings.SaveShowBranding(true));
-        Assert.True(PluginSettings.SaveRecordCalls(true));
         Assert.True(PluginSettings.SaveToastPosition(new ToastPositionOptions(
             right: true, bottom: true, dragEnabled: true, offsetX: 12.5, offsetY: -8.25)));
         Assert.True(PluginSettings.SaveToastSnoozedDate("2026-12-06"));
@@ -86,7 +86,6 @@ public sealed class ConfigFailClosedTests : IDisposable
         Assert.False(PluginSettings.SaveEnableToast(true));
         Assert.False(PluginSettings.SaveToastIdleSeconds(20));
         Assert.False(PluginSettings.SaveShowBranding(true));
-        Assert.False(PluginSettings.SaveRecordCalls(true));
         Assert.False(PluginSettings.SaveToastPosition(new ToastPositionOptions(true, true, true, 1, 2)));
         Assert.False(PluginSettings.SaveToastSnoozedDate("2026-12-06"));
         Assert.Equal(corrupt, File.ReadAllText(path));

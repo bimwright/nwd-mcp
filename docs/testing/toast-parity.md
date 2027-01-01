@@ -10,7 +10,7 @@ The title names the app, its year and the agent of the latest call (for example 
 
 ## Automated verification
 
-The Status window reports a failed toast-duration save without changing the active duration. Apply remains available for retry; a successful retry clears the error and applies the saved duration.
+The Status window saves every choice at once. A failed toast-duration save shows an error on its row and goes back to the active duration; choosing again clears the error once it is saved.
 
 ```powershell
 dotnet test tests/Bimwright.Nwd.Tests/Bimwright.Nwd.Tests.csproj

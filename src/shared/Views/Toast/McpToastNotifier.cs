@@ -161,7 +161,15 @@ namespace Bimwright.Nwd.Shared.Views.Toast
                 : StatusText("settings.toast.theme.light", "Light");
         }
 
-        public void SetIdleSeconds(int seconds) => _host.SetIdleSeconds(seconds);
+        public int IdleSeconds => _host.IdleSeconds;
+
+        /// <summary>Saves the duration and applies it from the next result. Not saved: false, and the previous one stays.</summary>
+        public bool SetIdleSeconds(int seconds)
+        {
+            if (!PluginSettings.SaveToastIdleSeconds(seconds)) return false;
+            _host.SetIdleSeconds(seconds);
+            return true;
+        }
 
         /// <summary>
         /// Card title, for example "Navisworks 2024" (applies to the next card), and the gateway name in the title of
@@ -227,8 +235,7 @@ namespace Bimwright.Nwd.Shared.Views.Toast
         /// then shows exactly one status card.
         /// </summary>
         /// <summary>
-        /// Branding (or another preference) changed for this session, but the file
-        /// could not be written. Does not cover an open activity card.
+        /// Branding changed for this session, but the file could not be written. Does not cover an open activity card.
         /// </summary>
         public void OnPreferenceSaveFailed()
         {

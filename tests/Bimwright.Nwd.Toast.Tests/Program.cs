@@ -50,6 +50,9 @@ internal static class Program
                 StatusVisualTests.Run();
                 StatusVisualTests.RunPause();
                 StatusVisualTests.RunAppearance();
+                StatusVisualTests.RunSync();
+                StatusVisualTests.RunInput();
+                StatusVisualTests.RunErrors();
                 return 0;
             }
             if (args.Length > 0 && args[0] == "--history")
@@ -101,6 +104,9 @@ internal static class Program
             StatusVisualTests.Run();
             StatusVisualTests.RunPause();
             StatusVisualTests.RunAppearance();
+            StatusVisualTests.RunSync();
+            StatusVisualTests.RunInput();
+            StatusVisualTests.RunErrors();
             ReportsWindowTests.Run();
             UpdateNoticeChecks.Run();
             LiveDeliveryTests.Run();
